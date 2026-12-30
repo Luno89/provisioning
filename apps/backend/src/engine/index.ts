@@ -4,8 +4,8 @@ export type { AgentChange, PromptChange, PromptComparison } from './lib/agent-ch
 export type { AuthoredExtension } from './lib/authored-extensions.js';
 export { retireStoredBuiltInPersonas } from './lib/built-in-personas.js';
 export { retireStoredBuiltInProcedures } from './lib/built-in-procedures.js';
-export { itemChatIdFor, personMessage } from './lib/conversations.js';
-export type { ChatItem, Conversation, ConversationMessage, ConversationNotice, ConversationToolCall, NoticeAction, NoticeKind } from './lib/conversations.js';
+export { conversationReach, itemChatIdFor, peopleIn, personMessage } from './lib/conversations.js';
+export type { ChatItem, Conversation, ConversationMessage, ConversationNotice, ConversationProject, ConversationToolCall, NoticeAction, NoticeKind } from './lib/conversations.js';
 export { migrateToDependencies } from './lib/dependency-migration.js';
 export { E2E_REPORT, e2ePassed, plain, readE2EReport } from './lib/e2e.js';
 export type { ExtensionSettings, HiddenVocabulary } from './lib/extension-settings.js';
@@ -20,7 +20,7 @@ export type { McpServerRecord, McpServerTemplate, ServerRuns } from './lib/mcp-s
 export type { ProcedureSource } from './lib/procedure-source.js';
 export { installText, stageText } from './lib/published-workspace.js';
 export type { Parking, PublishedWorkspace } from './lib/published-workspace.js';
-export type { GrantCheck, GrantRequest, GrantStartedBy, Handover, RevokedBecause, RunEnded } from './lib/run-grants.js';
+export type { GrantCheck, GrantRequest, GrantStartedBy, Handover, RevokedBecause, RunEnded, TalkRemembered } from './lib/run-grants.js';
 export { samplingAt, temperatureProblem } from './lib/run-knobs.js';
 export type { TemperatureSampling } from './lib/run-knobs.js';
 export { modelsOf } from './lib/run-traces.js';
@@ -46,6 +46,7 @@ export type { ProjectResolver, ProjectWorld } from './lib/project-resolver.js';
 export type { AgentChangeService } from './services/AgentChangeService.js';
 export { AutoModeService } from './services/AutoModeService.js';
 export { ConversationNoticeService } from './services/ConversationNoticeService.js';
+export type { DocumentRead, DocumentService } from './services/DocumentService.js';
 export { extensionServiceFor } from './services/ExtensionService.js';
 export { agentContents, agentRecordOf, numberOf } from './lib/definition-versions.js';
 export type { DefinitionHead, DefinitionKind, DefinitionVersion, KeptContents, SavedBy } from './lib/definition-versions.js';

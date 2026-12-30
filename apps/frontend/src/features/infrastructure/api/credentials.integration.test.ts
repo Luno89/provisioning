@@ -34,7 +34,7 @@ await backend.signIn()
 expectTypeOf<Wire<BackendProviderStatus>>().toExtend<ProviderStatus>()
 expectTypeOf<Wire<ReturnType<typeof describeProvider>>>().toExtend<DnsProviderInfo>()
 
-describe('Cloud providers, as its page asks for them', () => {
+describe('the cloud keys under Settings › Connections, as the page asks for them', () => {
   it('lists every provider with whether it is set up, and no cloud a cluster was once made on', async () => {
     const providers = await listProviders()
     expect(providers).toEqual(arrayWith([
@@ -70,7 +70,7 @@ describe('Cloud providers, as its page asks for them', () => {
   })
 })
 
-describe('model gateways, as Studio → Models asks for them', () => {
+describe('model gateways, as Settings → Connections asks for them', () => {
   it('lists each gateway with how many of the person\'s models it serves', async () => {
     const gateways = await listLlmProviders()
     expect(gateways).toEqual(arrayWith([objectWith({ provider: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelCount: 0, hasKey: false })]))

@@ -65,7 +65,7 @@ describe('a story\'s or a feature\'s own chat', () => {
   });
 
   it('is opened over HTTP as the person, and refused for anything but a story or a feature of theirs', async () => {
-    h = await mountRouter({ prefix: '/api/items', router: (db) => itemChatsRouter({ items: service(db as MongoDB) }) });
+    h = await mountRouter({ prefix: '/api/items', router: (db) => itemChatsRouter({ items: service(db as MongoDB), db: db.projects }) });
     await seed(h.db as MongoDB, TEST_USER.id);
     const opened = await axios.post(h.url('/api/items/story/l1/chat'), {}, { validateStatus: () => true });
     expect(opened.status).toBe(200);

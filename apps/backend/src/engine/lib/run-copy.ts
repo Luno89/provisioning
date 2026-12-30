@@ -35,6 +35,14 @@ export interface RunCopy {
   account?: CopiedAccount | undefined;
 }
 
+export interface CopyOfRun {
+  runId: string;
+  ownerId: string;
+  copy: string;
+  agentSlug: string;
+  procedureId: string;
+}
+
 export interface CopiedServer {
   name: string;
   where: McpServerRecord['runs']['where'];

@@ -1,20 +1,16 @@
-import { Router, type Request } from 'express';
+import { Router } from 'express';
 import { asyncRoute, fieldsOf, principalFrom, PROJECT_ASKS } from '../../platform/index.js';
 import { groveSeenBy } from '../lib/grove-view.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
 import type { GroveOrderService } from '../services/GroveOrderService.js';
-import { reachIn, type GroveStore } from './grove-reach.js';
+import { idOf, reachIn, userOf, type GroveStore } from './grove-reach.js';
 
 export interface BranchesRouterDeps {
   db: GroveStore;
   deletion: Pick<GroveDeletionService, 'deleteBranch'>;
   order: Pick<GroveOrderService, 'orderStories'>;
+  changed?: ((ownerId: string) => void) | undefined;
 }
-
-const idOf = (req: Request): string => String(req.params.id ?? '');
-
-const userOf = (req: Request): { id: string } =>
-  (req as unknown as { user: { id: string } }).user;
 
 export function branchesRouter(deps: BranchesRouterDeps): Router {
   const router = Router();
@@ -29,6 +25,7 @@ export function branchesRouter(deps: BranchesRouterDeps): Router {
     if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
     const outcome = await deps.order.orderStories(reached.ownerId, idOf(req), fieldsOf(req.body).leafIds);
     if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
+    deps.changed?.(reached.ownerId);
     res.json(outcome.value);
   }));
 

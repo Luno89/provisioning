@@ -34,6 +34,7 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
   const chatProject = chatProjectId ? projects.data?.find((project) => project.id === chatProjectId) : undefined;
   const asks = writes || canOn(chatProject, 'ask');
   const posts = writes || (channel ? canOn(chatProject, 'message') : asks);
+  const changesMessages = writes || canOn(chatProject, 'message');
   const attachments = useChatAttachments(chatProjectId ? chatProjectOf(chatProjectId, chatProject, { pending: projects.isPending, failed: projects.isError ? errorMessage(projects.error) : undefined }) : undefined, conv.ensureConversation);
 
   const agentsRead = useQuery<Agent[]>({
@@ -126,6 +127,8 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
   return {
     posts,
     asks,
+    changesMessages,
+    approvesDesigns: canOn(chatProject, 'approve-designs'),
     attachments,
     activePack,
     modelLabel,

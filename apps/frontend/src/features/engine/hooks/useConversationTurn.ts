@@ -12,6 +12,7 @@ import {
   type ConversationBinding,
 } from '../api/chat-pack.js';
 import {
+  DEFAULT_CHAT_AGENT,
   startRun,
   cancelRun,
   approveRunCall,
@@ -34,8 +35,6 @@ import { assistantMsgFromRenderState, type ChatMessageRecord } from '../componen
 import { unsavedMessages } from '../lib/unsaved-messages';
 
 const EMPTY_MESSAGES: ChatMessageRecord[] = [];
-
-const DEFAULT_CHAT_AGENT = 'koala';
 
 const liveRunsByRunId = new Map<string, { convId: string; key: string; path: string[] }>();
 
@@ -296,6 +295,9 @@ export function useConversationTurn({
   useSocketEvent<{ conversationId: string }>('conversation-message', ({ conversationId }) => {
     void qc.invalidateQueries({ queryKey: chatPackKeys.conversation(conversationId) });
   });
+  useSocketEvent<{ conversationId: string }>('message-changed', ({ conversationId }) => {
+    void qc.invalidateQueries({ queryKey: chatPackKeys.conversation(conversationId) });
+  });
 
   useEffect(() => {
     for (const turnId of follower.followed()) void follower.catchUp(turnId, apply).catch((err) => setError(`Could not catch up on the turn: ${errorMessage(err)}`));
@@ -303,9 +305,20 @@ export function useConversationTurn({
 
   const liveTurnOf = activeConversation?.liveTurn?.runId;
   const liveTurnUnknown = activeConversation?.liveTurn?.unknown;
+  const answeringHidden = activeConversation?.liveTurn?.hidden !== undefined;
   useEffect(() => {
     const convId = activeConversation?.id;
-    if (!enabled || !convId || !liveTurnOf || follower.following(liveTurnOf) || endedTurns.has(liveTurnOf)) return;
+    if (!convId || !liveTurnOf || !answeringHidden) return;
+    const key = conversationTurnKey(convId);
+    forgetTurn(key);
+    follower.forget(liveTurnOf);
+    endedTurns.add(liveTurnOf);
+    if (activeRunRef.current?.runId === liveTurnOf) activeRunRef.current = null;
+    useLiveTurnsStore.getState().finish(key, 'done');
+  }, [activeConversation?.id, liveTurnOf, answeringHidden]);
+  useEffect(() => {
+    const convId = activeConversation?.id;
+    if (!enabled || !convId || !liveTurnOf || answeringHidden || follower.following(liveTurnOf) || endedTurns.has(liveTurnOf)) return;
     const key = conversationTurnKey(convId);
     useLiveTurnsStore.getState().start(key);
     settledKeysRef.current.delete(key);
@@ -313,7 +326,7 @@ export function useConversationTurn({
     liveRunsByRunId.set(liveTurnOf, { convId, key, path: [] });
     activeRunRef.current = { runId: liveTurnOf, convId, key };
     void follower.follow(liveTurnOf, apply).catch((err) => setError(`Could not catch up on the turn: ${errorMessage(err)}`));
-  }, [enabled, activeConversation?.id, liveTurnOf, apply]);
+  }, [enabled, activeConversation?.id, liveTurnOf, answeringHidden, apply]);
 
   const madeConversationRef = useRef<Promise<string> | null>(null);
   useEffect(() => { madeConversationRef.current = null; }, [selectedConvId]);
@@ -437,6 +450,7 @@ export function useConversationTurn({
     localMessages,
     renderedMessages,
     streaming,
+    answeringHidden,
     liveState,
     error: error ?? liveTurnUnknown ?? null,
     setError,

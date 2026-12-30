@@ -120,6 +120,9 @@ export const setTreeModel = (id: string, agent: string, modelId: string | null):
 export const listTrees = (): Promise<Tree[]> => api.get<Tree[]>('/trees').then((r) => r.data)
 export const createTree = <T,>(body: unknown): Promise<T> =>
   api.post<T>('/trees', body).then((r) => r.data)
+export const askAlone = (asked: { question: string; type: string; version?: string }): Promise<{ id: string }> =>
+  api.post<{ id: string }>('/trees/asked', asked).then((r) => r.data)
+export const makeTreeProject =(id: string): Promise<Tree> => api.post<Tree>(apiPath`/trees/${id}/project`, {}).then((r) => r.data)
 export const deleteTree = (id: string) => api.delete<unknown>(apiPath`/trees/${id}`).then((r) => r.data)
 export const listBranches = (): Promise<Branch[]> =>
   api.get<Branch[]>('/branches').then((r) => r.data)
@@ -134,6 +137,13 @@ export const settleLeaf = (id: string, verdict: 'verified' | 'failed', note?: st
   api.post<unknown>(apiPath`/leaves/${id}/settle`, { verdict, ...(note ? { note } : {}) }).then((r) => r.data)
 export const retryLeaf = (id: string) =>
   api.post<unknown>(apiPath`/leaves/${id}/retry`, {}).then((r) => r.data)
+
+export const addEpic = (treeId: string, title: string): Promise<Branch> =>
+  api.post<Branch>(apiPath`/trees/${treeId}/epics`, { title }).then((r) => r.data)
+export const addStory = (branchId: string, story: { title: string; body?: string }): Promise<Leaf> =>
+  api.post<Leaf>(apiPath`/branches/${branchId}/stories`, story).then((r) => r.data)
+export const setStoryPoints = (leafId: string, points: number | string | null): Promise<void> =>
+  api.put(apiPath`/leaves/${leafId}/points`, { points }).then(() => undefined)
 
 export const listTreeTypes = (): Promise<TreeType[]> =>
   api.get<TreeType[]>('/tree-types').then((r) => r.data)

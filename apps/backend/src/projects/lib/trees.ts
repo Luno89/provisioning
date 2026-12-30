@@ -24,7 +24,7 @@ export function primaryProjectId(tree: Pick<Tree, 'projectIds'>): string | undef
 }
 
 const MAX_NAME = 120;
-const MAX_GOAL = 2000;
+export const MAX_GOAL = 2000;
 const MAX_VERSION = 20;
 export const MAX_BRIEF = 6000;
 export const MAX_CONTEXT = 6000;

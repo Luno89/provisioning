@@ -225,7 +225,7 @@ describe('the versions of the procedure being edited', () => {
     expect(engine.getRunUsed).toHaveBeenCalledWith('run-1')
 
     await userEvent.click(screen.getByRole('button', { name: 'agent research v4' }))
-    expect(navigate).toHaveBeenCalledWith({ to: '/studio/agents/$slug/$part', params: { slug: 'research', part: 'history' }, search: { version: 'as-agent' } })
+    expect(navigate).toHaveBeenCalledWith({ to: '/agents/agent/$slug/$part', params: { slug: 'research', part: 'history' }, search: { version: 'as-agent' } })
   })
 
   it('has nothing to save while nothing changed, by its button or by Ctrl+S', async () => {

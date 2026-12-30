@@ -19,8 +19,8 @@ async function signsIn(stack: SplitStack, watching: Watched): Promise<void> {
   await page.getByLabel('Password').fill(stack.owner.password);
   await page.getByRole('button', { name: /^sign in$/i }).click();
   await reached(watching, 'the instance', (url) => url.origin === new URL(stack.instanceUrl).origin, refused);
-  await seen(watching, 'the instance asking first for a model', page.getByRole('heading', { name: 'Give Koala a model to think with' }), refused);
-  console.log(`  on ${new URL(page.url()).origin}, asked first for a model to think with`);
+  await seen(watching, 'Home\'s first steps asking for a model', page.getByRole('list', { name: 'First steps' }).getByText('Give Koala a model to think with', { exact: true }), refused);
+  console.log(`  on ${new URL(page.url()).origin}, on Home, asked first for a model to think with`);
   nothingWentWrong(watching, 'signing in');
 }
 
@@ -29,12 +29,14 @@ const ANSWER = 'The stand-in heard you and answers through the engine.';
 async function chats(stack: SplitStack, watching: Watched, model: ModelStandIn): Promise<void> {
   const { page } = watching;
   const down = stackDown(stack);
-  await (await seen(watching, 'the way to paste a key', page.getByRole('link', { name: 'Or paste a key for any OpenAI-compatible provider' }), down)).click();
+  await (await seen(watching, 'the way to paste a key', page.getByRole('list', { name: 'First steps' }).getByRole('link', { name: 'Paste a key' }), down)).click();
   const custom = page.getByTestId('model-provider').filter({ hasText: 'Custom Endpoint' });
   await (await seen(watching, 'the custom endpoint\'s Connect', custom.getByRole('button', { name: 'Connect' }), down)).click();
   await (await seen(watching, 'the custom endpoint\'s Base URL', custom.getByLabel('Base URL'), down)).fill(model.baseUrl);
   await custom.getByLabel('Model Name').fill(model.model);
   await custom.getByRole('button', { name: 'Connect and fetch models' }).click();
+  await seen(watching, 'the custom endpoint connected', custom.getByText(/^[1-9]\d* models? connected$/), down);
+  await page.goto(`${new URL(page.url()).origin}/#/models`);
   await (await seen(watching, 'the fetched models\' filter', page.getByLabel('Filter models').first(), down)).fill(model.model);
   await (await seen(watching, `${model.model} among the models`, page.getByRole('button', { name: new RegExp(model.model) }), down)).click();
   await seen(watching, `${model.model} as the default`, page.getByText(/^Currently:/).filter({ hasText: model.model }), down);
@@ -49,18 +51,19 @@ async function chats(stack: SplitStack, watching: Watched, model: ModelStandIn):
   nothingWentWrong(watching, 'chatting');
 }
 
-async function seesInfrastructure(stack: SplitStack, watching: Watched): Promise<void> {
+async function seesHome(stack: SplitStack, watching: Watched): Promise<void> {
   const { page } = watching;
   const down = stackDown(stack);
-  await (await seen(watching, 'Infrastructure in the sidebar', page.getByRole('button', { name: 'Infrastructure' }), down)).click();
-  await seen(watching, 'the Infrastructure overview', page.getByTestId('infrastructure-overview'), down);
-  await seen(watching, 'the dependencies checked', page.getByText(/^checked /), down);
-  for (const title of ['Needs attention', 'Model traffic', 'Alerts set', 'Alert history']) {
-    await seen(watching, `the ${title} section`, page.getByText(title, { exact: true }), down);
-  }
+  await (await seen(watching, 'Home in the sidebar', page.getByRole('button', { name: /^Home/ }), down)).click();
+  await seen(watching, 'Home', page.getByTestId('home'), down);
+  await seen(watching, 'what needs the person, checked', page.getByText(/^checked /), down);
+  for (const title of [/^Needs you/, /^Running now/, 'Koala thinks with']) await seen(watching, `Home's ${String(title)}`, page.getByRole('heading', { name: title }), down);
+  assert.equal(await page.getByRole('button', { name: 'Infrastructure' }).count(), 0, 'the menu still offers Infrastructure');
+  await (await seen(watching, 'the way to everything that ran', page.getByRole('link', { name: 'Everything that ran' }), down)).click();
+  await seen(watching, 'Everything that ran', page.getByRole('heading', { level: 1, name: 'Everything that ran' }), down);
   assert.equal(await page.getByText('Your own hardware', { exact: true }).count(), 0, 'the instance shows the mesh only root has');
-  console.log('  every section rendered, and none of the mesh that only root has');
-  nothingWentWrong(watching, 'Infrastructure');
+  console.log('  Home rendered what needs the person, what runs and what they have, and leads to everything that ran');
+  nothingWentWrong(watching, 'Home');
 }
 
 async function settingsThenSignsOut(stack: SplitStack, watching: Watched): Promise<void> {
@@ -69,18 +72,22 @@ async function settingsThenSignsOut(stack: SplitStack, watching: Watched): Promi
   const instance = new URL(stack.instanceUrl).origin;
   const root = new URL(stack.rootUrl).origin;
   await (await seen(watching, 'Settings in the sidebar', page.getByRole('button', { name: 'Settings' }), down)).click();
-  await seen(watching, 'the Settings page', page.getByRole('heading', { name: 'Settings' }), down);
+  await seen(watching, 'the Settings page', page.getByRole('heading', { level: 1, name: 'Settings' }), down);
   await seen(watching, 'the account\'s email', page.getByText(stack.owner.email), down);
-  for (const section of ['Updates', 'Notifications']) await seen(watching, `the ${section} section`, page.getByText(section, { exact: true }), down);
-  console.log('  the account, its updates and notifications');
+  const sections = page.getByRole('navigation', { name: 'Settings' });
+  for (const [section, shows] of [['This Koala', ['Updates']], ['Alerts', ['Notifications', 'Alerts set', 'Alert history']]] as const) {
+    await (await seen(watching, `${section} among the sections of Settings`, sections.getByRole('link', { name: section }), down)).click();
+    for (const title of shows) await seen(watching, `${title} under ${section}`, page.getByText(title, { exact: true }), down);
+  }
+  console.log('  the account, this Koala\'s updates, and under Alerts the notifications, the alerts set and their history');
   nothingWentWrong(watching, 'Settings');
 
   const before = watching.navigations ?? 0;
   const signedBackIn: Ended = async () => (await down()) ?? (
-    (watching.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Log Out' }).isVisible()
+    (watching.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Sign out', exact: true }).isVisible()
       ? `the browser is back on the instance at ${shownUrl(page.url())}, signed in again without a password`
       : undefined);
-  await page.getByRole('button', { name: 'Log Out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await seen(watching, 'root asking for the password again, or saying this browser is signed out', page.getByLabel('Password').or(page.getByText('This browser is signed out of Koala.')), signedBackIn);
   assert.equal(new URL(page.url()).origin, root, `the browser ended at ${shownUrl(page.url())}, not on root`);
   const me = await page.request.get(`${instance}/api/auth/me`);
@@ -116,8 +123,8 @@ async function main(): Promise<void> {
     watching = await watched(await browser.newContext());
   });
   steps.dependent('signs-in', 'the owner signs in on root\'s page with their password and lands on their instance, signed in', async () => { const s = started(); await signsIn(s.stack, s.watching); });
-  steps.dependent('chats', 'the owner gives Koala a model through Studio → Models, makes it the default, and Koala answers in a chat', async () => { const s = started(); await chats(s.stack, s.watching, s.model); });
-  steps.independent('infrastructure', 'Infrastructure shows every section and what needs attention, asking nothing that fails', async () => { const s = started(); await seesInfrastructure(s.stack, s.watching); });
+  steps.dependent('chats', 'the owner connects a model under Settings → Connections, makes it the default on Models, and Koala answers in a chat', async () => { const s = started(); await chats(s.stack, s.watching, s.model); });
+  steps.independent('home', 'Home shows what needs the person, what runs and what they have, and leads to everything that ran, asking nothing that fails', async () => { const s = started(); await seesHome(s.stack, s.watching); });
   steps.independent('settings-signs-out', 'Settings shows the account and the instance\'s own settings, and logging out ends the session', async () => { const s = started(); await settingsThenSignsOut(s.stack, s.watching); });
   try {
     await steps.run();

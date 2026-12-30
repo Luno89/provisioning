@@ -13,7 +13,7 @@ describe('asking the person before a tool runs', () => {
       ['Allow for this run', 'allow-for-run'],
       ['Allow koala_search_web in this chat', 'allow-in-chat'],
       ['Auto mode for this chat', 'auto-chat'],
-      ['Deny', 'decline'],
+      ['Refuse', 'decline'],
     ] as const) {
       await userEvent.click(screen.getByRole('button', { name }))
       expect(onDecide).toHaveBeenLastCalledWith(decision)

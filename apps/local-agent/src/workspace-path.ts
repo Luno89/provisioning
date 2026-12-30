@@ -45,7 +45,7 @@ export function notHidden(real: string, shown: string, hides: readonly string[])
 
 export function holdsNoneHidden(real: string, shown: string, hides: readonly string[]): string {
   const held = personHides({ home: os.homedir(), hides }).find((folder) => isInside(real, folderAt(folder)));
-  if (held !== undefined) throw new ScopeError(`"${shown}" holds ${held}, which you hid on this machine in My Machines, so it is not deleted`);
+  if (held !== undefined) throw new ScopeError(`"${shown}" holds ${held}, which you hid on this machine under Machines, so it is not deleted`);
   return notHidden(real, shown, hides);
 }
 

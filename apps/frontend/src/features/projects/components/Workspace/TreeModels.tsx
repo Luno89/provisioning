@@ -18,7 +18,7 @@ const nameOf = (models: readonly ModelProvider[], id: string): string => {
 }
 
 function ownText(row: TreeModelRow, models: readonly ModelProvider[]): string {
-  if ('machine' in row.own) return 'Always runs on its machine (set in the Studio)'
+  if ('machine' in row.own) return 'Always runs on its machine (set on Agents)'
   if ('problem' in row.own) return `Its own: none it can use — ${row.own.problem}`
   return `Its own: ${nameOf(models, row.own.modelId)}`
 }
@@ -77,8 +77,8 @@ function Row({ treeId, row, models }: { treeId: string; row: TreeModelRow; model
           selectedId={row.chosen?.modelId ?? null}
           onSelect={(id) => save.mutate(id)}
           inheritOption={{ label: fixed || 'problem' in row.own ? 'Its own' : own, onSelect: () => save.mutate(null) }}
-          onConfigure={() => setView('studio', ['models'])}
-          {...(row.noMachine ? {} : { machines: { onManage: () => setView('mesh') } })}
+          onConfigure={() => setView('settings', ['connections'])}
+          {...(row.noMachine ? {} : { machines: { onManage: () => setView('machines') } })}
           autoFocus
         />
       )}
@@ -132,8 +132,8 @@ function EveryAgent({ treeId, rows, models }: { treeId: string; rows: TreeModelR
           selectedId={null}
           onSelect={(id) => save.mutate(id)}
           {...(anyChosen ? { inheritOption: { label: 'Each on its own again', onSelect: () => save.mutate(null) } } : {})}
-          onConfigure={() => setView('studio', ['models'])}
-          machines={{ onManage: () => setView('mesh') }}
+          onConfigure={() => setView('settings', ['connections'])}
+          machines={{ onManage: () => setView('machines') }}
           autoFocus
         />
       )}

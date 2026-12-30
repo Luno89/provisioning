@@ -262,13 +262,13 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
       await machine('u2', '100.64.0.7');
       await machine('u1', '100.64.0.9');
       const models = await build([meshEndpoint('http://100.64.0.7:8000/v1')]);
-      await expect(models.resolveBaseUrl('u1')).rejects.toThrow('100.64.0.7 is not one of your machines. Join it under My Machines first.');
+      await expect(models.resolveBaseUrl('u1')).rejects.toThrow('100.64.0.7 is not one of your machines. Join it under Machines first.');
     });
 
     it('is refused once Koala stopped trusting the machine\'s address', async () => {
       await machine('u1');
       const models = await build([meshEndpoint('http://100.64.0.7:8000/v1')]);
-      await expect(models.resolveBaseUrl('u1')).rejects.toThrow('100.64.0.7 is not one of your machines. Join it under My Machines first.');
+      await expect(models.resolveBaseUrl('u1')).rejects.toThrow('100.64.0.7 is not one of your machines. Join it under Machines first.');
     });
 
     it('is checked too when a name resolves to a mesh address', async () => {

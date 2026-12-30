@@ -3,6 +3,7 @@ import axios from 'axios';
 import { filesRouter, FILE_TYPE_HEADER, shareRouter } from './files.js';
 import { projectReachIn } from '../../projects/index.js';
 import { mountRouter, type Harness, TEST_USER } from '../../platform/routes/test-harness.js';
+import { fetchPicture } from '../services/fetched-picture.js';
 import { FileService } from '../services/FileService.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { DROP_TYPE, dropBody } from '../lib/drops.js';
@@ -32,6 +33,7 @@ async function mount(): Promise<{ harness: Harness; objects: () => MemoryObjectS
         files,
         projectReach: projectReachIn(db.projects),
         getOwnedConversation: async (ownerId, id) => db.engine.getConversation(ownerId, id),
+        picture: (url, leaving) => fetchPicture(url, leaving),
       });
     },
   });
@@ -105,6 +107,13 @@ describe('/api/files', () => {
     expect([full.status, full.data]).toEqual([507, { error: `This needs ${big.length} bytes, and 10 bytes is free`, needed: big.length, free: 10 }]);
     expect(objects().kept.size).toBe(2);
     expect((await axios.post(harness.url('/api/files/projects/p2/drop'), big, { headers: { 'Content-Type': DROP_TYPE }, validateStatus: () => true })).status).toBe(404);
+  });
+
+  it('keeps nothing from a link into this machine\'s own network, and never calls it', async () => {
+    const { harness, objects } = await mount();
+    const kept = await axios.post(harness.url('/api/files/conversations/c1/fetched'), { path: 'party.gif', url: harness.url('/api/files/party.gif') }, { validateStatus: () => true });
+    expect([kept.status, kept.data]).toEqual([400, { error: 'Koala fetches pictures only from the open internet.' }]);
+    expect(objects().kept.size).toBe(0);
   });
 
   it('keeps a JSON file as it was sent, never parsed', async () => {

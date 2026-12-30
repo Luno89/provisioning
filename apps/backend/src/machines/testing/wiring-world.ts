@@ -7,10 +7,12 @@ import type { AddressInfo } from 'node:net';
 import { Server as SocketServer } from 'socket.io';
 import { wireSockets, type SocketsWiringDeps } from '../wiring/sockets.js';
 import { testPayloadBlobs } from '../../platform/lib/test-database.js';
-import type { Database } from '../../platform/index.js';
+import type { Database, Principal, UserMetadata } from '../../platform/index.js';
+import type { Claim } from '../../platform/lib/permissions.js';
 import { generateIdentityKey, identityKeysFrom } from '../../instances/lib/identity-token.js';
 import { heardSecurity } from '../../accounts/testing/security.js';
 import { machineAccessAt, machineAccessCheckedAt } from '../../instances/testing/registration-code.js';
+import { wirePresence } from '../../projects/wiring/presence.js';
 import { testKeys } from '../../platform/testing/keys.js';
 
 const BROWSER_KEYS = testKeys('browser-sockets');
@@ -33,6 +35,7 @@ export function agentSockets(given: Pick<SocketsWiringDeps, 'io' | 'db' | 'machi
     clusters: {} as never,
     apps: {} as never,
     telemetry: { relay: async () => ({ ok: true }) } as never,
+    presence: wirePresence({ db: given.db, io: given.io }),
     ...given,
   };
 }
@@ -71,6 +74,23 @@ export async function servedBrowserSockets(
   closers.push(served.close);
   return { io: served.io, url: served.url };
 }
+
+const signedInAs = (id: string, ...claims: Claim[]): { user: UserMetadata; principal: Principal } => ({
+  user: { id, email: `${id}@koala.test`, twoFactorEnabled: false, emailVerified: true, createdAt: 'then' },
+  principal: { kind: 'person', id, claims: [{ role: 'person' }, ...claims] },
+});
+
+export const peopleOfTwoProjects = (disRoleOnP1: string): Record<string, ReturnType<typeof signedInAs>> => ({
+  'session=ann': signedInAs('ann', { role: 'instance-owner' }),
+  'session=bo': signedInAs('bo', { role: 'collaborator', project: 'p1' }),
+  'session=cy': signedInAs('cy', { role: 'collaborator', project: 'p2' }),
+  'session=di': signedInAs('di', { role: 'collaborator', project: 'p1', as: disRoleOnP1 }),
+});
+
+export const signedInAmong = (people: ReturnType<typeof peopleOfTwoProjects>) => (cookie: string | undefined): Awaited<ReturnType<SocketAuth['sessionOf']>> => {
+  const held = cookie ? people[cookie] : undefined;
+  return held ? { ...held, sessionId: `${held.user.id}-session`, sessionAt: 0 } : undefined;
+};
 
 export interface AgentAccess {
   machineTokens: NonNullable<SocketsWiringDeps['machineTokens']>;
@@ -180,7 +200,7 @@ export function onlineMachines(store: MachineDeps['store'], over: Pick<MachineDe
     store,
     devices: { status: () => ({ online: true }) } as never,
     accounts: { createJoinCode: async () => { throw new Error('not used'); }, remove: async () => false },
-    projects: { register: async () => { throw new Error('not used'); } },
+    projects: { register: async () => { throw new Error('not used'); }, keptOnlyOn: async () => { throw new Error('not used'); } },
     ...over,
   });
 }

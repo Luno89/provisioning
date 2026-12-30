@@ -92,7 +92,7 @@ const connect = (id: string, answers: Record<string, unknown> = {}): FakeDevice 
   return { socket, emitted, disconnected: () => disconnected };
 };
 
-describe('adding a machine with the command from My Machines', () => {
+describe('adding a machine with the command from Machines', () => {
   it('gives a one-line command whose code joins the machine to the account once', async () => {
     const made = await post('/api/mesh/local-agents/join-code', {});
     expect(made.status).toBe(201);
@@ -116,7 +116,7 @@ describe('adding a machine with the command from My Machines', () => {
 
     const again = await post('/api/machines/join', { code, hostname: 'other', rootDir: '/x' });
     expect(again.status).toBe(401);
-    expect(await again.text()).toBe('that command has expired or was already used: make a new one on My Machines');
+    expect(await again.text()).toBe('that command has expired or was already used: make a new one on Machines');
   });
 
   it('replaces the machine it ran on before when the command runs there again, keeping what was set on it', async () => {
@@ -157,7 +157,7 @@ describe('adding a machine with the command from My Machines', () => {
   });
 });
 
-describe('a machine\'s agents on My Machines', () => {
+describe('a machine\'s agents on Machines', () => {
   it('lists only the person\'s own machines, with what each machine found and whether it is connected', async () => {
     await harness.db.machines.saveLocalAgentDevice({ id: 'dev-mine', ownerId: TEST_USER.id, name: 'Mine', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' });
     await harness.db.machines.saveLocalAgentDevice({ id: 'dev-theirs', ownerId: 'someone-else', name: 'Theirs', rootDir: '/y', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' });

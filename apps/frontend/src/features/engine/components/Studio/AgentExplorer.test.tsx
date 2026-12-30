@@ -37,6 +37,8 @@ vi.mock('../../../checks/shared', () => ({
   useChanges: () => ({ data: [] }),
 }))
 
+vi.mock('../../../infrastructure', () => ({ RunsOnItsOwn: () => <section aria-label="Runs on its own" /> }))
+
 beforeEach(() => {
   seen.props = {}
   params.slug = undefined
@@ -53,7 +55,8 @@ describe('the agents explorer', () => {
       'You talk to1', 'Run by the platform1', 'Handed work by other agents1', 'Not used yet1',
     ])
     expect(screen.getByText(/grouped by how they are used/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Models' })).toHaveAttribute('href', '#/studio/models')
+    expect(screen.getByRole('link', { name: 'Models' })).toHaveAttribute('href', '#/models')
+    expect(screen.getByRole('region', { name: 'Runs on its own' })).toBeInTheDocument()
     expect(seen.props.file).toBeUndefined()
   })
 
@@ -69,7 +72,8 @@ describe('the agents explorer', () => {
     params.slug = 'koala'
     render(<AgentExplorer />)
     expect(seen.props.file).toMatchObject({ agent: { slug: 'koala' }, file: 'overview' })
-    expect(tree().getByText('Prompt').closest('a')).toHaveAttribute('href', '/studio/agents/koala/prompt')
+    expect(tree().getByText('Prompt').closest('a')).toHaveAttribute('href', '/agents/agent/koala/prompt')
+    expect(screen.queryByRole('region', { name: 'Runs on its own' })).toBeNull()
     expect(tree().getByText('Checks').closest('a')).toHaveTextContent('1 ✕')
     expect(tree().getByText('Proposed changes').closest('a')).toHaveTextContent('1')
   })
@@ -93,7 +97,7 @@ describe('the agents explorer', () => {
   it('has its history in the tree beside its other parts', () => {
     params.slug = 'koala'
     render(<AgentExplorer />)
-    expect(tree().getByText('History').closest('a')).toHaveAttribute('href', '/studio/agents/koala/history')
+    expect(tree().getByText('History').closest('a')).toHaveAttribute('href', '/agents/agent/koala/history')
   })
 
   it('finds an agent by name', async () => {

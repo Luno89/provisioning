@@ -95,7 +95,7 @@ describe('everyone the owner\'s Koala shares something with', () => {
     }
   });
 
-  it('shows the owner when and from where the people on this Koala signed in to it, and nothing of their other sign-ins, of another Koala\'s, or of someone no longer on it', async () => {
+  it('shows the owner when and from where the people on this Koala signed in to it, also once they are no longer on it, and nothing of their other sign-ins or of another Koala\'s', async () => {
     const root = await rootServing();
     const routes = await koala(root.url);
     await onBoth(root);
@@ -109,11 +109,17 @@ describe('everyone the owner\'s Koala shares something with', () => {
     await root.security.record({ ownerId: 'bo', kind: 'signed-in', ...from, koala: { instanceId: 'inst-cy', ownerId: 'cy' } });
     await root.security.record({ ownerId: 'eve', kind: 'signed-in', ...from, koala: here });
     await root.security.record({ ownerId: 'ann', kind: 'signed-in', ...from, koala: here });
-    const shown = await routes.get('/api/koala-people/sign-ins');
-    expect([shown.status, shown.data]).toEqual([200, { signIns: [{ id: expect.any(String) as unknown, person: 'bo@example.com', at: expect.any(String) as unknown, ...from, app: 'Books' }] }]);
+    const signIns = async () => {
+      const { status, data } = await routes.get<{ signIns: { person: string }[] }>('/api/koala-people/sign-ins');
+      expect(status).toBe(200);
+      return data.signIns.sort((one, other) => one.person.localeCompare(other.person));
+    };
+    const ofBo = { id: expect.any(String) as unknown, person: 'bo@example.com', at: expect.any(String) as unknown, ...from, app: 'Books' };
+    const ofEve = { id: expect.any(String) as unknown, person: 'eve@example.com', at: expect.any(String) as unknown, ...from, noLongerHere: true };
+    expect(await signIns()).toEqual([ofBo, ofEve]);
     expect((await routes.get('/api/koala-people/sign-ins?before=nonsense')).status).toBe(400);
     expect((await routes.delete('/api/koala-people/bo')).status).toBe(200);
-    expect((await routes.get('/api/koala-people/sign-ins')).data).toEqual({ signIns: [] });
+    expect(await signIns()).toEqual([{ ...ofBo, noLongerHere: true }, ofEve]);
   });
 
   it('answers a collaborator who asks for the sign-ins as if there were none to ask for', async () => {

@@ -38,6 +38,11 @@ describe('joinProjectRows', () => {
     expect(rows.filter((r) => r.project?.id === 'p1')).toHaveLength(1)
   })
 
+  it('gives a project two plans share one row, under the first of them', () => {
+    const rows = joinProjectRows([tree({ id: 't1', projectIds: ['p1'] }), tree({ id: 't2', name: 'returns', projectIds: ['p1'] })], [project()])
+    expect(rows).toEqual([{ id: 't1', name: 'widget', tree: tree({ id: 't1', projectIds: ['p1'] }), project: project() }])
+  })
+
   it('matches via name when projectIds does not include it, same as the tree workspace', () => {
     const rows = joinProjectRows([tree({ projectIds: [] })], [project()])
     expect(rows[0]!.project?.id).toBe('p1')

@@ -237,7 +237,7 @@ describe('root\'s backups and recovery kit', () => {
   })
 
   it('on an instance, asks the person to sign in again through root and back to this page, then downloads with that sign-in and asks again after', async () => {
-    window.location.hash = '#/host-koala/o1'
+    window.location.hash = '#/machines/rent'
     const until = Date.now() + 5 * 60_000
     useShellStore.setState({ user: { id: 'op', email: 'op@example.com', permissions: { administer: true }, confirmWith: 'root-sign-in' } as never })
     vi.mocked(ordersApi.getServerOrder).mockResolvedValue(ready)
@@ -250,7 +250,7 @@ describe('root\'s backups and recovery kit', () => {
       await screen.findByTestId('recovery-kit')
       expect(screen.queryByLabelText('Your password')).toBeNull()
       expect(screen.getByText('Sign in again through root to confirm this; it counts once, for five minutes')).toBeTruthy()
-      expect(screen.getByRole('link', { name: 'Sign in again to confirm' }).getAttribute('href')).toBe(`${SITE_BASE}/api/auth/oidc/start?confirm=1&next=%2Fhost-koala%2Fo1`)
+      expect(screen.getByRole('link', { name: 'Sign in again to confirm' }).getAttribute('href')).toBe(`${SITE_BASE}/api/auth/oidc/start?confirm=1&next=%2Fmachines%2Frent`)
       expect((screen.getByRole('button', { name: 'Download the recovery kit' }) as HTMLButtonElement).disabled).toBe(true)
       unmount()
 

@@ -86,7 +86,7 @@ export function hiddenByPerson(file: string, asked: Pick<HomeAsked, 'home' | 'hi
   });
 }
 
-export const hiddenSaid = (folder: string): string => `is in ${folder}, which you hid on this machine in My Machines`;
+export const hiddenSaid = (folder: string): string => `is in ${folder}, which you hid on this machine under Machines`;
 
 export function hiddenPlaces(asked: HomeAsked): SecretPlace[] {
   const { home, env } = asked;

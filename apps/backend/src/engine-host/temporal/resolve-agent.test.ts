@@ -67,7 +67,8 @@ describe('the copy a run under another run works from', () => {
     const from = { runId, depth: 0, ownerId: 'user-1', grantId: await grantHeld(grants, { runId }), agentSlug: 'koala', trigger: 'user' as const };
     const resolve = createEngineActivities({ registry, copies: theirs, grants, ...(over.treeModel ? { treeModel: over.treeModel } : {}) } as never).EngineResolveAgentActivity;
     const to = async (handedBy: RunTicket, agentSlug = 'research') => {
-      const resolved = await resolve({ ownerId: 'user-1', agentSlug, turnId: handedBy.runId, handedBy });
+      const resolved = await resolve({ ownerId: 'user-1', agentSlug, turnId: handedBy.runId, handedBy, forRun: `${handedBy.runId}-${agentSlug}-1` });
+      expect(await own.engine.getCopyOfRun('user-1', `${handedBy.runId}-${agentSlug}-1`)).toMatchObject({ copy: resolved.copy, agentSlug, procedureId: resolved.procedure?.id });
       const agent = await own.engine.getDefinitionContents('user-1', resolved.contentNames!.agent);
       return { copy: resolved.copy, prompt: (JSON.parse(agent!.contents) as { prompt: string }).prompt, tree: resolved.tree };
     };

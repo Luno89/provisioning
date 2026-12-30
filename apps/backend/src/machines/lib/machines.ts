@@ -227,7 +227,7 @@ export function agentSignInProblem(machine: Pick<ChosenMachine, 'name' | 'agents
 }
 
 export function machineChoiceProblem(machine: ChosenMachine | undefined, agent: string, opts: { waitsToConnect?: boolean; model?: string | undefined } = {}): string | undefined {
-  if (!machine) return 'that machine is not one of yours any more; pick another on My Machines or in the model list';
+  if (!machine) return 'that machine is not one of yours any more; pick another on Machines or in the model list';
   const found = machine.agents.find((candidate) => candidate.id === agent);
   if (!found) return `${machine.name} has no agent called ${agent}`;
   const problem = found.state === 'checking' ? undefined : machineAgentProblem(found, machine.name, Boolean(machine.agentSignIns[agent]));

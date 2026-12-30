@@ -35,6 +35,7 @@ import { wireAccounts } from './accounts/wiring/accounts.js';
 import { hearPeopleChanged, heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
 import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
+import { wirePresence } from './projects/wiring/presence.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
 import { EgressRefusals, RunTokens } from './engine/index.js';
@@ -42,6 +43,7 @@ import { wireSockets } from './machines/wiring/sockets.js';
 import { ignore } from '@koala/engine-core/failures';
 import { NotPlacedApps, workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
 import { koalaRolloutWaitFor, wireProvisioning, wireSetupAgain } from './infrastructure/wiring/provisioning.js';
+import { wireHome } from './home/wiring/home.js';
 import { wireActions } from './engine/wiring/actions.js';
 import { PRUNE_FIRST_DELAY_MS, PRUNE_INTERVAL_MS } from './engine-host/sandboxes/prune-images.js';
 import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
@@ -54,7 +56,7 @@ import { modelsRouter, ModelService, servedWindowsOverHttp, toolCallParsersRoute
 import { createToolCallParsers } from './models/wiring/model-wiring.js';
 
 import {
-  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
+  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService,
   AppExposureService, PLACED_AT_NEXT_START, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
   reportHuggingFaceTo, execInAppPods, appServiceHttp,
@@ -183,12 +185,10 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   clusterAccess.reportTo(dependencies);
   dependencies.checkWith('cluster', role.role === 'root' ? rootClusterAnswers(clusterAccess, takesConnection) : ownClusterAnswers(clusterAccess));
   const infraService = new InfrastructureService(terraformPlacesFor(settings.terraform, settings.dataDir, settings.clusters.chartSources), nodeRunner, new StateLocks({ access: clusterAccess, target: () => clusterAccess.own(), here: hostname() }));
-  const builderService = new BuilderService(db, infraService);
   const koalasCluster = (): string => clusterAccess.own().clusterId;
   const clusterService = new ClusterService(db, clusterAccess, { instanceOwnerId: role.instance?.ownerId });
-  const appService = new AppService(db, infraService, clusterService, builderService);
+  const appService = new AppService(db, clusterService);
   const registryService = new RegistryService(db);
-  const gitModuleService = new GitModuleService(db);
   const instanceSide = new InstanceSide(role, { edge: settings.instance?.edge ?? { off: `${role.role} runs no edge; an instance does` }, unreachableAfterMs: settings.tests.unreachableAfterMs }, rootToken);
   instanceSide.watchRoot((ownerId, message) => push.toPerson(ownerId, message), dependencies);
   const koalaOwner = role.instance?.ownerId;
@@ -398,7 +398,8 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     res.type(metrics.contentType).send(await metrics.text());
   }));
 
-  const signedInSockets = wireSockets({ io, db, role, payloadBlobs: sharedPayloadBlobs(), sessionSockets, payloadKey: keys.payload, dataKey: keys.data, auth, machines: machineService, machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, machineClusters, clusters: clusterService, apps: appService, telemetry: machineTelemetry({ sink: () => telemetrySink }), machineTemporal, runs: { life: runLifeVia(() => getTemporalClient(), dependencies), closed: runClosedVia(() => getTemporalClient(), dependencies) } });
+  const presence = wirePresence({ db, io });
+  const signedInSockets = wireSockets({ io, db, role, presence, payloadBlobs: sharedPayloadBlobs(), sessionSockets, payloadKey: keys.payload, dataKey: keys.data, auth, machines: machineService, machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, machineClusters, clusters: clusterService, apps: appService, telemetry: machineTelemetry({ sink: () => telemetrySink }), machineTemporal, runs: { life: runLifeVia(() => getTemporalClient(), dependencies), closed: runClosedVia(() => getTemporalClient(), dependencies) } });
   socketsHearDependencies(io, dependencies);
 
   const signInWith = settings.root ? settings.root.signIn : { providers: [], problems: [] };
@@ -457,10 +458,10 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });
   const workerService = new WorkerService();
   wireInfrastructure({
-    tenant, operatorOnly: requireOperator('administer'), confirmed: devices.confirmed, reporter: dependencies, db, io, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, endpointRules: settings.endpointRules, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
+    tenant, operatorOnly: requireOperator('administer'), confirmed: devices.confirmed, reporter: dependencies, db, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, endpointRules: settings.endpointRules, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
     credentials: credentialService, clusters: clusterService, apps: appService, proxy: clusterProxyService,
     temporalBridge, toolCalling: toolCallParsers, gitea: giteaService, infisical: infisicalService, exposure: appExposureService,
-    vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, gitModules: gitModuleService, appOAuthClients,
+    vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, appOAuthClients,
     modelsChanged: engine.modelsChanged,
   });
 
@@ -505,7 +506,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   tenant.use('/api/models', modelsRouter({ modelService, db, credentialService, machines: machineService, rateLimits: getModelRateLimiterSnapshot }));
   tenant.use('/api/tool-call-parsers', toolCallParsersRouter({ parsers: toolCallParsers }));
 
-  const { poisoning, evalHost, level2Service, mcpCatalogue } = await wireEngine({
+  const { poisoning, evalHost, level2Service, mcpCatalogue, documentService } = await wireEngine({
     tenant, db, io, port, registry: tenantServices ? tenantServices.registry : { none: `${role.role} builds no workspace images, so it pushes to no registry` }, webTools: { settings: tenantServices?.webTools ?? {}, dependencies }, dependencies, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), role, dataKey: keys.data, core: engine, temporalBridge, models: modelService, gitea: giteaService, koalasCluster: onKoalasCluster(clusterAccess, koalasCluster), access: clusterAccess,
     ...(instanceFiles ? { files: instanceFiles.fileService, artifacts: instanceFiles.artifacts } : {}), projectRepos: projectRepoService, customizations, releaseSettings, treeModels: () => treeModels, operatorOnly: requireOperator('administer'), push, mail,
   });
@@ -530,17 +531,18 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     setInterval(() => { void sweepPayloads(); }, PRUNE_INTERVAL_MS).unref();
   }
 
-  const { treeModels, groveRuns } = wireProjects({
+  const { treeModels, groveRuns, talk, designs } = wireProjects({
+    designFiles: instanceFiles?.storedFiles ?? { none: `${role.role} keeps no person's files` }, documents: documentService,
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
-    temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
-    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken,
+    temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, runCopies: engine.runCopies, extensions, evalHost,
+    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken, presence,
     held: peopleRenewed ? heldOnProjectThrough(peopleRenewed, engine.runGrants) : undefined,
   });
   const { egress } = await wireActions({
     tenant, db, role, egressKey: keys.egress, temporalBridge, monitoring, releaseSettings,
     treeModels, mcpCatalogue, workspaceDependencies, agentDirectory, agentsHolder, concluded, access: clusterAccess, infisical: infisicalService, clusters: clusterService,
   });
-  wireRunning({
+  const { infrastructure: attention } = wireRunning({
     tenant, db, temporalBridge, monitoring, workFailures, records: runningRecords, checks: level2Service, trees: groveRuns, runs: engineRuns,
     bench, keeper: memoryKeeper, access: clusterAccess, koala: koalaPlace(settings.clusters.here, isOff(settings.terraform) ? undefined : settings.terraform),
     dependencies: { own: () => dependencies.down(), workers: () => db.platform.dependencyStates() },
@@ -548,6 +550,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     egress,
     appLogouts: appSignInOfInstance?.clients,
   });
+  wireHome({ tenant, db, io, attention, talk, designs });
   let provisioning: { close(): Promise<void> } | undefined;
   if (role.role === 'instance' && role.instance && settings.instance) {
     if (!instanceReporter) throw new Error('this instance has its client settings but no sign-in through root to get a service token with');

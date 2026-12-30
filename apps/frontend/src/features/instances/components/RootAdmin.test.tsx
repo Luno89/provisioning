@@ -70,6 +70,19 @@ const renderPage = () => {
   return render(<QueryClientProvider client={client}><RootAdmin onLogout={() => {}} /></QueryClientProvider>)
 }
 
+describe('the frame of root\'s admin area', () => {
+  it('is Koala\'s own: its mark, its title as the page\'s heading, what the page is for, its sections and Sign out', () => {
+    const onLogout = vi.fn()
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RootAdmin onLogout={onLogout} /></QueryClientProvider>)
+    expect(screen.getByRole('img', { name: /^Koala/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Koala admin' })).toBeInTheDocument()
+    expect(screen.getByText('Who has an account on this Koala home server, what it depends on, its mail and its health.')).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['People', '#/admin'], ['Dependencies', '#/dependencies'], ['Mail', '#/mail'], ['Health', '#/monitoring']])
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(onLogout).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('root\'s admin area', () => {
   beforeEach(() => {
     vi.clearAllMocks()

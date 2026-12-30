@@ -177,13 +177,13 @@ describe('a program that cannot be confined', () => {
 
   it('is never started in a folder the person hid, and says so', async () => {
     const processes = recordingProcesses(() => ({}));
-    await expect(confinedOver(processes, place())({ workspace, hides: ['~/koala'] }).run({ command: '/usr/bin/env', args: [] })).rejects.toThrow(`${workspace} is in ${path.join(home, 'koala')}, which you hid on this machine in My Machines, so nothing is started there`);
+    await expect(confinedOver(processes, place())({ workspace, hides: ['~/koala'] }).run({ command: '/usr/bin/env', args: [] })).rejects.toThrow(`${workspace} is in ${path.join(home, 'koala')}, which you hid on this machine under Machines, so nothing is started there`);
     expect(processes.ran).toEqual([]);
   });
 
   it('is never started when bubblewrap is not on the machine, and says so', async () => {
     const { failure, processes } = await failing({ processes: recordingProcesses(() => undefined) });
-    expect(failure.message).toContain('bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it');
+    expect(failure.message).toContain('bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it; Machines says how to install it');
     expect(processes.ran.map((run) => run.command)).toEqual([BWRAP]);
   });
 

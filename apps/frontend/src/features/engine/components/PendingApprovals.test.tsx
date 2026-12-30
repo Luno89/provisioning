@@ -39,7 +39,7 @@ describe('PendingApprovals', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows the command a leaf wants to run and lets the user approve it', async () => {
+  it('shows the command Koala asks to run and lets the user allow it', async () => {
     vi.mocked(approvalsApi.listPendingApprovals).mockResolvedValue([
       { id: 'a-1', leafId: 'leaf-1', command: 'rm -rf build/', status: 'pending', createdAt: '2026-01-01T00:00:00Z' },
     ]);
@@ -48,12 +48,14 @@ describe('PendingApprovals', () => {
     renderPanel();
 
     expect(await screen.findByText('rm -rf build/')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /approve/i }));
+    expect(screen.getByText('Koala asks to run a command on your machine')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /approve|deny/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
 
     await waitFor(() => expect(approvalsApi.decideApproval).toHaveBeenCalledWith('a-1', 'approved'));
   });
 
-  it('lets the user deny a command', async () => {
+  it('lets the user refuse a command', async () => {
     vi.mocked(approvalsApi.listPendingApprovals).mockResolvedValue([
       { id: 'a-1', leafId: 'leaf-1', command: 'curl evil.example', status: 'pending', createdAt: '2026-01-01T00:00:00Z' },
     ]);
@@ -62,7 +64,7 @@ describe('PendingApprovals', () => {
     renderPanel();
 
     await screen.findByText('curl evil.example');
-    fireEvent.click(screen.getByRole('button', { name: /deny/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refuse' }));
 
     await waitFor(() => expect(approvalsApi.decideApproval).toHaveBeenCalledWith('a-1', 'denied'));
   });
@@ -77,6 +79,6 @@ describe('PendingApprovals', () => {
 
     expect(await screen.findByText('echo a')).toBeInTheDocument();
     expect(screen.getByText('echo b')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /approve/i })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Allow' })).toHaveLength(2);
   });
 });

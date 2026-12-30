@@ -116,7 +116,7 @@ describe('the models the browser lists and the account default, against the real
   })
 
   it('refuses a machine that is not the person\'s as no longer theirs', async () => {
-    await expect(setDefaultModel('machine:gone:claude-code')).rejects.toMatchObject({ response: { status: 400, data: { error: 'that machine is not one of yours any more; pick another on My Machines or in the model list' } } })
+    await expect(setDefaultModel('machine:gone:claude-code')).rejects.toMatchObject({ response: { status: 400, data: { error: 'that machine is not one of yours any more; pick another on Machines or in the model list' } } })
   })
 
   it('clears the default with null', async () => {

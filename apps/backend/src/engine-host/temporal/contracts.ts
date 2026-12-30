@@ -193,6 +193,7 @@ export interface ResolveAgentArgs {
   handedDown?: boolean | undefined;
   turnId?: string | undefined;
   handedBy?: RunTicket | undefined;
+  forRun?: string | undefined;
 }
 
 export interface ResolvedAgentInfo {

@@ -47,6 +47,7 @@ import { createWorkspaceServers } from './tools/workspace-servers.js';
 import { parkingFor, type Parking, type PublishedWorkspace } from '../engine/lib/published-workspace.js';
 import { WORKSPACE_FILE, pendingChanges, type WorkspaceFile } from '../engine/lib/workspace-file.js';
 import { projectResolver } from '../engine/lib/project-resolver.js';
+import { seesBuilds } from '../engine/lib/conversations.js';
 import { groveAgentOf, resolveTreeType } from '../projects/lib/tree-types.js';
 import { agentsReachable } from '../extensions/grove/operations/handlers.js';
 import { createWorkspaceImages, type WorkspaceImages } from './sandboxes/warm-images.js';
@@ -89,7 +90,7 @@ export interface EngineHostStores {
     growing?: import('../extensions/grove/tools/grove-tools.js').TreeGrowing | undefined;
   };
   conversations: import('./nodes/conversation-nodes.js').ConversationStore;
-  memories: HostNodeServices['memories'];
+  memories: import('./tools/memory-tools.js').MemoryToolStore;
   secrets?: import('./tools/secret-tools.js').SecretToolStores | undefined;
   mcp?: import('./tools/mcp-tools.js').McpToolStores | undefined;
   mcpServers?: {
@@ -114,6 +115,7 @@ export interface EngineHostOptions {
   dependencies?: ((ownerId: string) => Promise<readonly WorkspaceDependency[]>) | undefined;
   accountDefault?: ((ownerId: string) => Promise<import('../machines/index.js').AccountDefault | undefined>) | undefined;
   treeModels?: import('../extensions/grove/tools/grove-tools.js').TreeModelChoices | undefined;
+  designs?: Pick<import('../projects/index.js').DesignBook, 'show' | 'approvedFor'> | undefined;
   customizations?: Pick<import('../releases/index.js').CustomizationsService, 'drift' | 'propose' | 'exportItems'> | undefined;
   monitoring?: import('../extensions/monitoring/handlers.js').MonitoringReading | undefined;
   files?: import('../extensions/files/handlers.js').FilesToolDeps | undefined;
@@ -160,6 +162,7 @@ export interface EngineHostOptions {
 export interface RunGrantChecks {
   check(grantId: string, tool: string, projectId: string | undefined): Promise<import('../engine/index.js').GrantCheck>;
   grant(id: string): Promise<{ principal: import('../platform/index.js').Principal } | undefined>;
+  tellsBuilds(turnId: string): Promise<void>;
   keepHandover(ownerId: string, runId: string, handover: import('../engine/index.js').Handover): Promise<void>;
 }
 
@@ -377,9 +380,12 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
         ...stores.grove,
         ...(treeTypeDescriptions ? { describeTreeType: (ownerId: string, typeId: string) => treeTypeDescriptions.describe(ownerId, typeId), releasingOf: (ownerId: string, typeId: string) => treeTypeDescriptions.releasingOf(ownerId, typeId) } : {}),
         ...(options.treeModels ? { models: options.treeModels } : {}),
+        ...(stores.projectRecords ? { projects: stores.projectRecords } : {}),
         ...(stores.actions ? { actions: stores.actions } : {}),
+        ...(options.designs ? { designs: options.designs } : {}),
       } },
       operations: {
+        ...(options.designs ? { designs: options.designs } : {}),
         trees: stores.grove.trees,
         branches: stores.grove.branches,
         leaves: stores.grove.leaves,
@@ -607,11 +613,19 @@ export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['m
     contents: db.engine,
     conversations: {
       get: (ownerId, id) => db.engine.getConversation(ownerId, id),
-      save: (conversation) => db.engine.saveConversation(conversation),
+      create: (conversation) => db.engine.saveConversation(conversation),
+      open: (turn) => db.engine.openTurn(turn),
+      close: (turn) => db.engine.closeTurn(turn),
       names: async (ids) => {
         return Object.fromEntries((await Promise.all(ids.map(async (id) => [id, (await db.accounts.getUserById(id))?.email] as const)))
           .filter((entry): entry is readonly [string, string] => Boolean(entry[1])));
       },
+      hearsBuilds: async (runId, conversation) => {
+        const grant = await db.engine.getRunGrantOfRun(runId);
+        return grant !== undefined && seesBuilds(grant.principal, conversation, await db.projects.getProjects());
+      },
+      tellsBuilds: (runId) => db.engine.markTurnAboutBuilds(runId),
+      toldBuilds: (runId) => db.engine.turnAboutBuilds(runId),
     },
     tasks: { list: (ownerId: string) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },
     grove: {
@@ -631,7 +645,7 @@ export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['m
         return conversation ? { treeId: conversation.treeId, projectId: conversation.projectId, leafId: conversation.leafId, branchId: conversation.branchId } : undefined;
       },
     },
-    memories: { list: (ownerId: string) => db.memory.getMemories(ownerId), save: (item: MemoryItem) => db.memory.saveMemory(item), index: index.index, unindex: index.unindex, search: index.search, markedProjects: (ownerId: string) => db.projects.markedProjectIds(ownerId) },
+    memories: { list: (ownerId: string) => db.memory.getMemories(ownerId), save: (item: MemoryItem) => db.memory.saveMemory(item), index: index.index, unindex: index.unindex, search: index.search, markedProjects: (ownerId: string) => db.projects.markedProjectIds(ownerId), grant: (id: string) => db.engine.getRunGrant(id), conversation: (ownerId: string, id: string) => db.engine.getConversation(ownerId, id) },
     egress: {
       grants: (ownerId: string) => db.infrastructure.getEgressGrants(ownerId),
       requests: { list: (ownerId: string) => db.infrastructure.getEgressRequests(ownerId), save: (request) => db.infrastructure.saveEgressRequest(request) },

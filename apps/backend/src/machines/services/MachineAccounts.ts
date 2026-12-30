@@ -16,7 +16,7 @@ import type { MachinesStore } from '../store.js';
 type Store = Pick<MachinesStore, 'getLocalAgentDevices' | 'saveLocalAgentDevice' | 'updateLocalAgentDevice' | 'deleteLocalAgentDevice'
   | 'saveMachineJoinCode' | 'takeMachineJoinCode' | 'getMachineJoin' | 'getReportedMachineJoins' | 'getMachineJoinsOf' | 'updateMachineJoin' | 'deleteMachineJoin' | 'deleteMachineJoinsOf'>;
 
-const JOIN_GONE = 'that command has expired, or its join has finished or was dismissed: make a new one on My Machines';
+const JOIN_GONE = 'that command has expired, or its join has finished or was dismissed: make a new one on Machines';
 const NO_SUCH_JOIN = 'no such join on your account';
 
 
@@ -179,7 +179,7 @@ export class MachineAccounts {
   }
 
   async reportJoinProgress(code: unknown, body: unknown): Promise<Outcome<{ recorded: true }>> {
-    if (typeof code !== 'string' || !code) return { ok: false, status: 401, error: 'send the code from My Machines as the bearer credential' };
+    if (typeof code !== 'string' || !code) return { ok: false, status: 401, error: 'send the code from Machines as the bearer credential' };
     const join = await this.deps.store.getMachineJoin(hashMachineCode(code));
     if (!join || joinCodeLapsed(join, this.now()) || joinReportingEnded(join)) return { ok: false, status: 401, error: JOIN_GONE };
     const read = progressOf(body, JOIN_PROGRESS);
@@ -226,14 +226,14 @@ export class MachineAccounts {
   }
 
   async join(code: unknown, machine: { hostname?: unknown; rootDir?: unknown; os?: unknown; replaces?: unknown; neverRegistered?: unknown }, from: SignedFrom = {}): Promise<Outcome<{ deviceId: string; env: Record<string, string> }>> {
-    if (typeof code !== 'string' || !code) return { ok: false, status: 400, error: 'send the code from My Machines as "code"' };
+    if (typeof code !== 'string' || !code) return { ok: false, status: 400, error: 'send the code from Machines as "code"' };
     const rootDir = text(machine.rootDir, 500);
     if (!rootDir || !path.isAbsolute(rootDir)) return { ok: false, status: 400, error: 'send the folder Koala may work in as "rootDir", a full path' };
     const meshLoginServer = this.deps.settings.meshLoginServer;
     if (!meshUsable(meshLoginServer)) return { ok: false, status: 409, error: NO_MESH };
     if (!this.deps.mesh) return { ok: false, status: 503, error: 'this Koala has a mesh address but cannot reach Headscale to let the machine join it' };
     const found = await this.deps.store.takeMachineJoinCode(hashMachineCode(code), this.now().toISOString());
-    if (!found || found.expiresAt <= this.now().toISOString()) return { ok: false, status: 401, error: 'that command has expired or was already used: make a new one on My Machines' };
+    if (!found || found.expiresAt <= this.now().toISOString()) return { ok: false, status: 401, error: 'that command has expired or was already used: make a new one on Machines' };
 
     const replaced = await this.replaced(found.ownerId, machine.replaces, machine.neverRegistered);
     const id = replaced?.id ?? uuidv4();

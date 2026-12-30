@@ -2,6 +2,7 @@ import type { Leaf } from './leaves.js';
 import type { Task } from './tasks.js';
 import { MAX_TITLE, newTask } from './tasks.js';
 import { leafIndexLine } from './plan-documents.js';
+import { isPoints, MAX_POINTS, pointsSaid } from './points.js';
 import { cycleIn, MAX_BRIEF, parseLeaf, parseTask, type ItemChange, type PlanLeaf, type PlanTask, type StoryEdit, type StorySnapshot } from './plan-proposals.js';
 
 export interface ChangeWorld {
@@ -54,6 +55,7 @@ export function snapshotOf(leaf: Leaf, tasks: readonly Task[]): StorySnapshot {
     title: leaf.title,
     status: leaf.status,
     ...(leaf.body ? { body: leaf.body } : {}),
+    ...(leaf.points !== undefined ? { points: leaf.points } : {}),
     dependsOn: [...(leaf.dependsOn ?? [])],
     tasks: tasks.filter((task) => task.leafId === leaf.id && task.status !== 'dropped').map((task) => ({ id: task.id, title: task.title, status: task.status })),
   };
@@ -257,6 +259,33 @@ export function parseCancel(raw: Record<string, unknown>, leafIds: readonly stri
   };
 }
 
+const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+export function parsePoints(raw: Record<string, unknown>, world: ChangeWorld): Parsed {
+  const why = text(raw, 'why');
+  if (!why) return { problem: 'say why — what the person asked for; it goes on the card' };
+  const leafIds = idsOf(raw, 'leafIds') ?? [];
+  const given = listOf(raw, 'points') ?? [];
+  if (leafIds.length === 0) return { problem: 'leafIds is the stories to estimate, and points their numbers in the same order' };
+  if (given.length !== leafIds.length) return { problem: `there are ${counted(leafIds.length, 'story', 'stories')} and ${counted(given.length, 'number', 'numbers')}; send one number for each story, in the same order` };
+  if (new Set(leafIds).size !== leafIds.length) return { problem: 'a story is named twice; name each once' };
+
+  const points: NonNullable<ItemChange['points']> = [];
+  const before: StorySnapshot[] = [];
+  for (const [index, leafId] of leafIds.entries()) {
+    const number = given[index];
+    if (!isPoints(number)) return { problem: `${JSON.stringify(number)} is not points: points are a whole number from 0 to ${MAX_POINTS}` };
+    const leaf = world.leaves.find((entry) => entry.id === leafId);
+    if (!leaf) return { problem: `there is no story ${leafId} in this tree` };
+    if (leaf.status === 'cancelled') return { problem: `${quoted(leaf)} was cancelled, so it carries no points` };
+    if (leaf.points === number) continue;
+    points.push({ leafId, points: number });
+    before.push(snapshotOf(leaf, world.tasks));
+  }
+  if (points.length === 0) return { problem: 'nothing would change: each story already has those points' };
+  return { change: { treeId: world.treeId, why, points, before, outcome: ['The points are set on these stories. Nothing is started, stopped or rewritten.'] } };
+}
+
 export function runsToStop(change: ItemChange, leaves: readonly Leaf[]): string[] {
   const touched = [
     ...(change.edit ? [change.edit.leafId] : []),
@@ -419,6 +448,11 @@ export function applyChange(change: ItemChange, world: ChangeWorld, context: App
     }
   }
 
+  for (const { leafId, points } of change.points ?? []) {
+    const leaf = world.leaves.find((entry) => entry.id === leafId && entry.status !== 'cancelled');
+    if (leaf) out.leaves.push({ ...leaf, points, updatedAt: context.at });
+  }
+
   return out;
 }
 
@@ -428,6 +462,7 @@ export function changeSummary(change: ItemChange, titleOf: (leafId: string) => s
     return `${edit.rework && !edit.title && !edit.body && !edit.brief ? 'Rework' : 'Change'} “${edit.title ?? titleOf(edit.leafId)}”`;
   }
   if (change.add) return `Add ${change.add.leaves.length === 1 ? `“${change.add.leaves[0]!.title}”` : `${change.add.leaves.length} stories`} to “${change.add.branchTitle}”`;
+  if (change.points) return change.points.length === 1 ? `Set “${titleOf(change.points[0]!.leafId)}” to ${pointsSaid(change.points[0]!.points)}` : `Set the points of ${change.points.length} stories`;
   const cancelled = change.cancel ?? [];
   return `Cancel ${cancelled.length === 1 ? `“${titleOf(cancelled[0]!)}”` : `${cancelled.length} stories`}`;
 }

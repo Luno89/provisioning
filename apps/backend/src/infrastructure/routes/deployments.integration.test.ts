@@ -40,11 +40,10 @@ const services = () => ({
     getHelmStatus: vi.fn(async () => 'deployed'),
     getDiagnostics: vi.fn(async () => 'all good'),
     listPods: vi.fn(async () => [{ metadata: { name: 'p1' } }]),
-    updateModules: vi.fn(async () => ({ ok: true })),
     signIns: vi.fn(async (id: string): Promise<unknown> => (id === 'd1' ? [{ describe: 'The Hermes dashboard', login: 'admin', password: 'generated-for-d1' }] : undefined)),
   },
   clusterService: { getById: vi.fn(async () => ({ id: 'c1', name: 'dev' })) },
-  appExposureService: { expose: vi.fn(async () => ({ url: 'https://x' })), unexpose: vi.fn(async () => undefined) },
+  appExposureService: { expose: vi.fn(async () => ({ url: 'https://x' })), unexpose: vi.fn(async () => undefined), updateExposurePath: vi.fn(async (): Promise<unknown> => ({ ok: true })) },
   temporalBridge: {
     deployApp: vi.fn(async () => ({ id: 'w1', resourceId: 'd1' })),
     destroyApp: vi.fn(async () => ({ id: 'w2' })),
@@ -145,11 +144,10 @@ describe('when the cluster cannot be reached', () => {
   });
 });
 
-describe('the four routes that lived 3,900 lines away', () => {
+describe('the three routes that lived 3,900 lines away', () => {
   it('are all reachable under the same prefix as the rest', async () => {
     const { h } = await mount();
     const reached = async (call: Promise<{ status: number }>) => (await call).status !== 404;
-    expect(await reached(axios.patch(h.url('/api/deployments/d1/modules'), { modules: [] }, ANY_STATUS))).toBe(true);
     expect(await reached(axios.patch(h.url('/api/deployments/d1/storage'), { size: '10Gi' }, ANY_STATUS))).toBe(true);
     expect(await reached(axios.get(h.url('/api/deployments/d1/resource-plan'), ANY_STATUS))).toBe(true);
     expect(await reached(axios.patch(h.url('/api/deployments/d1/config'), { replicas: 1 }, ANY_STATUS))).toBe(true);
@@ -241,11 +239,12 @@ describe('an app\'s sign-in', () => {
     const svc = services();
     const sealed = { nextcloudAdminPassword: 'nc-admin', minioRootPassword: 'minio-root', vllmHfToken: 'hf_x', hermesDashboardPassword: 'hermes-x' };
     svc.appService.getAll.mockResolvedValue([deployment({ appType: 'nextcloud', ...sealed })] as never);
-    svc.appService.updateModules.mockResolvedValue({ deployment: deployment(sealed) } as never);
+    svc.appExposureService.updateExposurePath.mockResolvedValue({ deployment: deployment(sealed) });
     const { h } = await mount(svc);
     const listed = await axios.get<unknown[]>(h.url('/api/deployments'));
     expect(listed.data[0]).toMatchObject({ id: 'd1', appType: 'nextcloud' });
-    const changed = await axios.patch(h.url('/api/deployments/d1/modules'), { modules: [] });
+    const changed = await axios.patch(h.url('/api/deployments/d1/exposure-path'), { path: '/shop' });
+    expect(changed.data).toMatchObject({ deployment: { id: 'd1' } });
     for (const body of [listed.data, changed.data]) for (const value of Object.values(sealed)) expect(JSON.stringify(body)).not.toContain(value);
   });
 });

@@ -26,7 +26,7 @@ export interface PendingApproval {
 export const autoModeLabel = (agent: string | undefined): string => `Auto mode for ${agent ?? 'this agent'}`
 
 export const autoModeTitle = (agent: string | undefined): string =>
-  `Turns on auto mode for ${agent ?? 'the agent asking'}: no command or tool it runs asks again, in any run, until you switch it off in the Studio`
+  `Turns on auto mode for ${agent ?? 'the agent asking'}: no command or tool it runs asks again, in any run, until you switch it off on Agents`
 
 export interface EngineRunState {
   runId: string

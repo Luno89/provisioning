@@ -1,13 +1,13 @@
 import { type ChatItem, type Conversation, itemChatIdFor } from '../../engine/index.js';
 import type { Branch, Leaf } from '../lib/leaves.js';
-import type { Tree } from '../lib/trees.js';
+import { primaryProjectId, type Tree } from '../lib/trees.js';
 
 export interface ItemChatDeps {
   leaves: () => Promise<Leaf[]>;
   branches: () => Promise<Branch[]>;
   trees: () => Promise<Tree[]>;
   conversation: (ownerId: string, id: string) => Promise<Conversation | undefined>;
-  save: (conversation: Conversation) => Promise<void>;
+  save: (conversation: Conversation) => Promise<boolean>;
   now?: (() => string) | undefined;
 }
 
@@ -25,6 +25,7 @@ export class ItemChatService {
     const id = itemChatIdFor(item);
     const found = await this.deps.conversation(ownerId, id);
     if (found) return found;
+    const projectId = primaryProjectId(tree);
     const at = (this.deps.now ?? (() => new Date().toISOString()))();
     const chat: Conversation = {
       id,
@@ -32,12 +33,12 @@ export class ItemChatService {
       title: leaf ? leaf.title : branch.title,
       kind: 'item',
       treeId: tree.id,
-      ...(leaf ? { leafId: leaf.id } : { branchId: branch.id }),
+      ...(projectId ? { projectId } : {}),
+      ...(leaf ?{ leafId: leaf.id } : { branchId: branch.id }),
       messages: [],
       createdAt: at,
       updatedAt: at,
     };
-    await this.deps.save(chat);
-    return chat;
+    return await this.deps.save(chat) ? chat : this.ensure(ownerId, item);
   }
 }

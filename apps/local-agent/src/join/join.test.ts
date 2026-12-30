@@ -109,7 +109,7 @@ describe('joining a fresh Linux machine with --yes', () => {
     expect(world.files.get(`${HOME}/.local/share/koala/bin/helm`)).toBe(`${pins.helm.version}+g7bf0dd5`);
     expect(world.files.get(`${HOME}/.config/systemd/user/koala-machine.service`)).toContain(`ExecStart=${NODE} --use-system-ca ${AGENT_DIR}/agent.mjs\nWorkingDirectory=${HOME}/koala\n`);
     expect(ran.agents).toEqual([`all in ${HOME}/koala`]);
-    expect(ran.said).toContain('This machine shows on My Machines in a moment');
+    expect(ran.said).toContain('This machine shows on Machines in a moment');
   });
 
   it('has k3s pull images through the caches it was given, beside root\'s registry', async () => {
@@ -250,7 +250,7 @@ describe('running the command again', () => {
     expect(world.joins.map((body) => body.replaces)).toEqual(['', 'token-for-device-1']);
   });
 
-  it('joins a machine that joined before machines had keys as a new one, saying its old entry stays on My Machines for the person to remove', async () => {
+  it('joins a machine that joined before machines had keys as a new one, saying its old entry stays on Machines for the person to remove', async () => {
     const world = machine({ files: { [`${HOME}/.config/koala/machine.json`]: JSON.stringify({ rootUrl: 'https://root.test', token: 'token-before-keys', deviceId: 'device-old', rootDir: `${HOME}/koala` }) } });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     expect(world.joins.map((body) => [body.replaces, body.neverRegistered])).toEqual([['', undefined]]);
@@ -658,9 +658,9 @@ describe('a join that fails', () => {
   });
 
   it('says what root answered when it refuses the code', async () => {
-    const world = machine({ tailscale: { installed: true }, root: () => ({ status: 401, body: 'that command has expired or was already used: make a new one on My Machines' }) });
+    const world = machine({ tailscale: { installed: true }, root: () => ({ status: 401, body: 'that command has expired or was already used: make a new one on Machines' }) });
     const ran = await join(world, ['--yes', 'the-code']);
-    expect(ran.said).toContain('failed: Koala refused this machine (401): that command has expired or was already used: make a new one on My Machines');
+    expect(ran.said).toContain('failed: Koala refused this machine (401): that command has expired or was already used: make a new one on Machines');
   });
 
   it('installs nothing of k3s when Tailscale gives the machine no private address', async () => {
@@ -746,7 +746,7 @@ describe('the settings this machine kept from its last join', () => {
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     expect(ran.code).toBe(1);
     expect(ran.said).toContain(`failed: ${SETTINGS} is not the settings Koala writes (`);
-    expect(ran.said).toContain(`If this machine is on My Machines already, remove it there; then delete ${SETTINGS} and run this command again.`);
+    expect(ran.said).toContain(`If this machine is on Machines already, remove it there; then delete ${SETTINGS} and run this command again.`);
     expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'join' });
     expect(world.joins).toEqual([]);
     expect(world.files.get(SETTINGS)).toBe('not what Koala writes');
@@ -784,7 +784,7 @@ describe('setting up the coding agents', () => {
     expect(ran.code, ran.said).toBe(0);
     expect(statesOf(ran.root)).toContain('service done');
     expect(JSON.parse(world.files.get(SETTINGS)!)).toMatchObject({ deviceId: 'device-1', agentsNotSetUp: 'the ACP registry could not be reached' });
-    expect(ran.said).toContain('The coding agents are not set up: the ACP registry could not be reached. My Machines shows them so; run this command again to set them up.');
+    expect(ran.said).toContain('The coding agents are not set up: the ACP registry could not be reached. Machines shows them so; run this command again to set them up.');
     expect(ran.said).not.toContain('it looks again each time this machine connects');
   });
 
@@ -837,7 +837,7 @@ describe('following root putting Koala on the machine it joined', () => {
       'deployment/koala is 1 of 1 ready',
       'Koala is ready at https://bobby.koala.app',
     ]);
-    expect(ran.said).not.toContain('This machine shows on My Machines in a moment');
+    expect(ran.said).not.toContain('This machine shows on Machines in a moment');
   });
 
   it('ends with the stage it stopped at and why, failing, when the install failed', async () => {
@@ -884,7 +884,7 @@ describe('following root putting Koala on the machine it joined', () => {
     }), { status: 200 }));
     const ran = await join(world, ['--yes', 'the-code'], {}, { onInterrupt: (stop) => { interrupt = stop; return () => { released = true; }; } });
     expect(ran.code).toBe(130);
-    expect(lastLine(ran.said)).toBe('Putting Koala on this machine carries on; My Machines shows it');
+    expect(lastLine(ran.said)).toBe('Putting Koala on this machine carries on; Machines shows it');
     expect(released).toBe(true);
   });
 
@@ -894,14 +894,14 @@ describe('following root putting Koala on the machine it joined', () => {
     expect(ran.code).toBe(0);
     expect(world.follows).toEqual(['Bearer token-for-device-1']);
     expect(ran.said).not.toContain('Putting Koala on this machine');
-    expect(ran.said).toContain('This machine shows on My Machines in a moment');
+    expect(ran.said).toContain('This machine shows on Machines in a moment');
   });
 
   it('fails saying what root answered when it will not let the machine follow', async () => {
-    const world = linux(() => new Response('this machine is not one of Koala\'s: run the command from My Machines again', { status: 401 }));
+    const world = linux(() => new Response('this machine is not one of Koala\'s: run the command from Machines again', { status: 401 }));
     const ran = await join(world, ['--yes', 'the-code']);
     expect(ran.code).toBe(1);
-    expect(ran.said).toContain('root would not say how putting Koala on this machine goes (401): this machine is not one of Koala\'s: run the command from My Machines again');
+    expect(ran.said).toContain('root would not say how putting Koala on this machine goes (401): this machine is not one of Koala\'s: run the command from Machines again');
   });
 
   it('follows nothing when the service was not set up, since nothing runs to put Koala there', async () => {

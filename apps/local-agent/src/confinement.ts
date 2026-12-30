@@ -11,7 +11,7 @@ import { holdsMoreThanItself, isWithin, koalaFolders, programReach, ROOT_FOLDERS
 
 export const BWRAP = '/usr/bin/bwrap';
 
-export const NOT_INSTALLED = 'bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it; My Machines says how to install it';
+export const NOT_INSTALLED = 'bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it; Machines says how to install it';
 
 export interface Reach {
   workspace: string;

@@ -417,9 +417,11 @@ describe('the run a tree is grown by', () => {
   }).services;
 
   it('starts the agent the tree\'s type names, on that agent\'s procedure, keyed to the tree', async () => {
-    const activities = createEngineActivities(grove([{ id: 'research-paper', label: 'Paper', summary: 's', agent: 'grove-paper' }]));
+    const copies = copiesIn(memoryDatabase().engine);
+    const activities = createEngineActivities(grove([{ id: 'research-paper', label: 'Paper', summary: 's', agent: 'grove-paper' }], { grantFor, neverStarted, copies }));
 
     const input = await activities.GroveRunInputActivity({ treeId: 'tree-1', ownerId: 'user-1' });
+    expect(await copies.procedureOfRun('user-1', input.ticket.runId)).toEqual(input.procedure);
 
     expect(input.ticket).toMatchObject({ runId: matching(/^grove-run-tree-1~[0-9a-z]+$/), agentSlug: 'grove-paper', ownerId: 'user-1' });
     expect(input.procedure.id).toBe('grove-paper-run');

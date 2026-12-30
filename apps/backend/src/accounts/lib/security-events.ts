@@ -172,7 +172,7 @@ function ifNotYou(event: SecurityEvent, mailed: MailedTo): string[] {
     'If it was not you:',
     secured,
     `2. If you cannot sign in, choose "Forgot password" at ${mailed.rootUrl}.`,
-    ...(event.kind === 'machine-joined' ? ['3. Remove the machine from My Machines.'] : []),
+    ...(event.kind === 'machine-joined' ? ['3. Remove the machine on its page under Machines in your Koala.'] : []),
   ];
 }
 

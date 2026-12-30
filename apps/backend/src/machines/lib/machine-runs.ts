@@ -54,4 +54,4 @@ export const accountDefaultOf = (user: { space?: unknown; defaultModelId?: strin
   user && !user.space ? { modelId: user.defaultModelId, overrides: user.globalModelOverride === true } : undefined;
 
 export const MACHINE_DEFAULT_NEEDS_MODEL = 'Your default is an agent on your machine, and this work cannot be handed to a machine. '
-  + 'Add a model in Studio → Models, or give this agent a model of its own.';
+  + 'Add a model on Models, or give this agent a model of its own.';

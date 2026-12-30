@@ -29,7 +29,7 @@ describe('files a person hid on their machine', () => {
     await fs.mkdir(path.join(root, 'private'));
     await fs.writeFile(path.join(root, 'private/plan.md'), 'PRIVATE');
     const place = at(root, [path.join(root, 'private')]);
-    const refused = { error: expect.stringContaining('which you hid on this machine in My Machines') as string };
+    const refused = { error: expect.stringContaining('which you hid on this machine under Machines') as string };
     expect(await readLocalFile(place, 'private/plan.md')).toEqual(refused);
     expect(await writeLocalFile(place, 'private/plan.md', 'x')).toEqual(refused);
     expect(await listLocalDir(place, 'private')).toEqual(refused);

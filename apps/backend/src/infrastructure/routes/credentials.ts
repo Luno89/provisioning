@@ -80,7 +80,7 @@ export function credentialsRouter(deps: CredentialsRouterDeps): Router {
   router.get('/googledrive/connect', (req, res) => {
     const googleId = 'off' in deps.googleDrive ? undefined : deps.googleDrive.clientId;
     if (!googleId) {
-      return res.redirect(`${appUrl}/?driveError=missing_client_id#/settings`);
+      return res.redirect(`${appUrl}/?driveError=missing_client_id#/settings/files`);
     }
     const redirectUri = encodeURIComponent(`${publicUrl}/api/credentials/googledrive/callback`);
     const { state: started, cookie } = newOAuthState(userOf(req).id, deps.sessionKey);
@@ -99,12 +99,12 @@ export function credentialsRouter(deps: CredentialsRouterDeps): Router {
       const { code } = req.query;
       const held = carriedByOAuthState(parseCookie(req.headers.cookie, stateName), req.query.state, deps.sessionKey);
       res.clearCookie(stateName, stateCookie);
-      if (!held || held.carried !== userOf(req).id) return res.redirect(`${appUrl}/?driveError=not_started_here#/settings`);
+      if (!held || held.carried !== userOf(req).id) return res.redirect(`${appUrl}/?driveError=not_started_here#/settings/files`);
       const google = 'off' in deps.googleDrive ? undefined : deps.googleDrive;
       const googleId = google?.clientId;
       const googleSecret = google?.clientSecret;
       if (!googleId || !googleSecret) {
-        return res.redirect(`${appUrl}/?driveError=missing_client_id#/settings`);
+        return res.redirect(`${appUrl}/?driveError=missing_client_id#/settings/files`);
       }
 
       const tokenRes = await axios.post<unknown>('https://oauth2.googleapis.com/token', {
@@ -118,7 +118,7 @@ export function credentialsRouter(deps: CredentialsRouterDeps): Router {
       const refreshToken = textAt(tokenRes.data, 'refresh_token');
       const accessToken = textAt(tokenRes.data, 'access_token');
       if (!refreshToken) {
-        return res.redirect(`${appUrl}/?driveError=no_refresh_token#/settings`);
+        return res.redirect(`${appUrl}/?driveError=no_refresh_token#/settings/files`);
       }
 
       const aboutRes = await axios.get<unknown>('https://www.googleapis.com/drive/v3/about?fields=user', {
@@ -127,9 +127,9 @@ export function credentialsRouter(deps: CredentialsRouterDeps): Router {
       const email = textAt(recordAt(aboutRes.data, 'user'), 'emailAddress') || '';
 
       await credentialService.saveCredentials(userOf(req).id, 'googledrive', { refreshToken, email });
-      res.redirect(`${appUrl}/?driveConnected=1#/settings`);
+      res.redirect(`${appUrl}/?driveConnected=1#/settings/files`);
     } catch (err) {
-      res.redirect(`${appUrl}/?driveError=${encodeURIComponent((err as Error).message)}#/settings`);
+      res.redirect(`${appUrl}/?driveError=${encodeURIComponent((err as Error).message)}#/settings/files`);
     }
   }));
 

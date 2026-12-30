@@ -165,7 +165,7 @@ describe('Tailscale\'s notices as a source', () => {
     const reopen = heldReopening();
     const refused = until('Tailscale to answer', tailscaleNotices(refusedTo.follow, fakeTailscaled(socketThere()), reopen), (state) => tailscaleAnswers(state));
     (await refusedTo.opened(1)).end(1, 'watch ipn bus access denied, must set ipn.NotifyNoPrivateKeys when not running as admin/root or operator\n');
-    await expect(refused).rejects.toThrow(new Hopeless('Tailscale to answer: this user is not Tailscale\'s operator, so it may not follow Tailscale\'s bus, which does not change by itself: run the command from My Machines again, which makes it so (watch ipn bus access denied, must set ipn.NotifyNoPrivateKeys when not running as admin/root or operator)'));
+    await expect(refused).rejects.toThrow(new Hopeless('Tailscale to answer: this user is not Tailscale\'s operator, so it may not follow Tailscale\'s bus, which does not change by itself: run the command from Machines again, which makes it so (watch ipn bus access denied, must set ipn.NotifyNoPrivateKeys when not running as admin/root or operator)'));
     const other = fakeTailscale();
     const ended = until('Tailscale to answer', tailscaleNotices(other.follow, fakeTailscaled(socketThere()), reopen), (state) => tailscaleAnswers(state));
     (await other.opened(1)).end(1, 'unexpected EOF\n');

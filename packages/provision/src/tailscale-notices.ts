@@ -27,7 +27,7 @@ const lastSaid = (stderr: string, code: number): string =>
 const NOT_OPERATOR = /access denied|permission denied|operator/i;
 
 const endedBeforeSaying = (last: string): string => (NOT_OPERATOR.test(last)
-  ? `this user is not Tailscale's operator, so it may not follow Tailscale's bus, which does not change by itself: run the command from My Machines again, which makes it so (${last})`
+  ? `this user is not Tailscale's operator, so it may not follow Tailscale's bus, which does not change by itself: run the command from Machines again, which makes it so (${last})`
   : `Tailscale's bus ended before it said anything while tailscaled runs and its socket is there, which does not change by itself (${last})`);
 
 const nearestFolder = (path: string): string => {

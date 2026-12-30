@@ -7,17 +7,13 @@ import { unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 import { useCan } from '../../platform';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { RefreshCw, Loader2, AlertTriangle, Check, Server, Info, ArrowUp, ArrowDown } from 'lucide-react';
+import { RefreshCw, Loader2, AlertTriangle, Check, Info, ArrowUp, ArrowDown } from 'lucide-react';
 
 const CURRENCY_SYMBOL: Record<string, string> = { USD: '$', EUR: '€', AUD: 'A$', CAD: 'C$', GBP: '£' };
 
 const hasGpuOffer = (o: VpsOffer) => Boolean(o.gpuCount || o.gpuVramGb || o.gpuModel);
 
-interface VpsCatalogProps {
-  embedded?: boolean;
-}
-
-export default function VpsCatalog({ embedded = false }: VpsCatalogProps) {
+export default function VpsCatalog() {
   const [minRamGb, setMinRamGb] = useState('');
   const [minVcpu, setMinVcpu] = useState('');
   const [minDiskGb, setMinDiskGb] = useState('');
@@ -101,19 +97,6 @@ export default function VpsCatalog({ embedded = false }: VpsCatalogProps) {
 
   return (
     <section>
-      {!embedded && (
-        <header className="mb-8">
-          <a href="#/infrastructure/clusters" className="text-[11px] text-slate-500 hover:text-slate-300">← Clusters</a>
-          <h2 className="text-3xl font-bold flex items-center gap-3">
-            <Server className="text-blue-500" size={28} /> VPS Catalog
-          </h2>
-          <p className="text-slate-400 mt-2 text-sm">
-            Live plans and prices pulled from each provider's own API. Filter for what an app actually
-            needs instead of guessing at a size.
-          </p>
-        </header>
-      )}
-
       <div className="bg-slate-800/50 border border-slate-700/50 rounded-3xl p-6 mb-6">
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
           {numField('Min RAM (GB)', minRamGb, setMinRamGb, 'any')}
@@ -302,7 +285,7 @@ export default function VpsCatalog({ embedded = false }: VpsCatalogProps) {
           </p>
           <p>
             Every plan here is listed for price comparison. Koala makes no cluster on a server it lists:
-            a cluster comes with a machine you add under My Machines.
+            a cluster comes with a machine you add under Machines.
           </p>
           {data?.fetchedAt && (
             <p className="text-slate-600">

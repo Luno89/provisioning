@@ -47,6 +47,7 @@ export const MEMORY_TOOLS: ToolDefinition[] = [
       { when: 'there is no text', says: 'what is missing' },
       { when: 'replaces names a memory that is not one of the person\'s current ones', says: 'so, and saves nothing' },
       { when: 'it is scoped to a project and there is no project', says: 'to scope it global instead' },
+      { when: 'several people talked in the conversation handed over and messages is left out, or names one that was not handed over', says: 'so, and saves nothing' },
       { when: 'model is not one of the person\'s models', says: 'to name it exactly as read_run shows it' },
     ],
     parameters: {
@@ -57,6 +58,7 @@ export const MEMORY_TOOLS: ToolDefinition[] = [
         category: CATEGORY,
         scope: { type: 'string', enum: ['project', 'global'], description: 'project — only for work on this project; global — everywhere. Defaults to project when there is one.' },
         replaces: { type: 'string', description: 'The id of the memory this one updates.' },
+        messages: { type: 'array', items: { type: 'integer' }, description: 'Only when you were handed a conversation whose messages are numbered: the numbers of the messages this came from, so the people there can see whose words it is.' },
         model: MODEL,
       },
       required: ['text'],

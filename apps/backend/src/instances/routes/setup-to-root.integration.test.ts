@@ -39,7 +39,7 @@ describe('the instance telling root how its setup goes, through root\'s real rou
     expect((await record()).setup).toBeUndefined();
   });
 
-  it('once the install has ended, records each line itself, failed at the piece that stopped and ready once the setup says so, for My Machines to show', async () => {
+  it('once the install has ended, records each line itself, failed at the piece that stopped and ready once the setup says so, for Machines to show', async () => {
     const { db, instances, handed, reporter, record } = await root();
     await db.instances.updateInstall((await record()).id, 'install-1', { 'install.state': 'failed', 'install.why': 'Infisical stopped', status: 'failed', detail: 'Koala on desk stopped setting itself up at Infisical' });
     expect(await reporter.setup({ revision: 2, run: 'run-1', progress: { ...gitea, state: 'started', line: 'waiting for statefulset/gitea in gitea: 0 of 1 ready' } }, going)).toEqual({ ok: true });

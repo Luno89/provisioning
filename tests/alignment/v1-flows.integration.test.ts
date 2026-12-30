@@ -20,9 +20,9 @@ describe('the v1 flows, against this repository and the register', () => {
   it('notices a screen component that this repository does not export', () => {
     const renamed = V1_FLOWS.map((flow) => flow.id !== 'E' ? flow : {
       ...flow,
-      steps: flow.steps.map((step) => step.id !== 'E1' ? step : { ...step, screen: { ...step.screen, component: 'apps/frontend/src/features/infrastructure/components/AppsSection.tsx#AppList' } }),
+      steps: flow.steps.map((step) => step.id !== 'E1' ? step : { ...step, screen: { ...step.screen, component: 'apps/frontend/src/features/apps/components/AppsPage.tsx#AppList' } }),
     });
-    expect(flowProblems(renamed, known)).toEqual(['E1: apps/frontend/src/features/infrastructure/components/AppsSection.tsx exports no AppList']);
+    expect(flowProblems(renamed, known)).toEqual(['E1: apps/frontend/src/features/apps/components/AppsPage.tsx exports no AppList']);
   });
 
   it('settles every branch of a machine\'s cluster in the decision about how it is made', () => {

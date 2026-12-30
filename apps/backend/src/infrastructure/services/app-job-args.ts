@@ -89,7 +89,7 @@ export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: Job
   const stack = appStackOf(dep, place.cluster);
   return {
     name: dep.name, namespace: dep.namespace, ...place.handed, clusterName: stack.clusterName, ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
-    modules: dep.modules || [], odooRepo: dep.webRepo || '', odooTag: dep.webTag || '', dbRepo: dep.dbRepo || '', dbTag: dep.dbTag || '',
+    odooRepo: dep.webRepo || '', odooTag: dep.webTag || '', dbRepo: dep.dbRepo || '', dbTag: dep.dbTag || '',
     storage: dep.storage || {},
     logFile: ask.logPath, deploymentId: stack.deploymentId, deploymentRecordId: dep.id, ...appSettingsOf(dep), ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
   };

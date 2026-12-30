@@ -378,7 +378,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
         const merged = await gitOnDevice({ kind: 'merge', repo: checkout.repo, branch: now.branch, folder: checkout.folder });
         await engine.EngineMachineDropActivity(now);
         if (!merged.ok) return { ok: false, why: merged.error };
-        if (!merged.conflicts) return { ok: false, why: `the machine agent on ${machineName} is older than this Koala and cannot merge; run the command from My Machines on it again to update it` };
+        if (!merged.conflicts) return { ok: false, why: `the machine agent on ${machineName} is older than this Koala and cannot merge; run the command from Machines on it again to update it` };
         return { ok: true, conflicts: merged.conflicts };
       };
       const toMerge = (conflicts: string[]): string => conflicts.length
@@ -494,7 +494,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
           }
           if (at.state === 'calls') {
             if (!Array.isArray(at.calls)) {
-              return { ...at, state: 'failed', error: `the machine agent on ${machineName} is older than this Koala; run the command from My Machines on it again to update it`, events: [] };
+              return { ...at, state: 'failed', error: `the machine agent on ${machineName} is older than this Koala; run the command from Machines on it again to update it`, events: [] };
             }
             for (const call of at.calls) start(call);
             at = await step({ kind: 'continue', within: MACHINE_GATHER_MS });
@@ -579,7 +579,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
       const childRunId = `${ticket.runId}-${agent}-${children}`;
       const handed = ticket.modelReach === 'chat' ? undefined : run.launch.modelId;
       const inherited = machineChoice(handed) ? undefined : handed;
-      const resolved = await engine.EngineResolveAgentActivity({ ownerId: ticket.ownerId, agentSlug: agent, turnId: turnOf(ticket), handedBy: ticketFor(run), ...(handed ? { modelId: handed, handedDown: true } : {}) });
+      const resolved = await engine.EngineResolveAgentActivity({ ownerId: ticket.ownerId, agentSlug: agent, turnId: turnOf(ticket), handedBy: ticketFor(run), forRun: childRunId, ...(handed ? { modelId: handed, handedDown: true } : {}) });
       const childModel = resolved.machine ?? (resolved.tree ? resolved.tree.modelId : inherited);
 
       if (resolved.refused) return { runId: childRunId, agentId: agent, outcome: 'failed', reason: resolved.refused, outputs: {} };

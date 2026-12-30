@@ -101,6 +101,79 @@ export const GROVE_TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: 'propose_points',
+    summary: 'Propose how many points stories are worth, for the person to approve on a card',
+    guidance: 'For a project that uses points, when someone asks for an estimate. Read the tree first: it says each story\'s points and which have none yet. Points say how much work a story is beside the others here, so judge them against the stories that already have points; 1, 2, 3, 5, 8 and 13 are usual. Estimate what was asked for and leave the numbers people set unless asked to change them. When the tree says nothing of points the project uses none: do not estimate, and do not speak of points.',
+    binding: 'platform',
+    effect: 'write',
+    idempotent: false,
+    openWorld: false,
+    destructive: false,
+    returns: 'text in the form `proposed change <id> — Set the points of <n> stories`, then what approving does',
+    failures: [
+      { when: 'the project uses no points', says: 'so, and that nothing was proposed' },
+      { when: 'the stories and the numbers are not as many, or a number is not a whole one from 0 to 100', says: 'which, and that nothing was proposed' },
+    ],
+    parameters: {
+      type: 'object',
+      properties: {
+        leafIds: { type: 'array', items: { type: 'string' }, description: 'The stories, all of one tree.' },
+        points: { type: 'array', items: { type: 'integer' }, description: 'The points of each story, in the order of leafIds.' },
+        why: { type: 'string', description: 'What the person asked for, and what the numbers rest on, in a sentence or two.' },
+      },
+      required: ['leafIds', 'points', 'why'],
+    },
+  },
+  {
+    name: 'show_design',
+    summary: 'Show the people of a project how something could look, as pages they open and approve on a card in this room',
+    guidance: 'For when someone asks to see a design, a mockup or how something will look, or when a story changes what a person sees and nobody has said how. Give each option every page someone needs to judge it, two or three options when there is a real choice and one when there is not. A page is one whole HTML document with its styles inside it and pictures as data: addresses. It is shown in a locked frame: scripts, links, forms and anything loaded from another address do nothing, so show each state as a page of its own, with made-up content. Name the story the design is for; in a story\'s own room it is that story. Asked for a change, show the same design again with its designId: an option of the same name gets a new version, a new name is a new option. Someone approves on the card; do not build the story to a design nobody approved.',
+    binding: 'platform',
+    effect: 'write',
+    idempotent: false,
+    openWorld: false,
+    destructive: false,
+    returns: 'text naming the design\'s id, its options and their versions',
+    failures: [
+      { when: 'the chat belongs to no project', says: 'so, and that nothing was shown' },
+      { when: 'the story or the design is not of this project', says: 'which, and that nothing was shown' },
+      { when: 'an option has no pages, or there are too many or too long ones', says: 'which, and that nothing was shown' },
+      { when: 'there is no room to keep the pages', says: 'how much is needed and free, and that nothing was shown' },
+    ],
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What the design is of, in a few words, for example "Customer portal colours".' },
+        leafId: { type: 'string', description: 'The story the design is for. Leave out in a story\'s own room, or when there is no story yet.' },
+        designId: { type: 'string', description: 'The design to add a version or an option to. Leave out for a new design.' },
+        options: {
+          type: 'array',
+          description: 'At most 6 options.',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'What sets the option apart, for example "Green header".' },
+              pages: {
+                type: 'array',
+                description: 'Its pages in the order someone would meet them, at most 12.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string', description: 'What the page is, for example "Sign in".' },
+                    html: { type: 'string', description: 'The whole HTML document, at most 500000 characters.' },
+                  },
+                  required: ['name', 'html'],
+                },
+              },
+            },
+            required: ['name', 'pages'],
+          },
+        },
+      },
+      required: ['title', 'options'],
+    },
+  },
+  {
     name: 'propose_leaf_plan',
     summary: 'Propose new tasks for one leaf — a replan after it failed, or the breakdown of a leaf with no tasks — for the person to approve',
     guidance: 'Plans one leaf, not a tree. For a replan, read what failed first (the failure you were handed, the leaf brief and PLAN.md, and the work committed in the worktree you are in) and propose tasks that get past it; amend the goal only if the failure shows the goal itself was wrong, and say so in why. For a breakdown, propose the tasks that reach the goal as it stands. The proposal waits for the person; approving replaces the leaf\'s unfinished tasks with these and runs the tree again.',

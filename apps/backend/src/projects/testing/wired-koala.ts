@@ -29,6 +29,7 @@ import { createEngineWorker, engineWorkerSetup } from '../../worker-engine.js';
 import { GiteaService } from '../services/GiteaService.js';
 import { projectReachIn } from '../lib/project-reach.js';
 import { projectsCore, wireProjects } from '../wiring/projects.js';
+import { wirePresence } from '../wiring/presence.js';
 import { startRealGitea, type RealGitea } from './real-gitea.js';
 
 export interface Mailed { ownerId: string; subject: string; text: string }
@@ -85,7 +86,7 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
   const io = new SocketServer(http.createServer());
   const access = clusterAccessFrom(settings.clusters, { role: role.role, clusters: db.infrastructure, dataKey: keys.data });
   const infra = new InfrastructureService(terraformPlacesFor({ off: 'this test runs no Terraform' }, settings.dataDir));
-  const models = createModelService({ db, dataKey: keys.data, role, clusters: settings.clusters, infra, endpointRules: { lab: settings.lab }, dependencies });
+  const models = createModelService({ db, dataKey: keys.data, role, clusters: settings.clusters, endpointRules: { lab: settings.lab }, dependencies });
   const clusters = new ClusterService(db, access, { instanceOwnerId: ownerId });
   const index = memoryIndexReachOf(services.memoryIndex, dependencies);
   const temporalBridge = await new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusters, { dependencies, memoryIndex: index }).start();
@@ -110,10 +111,11 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
   });
   level2.service = wired.level2Service;
   wiredProjects.treeModels = wireProjects({
+    designFiles: { none: 'this test shows no designs' }, documents: wired.documentService,
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: refusalsFail, setUp: { whenUp: () => undefined }, infra, clusters, apps: mock<AppService>(),
-    temporalBridge, models, registry: engine.engineRegistry, runs: engine.engineRuns, extensions: engine.extensions, evalHost: wired.evalHost,
+    temporalBridge, models, registry: engine.engineRegistry, runs: engine.engineRuns, runCopies: engine.runCopies, extensions: engine.extensions, evalHost: wired.evalHost,
     workspaceBuilds: engine.workspaceBuilds, workspaceConclusions: engine.workspaceConclusions, workspaceRepos: engine.workspaceRepos, concluded: engine.concluded,
-    projectReach: projectReachIn(db.projects), rootToken: undefined, held: undefined,
+    projectReach: projectReachIn(db.projects), rootToken: undefined, held: undefined, presence: wirePresence({ db, io }),
   }).treeModels;
 
   const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: services.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });

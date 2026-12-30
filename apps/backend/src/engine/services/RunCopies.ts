@@ -9,10 +9,10 @@ import { contentNameOf } from '../../platform/index.js';
 import { agentContents, procedureContents, type ContentKind, type DefinitionKind, type KeptContents } from '../lib/definition-versions.js';
 import { usable } from '../lib/mcp-servers.js';
 import { HANDOVER_TOOL } from '../lib/run-grants.js';
-import { agentsWithin, serverContents, withGroupsUsed, type CopiedAccount, type CopiedAgent, type RunCopy } from '../lib/run-copy.js';
+import { agentsWithin, serverContents, withGroupsUsed, type CopiedAccount, type CopiedAgent, type CopyOfRun, type RunCopy } from '../lib/run-copy.js';
 import type { EngineStore } from '../store.js';
 
-export type RunCopyStore = Pick<EngineStore, 'keepAllDefinitionContents' | 'getDefinitionContents' | 'getDefinitionVersions' | 'getMcpServers' | 'getConversation' | 'getRunTraces'>;
+export type RunCopyStore = Pick<EngineStore, 'keepAllDefinitionContents' | 'getDefinitionContents' | 'getDefinitionVersions' | 'getDefinitionContentsNamed' | 'getMcpServers' | 'getConversation' | 'saveCopyOfRun' | 'getCopyOfRun'>;
 
 export interface CopiedFrom {
   agents(ownerId: string): Promise<Persona[]>;
@@ -58,7 +58,9 @@ export interface UsedByRun {
 export interface RunCopies {
   take(request: TakeCopy): Promise<TakenCopy>;
   used(ownerId: string, copy: string, run: { agentSlug: string; procedureId: string }): Promise<UsedByRun | undefined>;
+  keepForRun(run: CopyOfRun): Promise<void>;
   usedByRun(ownerId: string, runId: string): Promise<UsedByRun | undefined>;
+  procedureOfRun(ownerId: string, runId: string): Promise<Procedure | undefined>;
 }
 
 export interface RunCopyOptions {
@@ -88,6 +90,11 @@ export function runCopiesFor(store: RunCopyStore, options: RunCopyOptions): RunC
     const same = (await store.getDefinitionVersions(ownerId, kind, id)).filter((version) => version.name === held.name);
     const version = same.find((one) => String(one.number) === held.version) ?? same[0];
     return { id, name: held.name, ...(version ? { number: version.number } : {}) };
+  };
+
+  const opened = async (ownerId: string, copy: string): Promise<RunCopy | undefined> => {
+    const kept = await store.getDefinitionContents(ownerId, copy);
+    return kept?.kind === 'run' ? JSON.parse(kept.contents) as RunCopy : undefined;
   };
 
   const copies: RunCopies = {
@@ -145,10 +152,11 @@ export function runCopiesFor(store: RunCopyStore, options: RunCopyOptions): RunC
       };
     },
 
+    keepForRun: (run) => store.saveCopyOfRun(run),
+
     async used(ownerId, copy, { agentSlug, procedureId }) {
-      const kept = await store.getDefinitionContents(ownerId, copy);
-      if (kept?.kind !== 'run') return undefined;
-      const run = JSON.parse(kept.contents) as RunCopy;
+      const run = await opened(ownerId, copy);
+      if (!run) return undefined;
       const agents = await Promise.all(Object.entries(run.agents).map(([slug, held]) => numbered(ownerId, 'agent', slug, held)));
       const procedure = run.procedures[procedureId];
       return {
@@ -161,8 +169,23 @@ export function runCopiesFor(store: RunCopyStore, options: RunCopyOptions): RunC
     },
 
     async usedByRun(ownerId, runId) {
-      const recorded = (await store.getRunTraces(ownerId, runId)).find((trace) => trace.copyContentName !== undefined);
-      return recorded?.copyContentName === undefined ? undefined : copies.used(ownerId, recorded.copyContentName, recorded);
+      const kept = await store.getCopyOfRun(ownerId, runId);
+      return kept && copies.used(ownerId, kept.copy, kept);
+    },
+
+    async procedureOfRun(ownerId, runId) {
+      const kept = await store.getCopyOfRun(ownerId, runId);
+      const run = kept && await opened(ownerId, kept.copy);
+      const held = run?.procedures[kept!.procedureId];
+      if (!run || !held) return undefined;
+      const groups = Object.values(run.groups);
+      const contents = new Map((await store.getDefinitionContentsNamed(ownerId, [held.name, ...groups])).map((one) => [one.name, one.contents]));
+      const read = <T>(name: string): T => {
+        const found = contents.get(name);
+        if (found === undefined) throw new Error(`the copy run ${runId} took has lost its contents ${name.slice(0, 12)}`);
+        return JSON.parse(found) as T;
+      };
+      return withGroupsUsed({ ...read<Omit<Procedure, 'version'>>(held.name), version: held.version }, groups.map((name) => read<GroupDefinition>(name)));
     },
   };
   return copies;

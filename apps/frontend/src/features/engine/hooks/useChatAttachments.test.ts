@@ -7,6 +7,7 @@ import type { ChatProject } from '../lib/chat-composer'
 vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
   uploadStoredFile: vi.fn(),
+  fetchStoredPicture: vi.fn(),
 }))
 
 beforeEach(() => { vi.clearAllMocks() })
@@ -87,6 +88,23 @@ describe('files attached in a chat', () => {
     act(() => result.current.attach([{ path: 'x.png', file: new File(['x'], 'x.png') }]))
     await waitFor(() => expect(result.current.attached[0]?.state).toBe('failed'))
     expect(result.current.attached[0]?.why).toBe('The instance\'s files are full.')
+    expect(result.current.ready).toEqual([])
+  })
+
+  it('take a gif from its link, fetched by Koala into the chat\'s place and named as it was kept', async () => {
+    vi.mocked(filesApi.fetchStoredPicture).mockResolvedValue({ id: 'file-9', path: 'chats/c8/party (2).gif', size: 12, type: 'image/gif' })
+    const { result } = renderHook(() => useChatAttachments({ id: 'p1', state: 'known', name: 'Shop' }, inChat('c8')))
+    const link = 'https://pictures.example.test/fun/party.gif?x=1'
+    await act(async () => { expect(await result.current.attachLink(link)).toEqual({ kept: true }) })
+    expect(filesApi.fetchStoredPicture).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 'chats/c8/party.gif', link)
+    expect(result.current.ready).toEqual([{ fileId: 'file-9', name: 'party (2).gif', size: 12, type: 'image/gif', project: { id: 'p1', name: 'Shop' } }])
+  })
+
+  it('say why a gif could not be taken from its link', async () => {
+    vi.mocked(filesApi.fetchStoredPicture).mockRejectedValue(Object.assign(new Error('400'), { response: { data: { error: 'What is at that link is not a picture Koala can show.' } } }))
+    const { result } = renderHook(() => useChatAttachments(undefined, inChat('c9')))
+    await act(async () => { expect(await result.current.attachLink('https://pictures.example.test/party.gif')).toEqual({ kept: false, why: 'What is at that link is not a picture Koala can show.' }) })
+    expect(result.current.attached[0]).toMatchObject({ name: 'party.gif', state: 'failed', why: 'What is at that link is not a picture Koala can show.' })
     expect(result.current.ready).toEqual([])
   })
 

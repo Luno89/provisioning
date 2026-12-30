@@ -213,7 +213,7 @@ describe('Tailscale\'s notices, from a real tailscaled joining real Headscale', 
     expect(heard[0]).toMatchObject({ answering: false });
     expect(heard.at(-1)).toMatchObject({ answering: true });
 
-    await expect(until('an address', notices(), addressGiven)).rejects.toThrow(new Hopeless('an address: Tailscale is NeedsLogin, so it will not join by itself; run the command from My Machines again'));
+    await expect(until('an address', notices(), addressGiven)).rejects.toThrow(new Hopeless('an address: Tailscale is NeedsLogin, so it will not join by itself; run the command from Machines again'));
 
     const backends: string[] = [];
     const given = until('an address after joining', notices(), (said) => {

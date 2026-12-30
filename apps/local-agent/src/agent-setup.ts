@@ -56,7 +56,7 @@ export async function setUpAgents(choice: AdapterChoice, deps: SetupDeps, io: Se
       else io.fail(`${agent.adapter} was not installed: ${outcome.output}`);
     }
   }
-  if (declined.length) io.note(`Install ${declined.map((agent) => agent.title).join(', ')} later with Install adapter on My Machines.`);
+  if (declined.length) io.note(`Install ${declined.map((agent) => agent.title).join(', ')} later with Install adapter on Machines.`);
   if (!installed.length) return first.agents;
 
   const after = await discoverAgents(deps.discovery, NO_AGENT_SETTINGS);

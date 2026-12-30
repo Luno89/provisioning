@@ -18,6 +18,7 @@ export interface Leaf {
   dependsOn?: string[];
   replans?: number | undefined;
   priority?: number | undefined;
+  points?: number | undefined;
   runId?: string | undefined;
   tasks?: string[];
   findings?: string;

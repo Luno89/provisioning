@@ -2,7 +2,7 @@ import { containing } from '../../platform/lib/test-matchers.js';
 import { describe, it, expect } from 'vitest';
 import type { Leaf } from './leaves.js';
 import type { Task } from './tasks.js';
-import { applyChange, briefIn, changeSummary, parseCancel, parseNewStories, parseStoryEdit, renderChangeNote, runsToStop, withWaitsOn, type ChangeWorld } from './item-changes.js';
+import { applyChange, briefIn, changeSummary, parseCancel, parseNewStories, parsePoints, parseStoryEdit, renderChangeNote, runsToStop, withWaitsOn, type ChangeWorld } from './item-changes.js';
 
 const leaf = (id: string, status: Leaf['status'], extra: Partial<Leaf> = {}): Leaf => ({
   id, ownerId: 'u1', branchId: 'b1', title: `Story ${id}`, body: `Goal of ${id}`, status, createdAt: 't', updatedAt: 't', ...extra,
@@ -151,6 +151,53 @@ describe('cancelling stories', () => {
 
   it('refuses a shipped story', () => {
     expect(parseCancel({ why: 'w' }, ['l1'], world([leaf('l1', 'succeeded')]))).toEqual({ problem: containing('has shipped') });
+  });
+});
+
+describe('estimating stories in points', () => {
+  const stories = [leaf('l1', 'running', { runId: 'run-1', points: 2 }), leaf('l2', 'pending'), leaf('l3', 'succeeded'), leaf('l4', 'cancelled')];
+
+  it('sets the points of the stories named, whatever they are doing, and starts, stops and rewrites nothing', () => {
+    const parsed = parsePoints({ why: 'asked to', leafIds: ['l1', 'l2', 'l3'], points: [5, 3, 1] }, world(stories));
+    if (!('change' in parsed)) throw new Error(parsed.problem);
+    expect(parsed.change).toMatchObject({ treeId: 't1', why: 'asked to', points: [{ leafId: 'l1', points: 5 }, { leafId: 'l2', points: 3 }, { leafId: 'l3', points: 1 }] });
+    expect(parsed.change.before.map((story) => [story.title, story.points])).toEqual([['Story l1', 2], ['Story l2', undefined], ['Story l3', undefined]]);
+    expect(parsed.change.outcome).toEqual(['The points are set on these stories. Nothing is started, stopped or rewritten.']);
+    expect(changeSummary(parsed.change)).toBe('Set the points of 3 stories');
+    expect(runsToStop(parsed.change, stories)).toEqual([]);
+    const applied = applyChange(parsed.change, world(stories), at);
+    expect(applied.leaves).toEqual([{ ...stories[0], points: 5, updatedAt: at.at }, { ...stories[1], points: 3, updatedAt: at.at }, { ...stories[2], points: 1, updatedAt: at.at }]);
+    expect(applied.grow).toBe(false);
+    expect(applied.tasks).toEqual([]);
+  });
+
+  it('names the story when it is one', () => {
+    const parsed = parsePoints({ why: 'asked to', leafIds: ['l2'], points: [3] }, world(stories));
+    if (!('change' in parsed)) throw new Error(parsed.problem);
+    expect(changeSummary(parsed.change)).toBe('Set “Story l2” to 3 points');
+    const single = parsePoints({ why: 'asked to', leafIds: ['l2'], points: [1] }, world(stories));
+    expect('change' in single && changeSummary(single.change)).toBe('Set “Story l2” to 1 point');
+  });
+
+  it('refuses what does not say which number is whose, a number that is no points, a cancelled or unknown story, and an estimate that changes nothing', () => {
+    const refusal = (raw: Record<string, unknown>) => {
+      const parsed = parsePoints({ why: 'asked to', ...raw }, world(stories));
+      return 'problem' in parsed ? parsed.problem : 'proposed';
+    };
+    expect(refusal({ why: '' })).toContain('say why');
+    expect(refusal({})).toContain('leafIds');
+    expect(refusal({ leafIds: ['l1', 'l2'], points: [5] })).toContain('2 stories and 1 number');
+    expect(refusal({ leafIds: ['l1', 'l1'], points: [5, 3] })).toContain('twice');
+    expect(refusal({ leafIds: ['l1'], points: [2.5] })).toContain('whole number from 0 to 100');
+    expect(refusal({ leafIds: ['l9'], points: [2] })).toContain('no story l9');
+    expect(refusal({ leafIds: ['l4'], points: [2] })).toContain('was cancelled');
+    expect(refusal({ leafIds: ['l1'], points: [2] })).toContain('nothing would change');
+  });
+
+  it('leaves out a story deleted or cancelled since it was proposed when it is applied', () => {
+    const parsed = parsePoints({ why: 'asked to', leafIds: ['l1', 'l2'], points: [5, 3] }, world(stories));
+    if (!('change' in parsed)) throw new Error(parsed.problem);
+    expect(applyChange(parsed.change, world([leaf('l2', 'cancelled')]), at).leaves).toEqual([]);
   });
 });
 

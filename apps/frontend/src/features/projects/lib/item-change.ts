@@ -1,5 +1,7 @@
 import type { ItemChange } from '@koala/harness-types'
 
+export const pointsSaid = (points: number): string => `${points} ${points === 1 ? 'point' : 'points'}`
+
 export const storyName = (change: ItemChange, leafId: string): string =>
   change.before.find((story) => story.leafId === leafId)?.title ?? change.names?.[leafId] ?? leafId
 
@@ -10,6 +12,7 @@ export function changeHeading(change: ItemChange): string {
     return `${edit.rework && !edit.title && !edit.body && !edit.brief ? 'Rework' : 'Change'} “${was}”`
   }
   if (change.add) return change.add.leaves.length === 1 ? `Add “${change.add.leaves[0]!.title}” to “${change.add.branchTitle}”` : `Add ${change.add.leaves.length} stories to “${change.add.branchTitle}”`
+  if (change.points) return change.points.length === 1 ? `Set the points of “${storyName(change, change.points[0]!.leafId)}”` : `Set the points of ${change.points.length} stories`
   const cancelled = change.cancel ?? []
   return cancelled.length === 1 ? `Cancel “${storyName(change, cancelled[0]!)}”` : `Cancel ${cancelled.length} stories`
 }
@@ -21,6 +24,12 @@ export interface ChangeRow {
 }
 
 export function editRows(change: ItemChange): ChangeRow[] {
+  if (change.points) {
+    return change.points.map(({ leafId, points }) => {
+      const was = change.before.find((story) => story.leafId === leafId)?.points
+      return { label: storyName(change, leafId), ...(was !== undefined ? { before: pointsSaid(was) } : {}), after: pointsSaid(points) }
+    })
+  }
   const edit = change.edit
   if (!edit) return []
   const story = change.before.find((entry) => entry.leafId === edit.leafId)

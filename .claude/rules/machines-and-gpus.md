@@ -18,7 +18,7 @@ paths:
   container toolkit for CDI. A k3s of
   the person's own is left alone.
 - Everything an agent, a run or git runs on a machine starts through `confined` in `apps/local-agent/src/confinement.ts`, inside
-  bubblewrap. Where bubblewrap does not work, nothing starts and My Machines says why.
+  bubblewrap. Where bubblewrap does not work, nothing starts and Machines says why.
 - What runs there reads the person's home except the places known to keep secrets and the folders the person hid, and writes only
   its workspace, an agent's own sign-in folder and the build caches already there. Those places are listed once, in
   `apps/local-agent/src/home-places.ts`; a secret kept anywhere else can be read, and every text about it says so.

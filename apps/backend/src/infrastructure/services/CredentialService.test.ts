@@ -35,7 +35,7 @@ describe('CredentialService', () => {
   describe('a secret saved under a key this Koala no longer holds', () => {
     it('is never shown masked, used as missing or taken from the environment: it says which one to enter again', async () => {
       await new CredentialService(db, 'a-key-since-rotated-away').saveCredentials('user-1', 'huggingface', { hfToken: 'hf_abcdefghijklmnopqrstuvwxyz' });
-      const said = 'your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Cloud providers';
+      const said = 'your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Settings › Connections';
       await expect(service.getCredentials('user-1', 'huggingface')).rejects.toThrow(new UnreadableCredential('huggingface', 'hfToken'));
       await expect(service.resolveCredentials('user-1', 'huggingface')).rejects.toThrow(said);
       const listed = (await service.getConfiguredProviders('user-1')).find((status) => status.provider === 'huggingface');

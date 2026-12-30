@@ -1,5 +1,4 @@
 import { Router, type RequestHandler } from 'express';
-import type { Server as SocketServer } from 'socket.io';
 import { getTemporalClient, type Database, type DependencyReporter, type SecretKey } from '../../platform/index.js';
 import type { sharedClusterProxy } from '../services/ClusterProxyService.js';
 import type { AppExposureService } from '../services/AppExposureService.js';
@@ -19,12 +18,10 @@ import { DnsProviders } from '../services/dns/DnsProviders.js';
 import { deploymentsRouter } from '../routes/deployments.js';
 import { llmCredentialsRouter } from '../../models/index.js';
 import type WorkerService from '../services/WorkerService.js';
-import type { GitModuleService } from '../services/GitModuleService.js';
 import type { RegistryService } from '../services/RegistryService.js';
 import type { VpsCatalogService } from '../services/VpsCatalogService.js';
 import { appSchemasRouter } from '../routes/app-schemas.js';
 import { logsRouter } from '../routes/logs.js';
-import { modulesRouter } from '../routes/modules.js';
 import { pendingApprovalsRouter } from '../routes/pending-approvals.js';
 import { registryRouter } from '../routes/registry.js';
 import { temporalRouter } from '../routes/temporal.js';
@@ -43,7 +40,6 @@ export interface InfrastructureWiringDeps {
   confirmed: ProofAsked;
   reporter: DependencyReporter;
   db: Database;
-  io: SocketServer;
   dataKey: SecretKey;
   sessionKey: SecretKey;
   publicUrl: string;
@@ -64,7 +60,6 @@ export interface InfrastructureWiringDeps {
   vpsCatalog: VpsCatalogService;
   worker: WorkerService;
   registry: RegistryService;
-  gitModules: GitModuleService;
   appOAuthClients?: AppOAuthClients | undefined;
   modelsChanged: (ownerId: string) => void;
 }
@@ -72,7 +67,7 @@ export interface InfrastructureWiringDeps {
 const adminOnly = (operatorOnly: RequestHandler, router: Router): Router => Router().use(operatorOnly, router);
 
 export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
-  const { tenant, db, io } = deps;
+  const { tenant, db } = deps;
   tenant.use('/api/credentials', llmCredentialsRouter({ db, dataKey: deps.dataKey, credentialService: deps.credentials, publicUrl: deps.publicUrl, appUrl: deps.appUrl, openRouterUrl: deps.openRouterUrl, endpointRules: deps.endpointRules, modelsChanged: deps.modelsChanged }));
   tenant.use('/api/dns-providers', dnsProvidersRouter({ dns: new DnsProviders() }));
   tenant.use('/api/credentials', credentialsRouter({ credentialService: deps.credentials, publicUrl: deps.publicUrl, appUrl: deps.appUrl, sessionKey: deps.sessionKey, googleDrive: deps.googleDrive }));
@@ -82,7 +77,7 @@ export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
     giteaService: deps.gitea, infisicalService: deps.infisical,
   }));
   tenant.use('/api/deployments', deploymentsRouter({
-    appService: deps.apps, clusterService: deps.clusters, appExposureService: deps.exposure, temporalBridge: deps.temporalBridge, toolCalling: deps.toolCalling, db, io, appOAuthClients: deps.appOAuthClients,
+    appService: deps.apps, clusterService: deps.clusters, appExposureService: deps.exposure, temporalBridge: deps.temporalBridge, toolCalling: deps.toolCalling, db, appOAuthClients: deps.appOAuthClients,
   }));
   tenant.use('/api/pending-approvals', pendingApprovalsRouter({ db }));
   tenant.use('/api/vps-catalog', vpsCatalogRouter({ vpsCatalogService: deps.vpsCatalog, operatorOnly: deps.operatorOnly }));
@@ -99,6 +94,5 @@ export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
   tenant.use('/api/worker', workerRouter({ workerService: deps.worker, operatorOnly: deps.operatorOnly }));
   tenant.use('/api/logs', logsRouter({ db, clusterService: deps.clusters, appService: deps.apps }));
   tenant.use('/api/registry', registryRouter({ registryService: deps.registry }));
-  tenant.use('/api/modules', modulesRouter({ gitModuleService: deps.gitModules }));
   tenant.use('/api/app-schemas', appSchemasRouter());
 }

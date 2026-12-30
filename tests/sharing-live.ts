@@ -119,7 +119,7 @@ async function main(): Promise<void> {
     json<{ people: Array<{ email: string; apps: Array<{ app: string; as: string }> }> }>(await asOwner('/api/koala-people')).people.find((person) => person.email === EMAIL)?.apps.find((app) => app.app === id)?.as;
   const roleGiven = async (id: string, name: string, from: string, as: string): Promise<void> => {
     const owners = pages().owners;
-    await owners.page.goto(`${devKoalaPage}/#/settings`);
+    await owners.page.goto(`${devKoalaPage}/#/settings/people`);
     const role = await seen(owners, `${EMAIL}'s role on ${name}`, owners.page.getByRole('combobox', { name: `Role of ${EMAIL} on ${name}` }), settled(owners));
     assert.equal(await role.inputValue(), from, `People do not list ${from} as their role on ${name}`);
     await role.selectOption(as);
@@ -234,7 +234,7 @@ async function main(): Promise<void> {
       await pressed(pages().owners, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), settled(pages().owners));
       await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, settled(pages().owners));
       console.log(`  ${await firstModelPutOff(pages().owners, json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId, settled(pages().owners))}`);
-      await page.goto(`${devKoalaPage}/#/settings`);
+      await page.goto(`${devKoalaPage}/#/settings/people`);
       await seen(pages().owners, `the invite to ${EMAIL} on ${NAME} waiting in People`, page.getByText(`invited to ${NAME} as user`), settled(pages().owners));
       nothingWentWrong(pages().owners, 'sharing the app');
       console.log(`  ${EMAIL} invited to ${NAME} as user; the email carries ${shownUrl(link)}`);
@@ -395,7 +395,7 @@ async function main(): Promise<void> {
 
     steps.dependent('photos-unshared', 'the owner removes them from the Immich; their session there ends and the edge refuses them, and their Immich account is kept for if it is shared again', async () => {
       const { page } = pages().owners;
-      await page.goto(`${devKoalaPage}/#/settings`);
+      await page.goto(`${devKoalaPage}/#/settings/people`);
       await pressed(pages().owners, `Remove ${EMAIL} from ${PHOTOS}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${PHOTOS}` }), settled(pages().owners));
       await until('Immich refusing them', async () => {
         const status = await photosAnswers(pages().theirs);
@@ -434,7 +434,7 @@ async function main(): Promise<void> {
 
     steps.dependent('books-unshared', 'the owner removes them from the Audiobookshelf; their open session there ends at once', async () => {
       const owners = pages().owners;
-      await owners.page.goto(`${devKoalaPage}/#/settings`);
+      await owners.page.goto(`${devKoalaPage}/#/settings/people`);
       await pressed(owners, `Remove ${EMAIL} from ${BOOKS}`, owners.page.getByRole('button', { name: `Remove ${EMAIL} from ${BOOKS}` }), settled(owners));
       const at = got(booksAt, 'Audiobookshelf\'s address');
       const theirPage = pages().theirs.page;
@@ -485,7 +485,7 @@ async function main(): Promise<void> {
 
     steps.dependent('cloud-unshared', 'the owner removes them from the Nextcloud; their session there ends and the edge refuses them, and their Nextcloud account is kept for if it is shared again', async () => {
       const { page } = pages().owners;
-      await page.goto(`${devKoalaPage}/#/settings`);
+      await page.goto(`${devKoalaPage}/#/settings/people`);
       await pressed(pages().owners, `Remove ${EMAIL} from ${CLOUD}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${CLOUD}` }), settled(pages().owners));
       await cloudRefuses(pages().theirs, 'Nextcloud refusing them');
       await sessionOver(pages().theirs, 'their session in Nextcloud');
@@ -536,7 +536,7 @@ async function main(): Promise<void> {
     steps.dependent('music-unshared', 'the owner removes them from the Navidrome; their open session there ends', async () => {
       const { page } = pages().owners;
       const session = await inMusic(pages().theirs);
-      await page.goto(`${devKoalaPage}/#/settings`);
+      await page.goto(`${devKoalaPage}/#/settings/people`);
       await pressed(pages().owners, `Remove ${EMAIL} from ${MUSIC}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${MUSIC}` }), settled(pages().owners));
       await until('Navidrome refusing them', async () => {
         const status = await musicAnswers(pages().theirs, session);

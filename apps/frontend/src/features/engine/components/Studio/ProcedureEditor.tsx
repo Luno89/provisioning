@@ -89,7 +89,7 @@ export default function ProcedureEditor({ procedureId }: { procedureId: string }
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-slate-400">
         {unread ? <ReadFailed unread={unread} className="justify-center" /> : <p>There is no procedure called "{procedureId}".</p>}
-        <Link to="/studio/procedures" className="text-[var(--leaf-light)] hover:underline">Back to all procedures</Link>
+        <Link to="/agents/procedures" className="text-[var(--leaf-light)] hover:underline">Back to all procedures</Link>
       </div>
     )
   }
@@ -314,7 +314,7 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
       }
       setCopyName(null)
       unsaved.nothingToLose()
-      void navigate({ to: '/studio/procedures/$procedureId', params: { procedureId: outcome.procedure.id } })
+      void navigate({ to: '/agents/procedures/$procedureId', params: { procedureId: outcome.procedure.id } })
     } catch (err) {
       setNotice({ tone: 'failed', text: `The copy was not saved — ${errorMessage(err)}` })
     }
@@ -379,7 +379,7 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
           {mine && !readOnly && (confirming === 'delete' ? (
             <span className="flex items-center gap-1 text-xs text-red-200">
               Delete your copy?
-              <button type="button" className={`${button} !text-red-300`} onClick={() => { void remove.mutateAsync(draft.id).then(() => { unsaved.nothingToLose(); return navigate({ to: '/studio/procedures' }) }) }}>Delete</button>
+              <button type="button" className={`${button} !text-red-300`} onClick={() => { void remove.mutateAsync(draft.id).then(() => { unsaved.nothingToLose(); return navigate({ to: '/agents/procedures' }) }) }}>Delete</button>
               <button type="button" className={button} onClick={() => setConfirming(null)}>Keep</button>
             </span>
           ) : (
@@ -444,6 +444,7 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
           <div ref={canvasArea} className="relative min-h-0 flex-1">
             {view === 'canvas' ? (
               <ProcedureCanvas
+                context={context}
                 procedure={draft}
                 path={path}
                 problems={problems}
@@ -536,7 +537,7 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
               onReplay={replay}
               used={used.data ?? undefined}
               onOpenProcedure={(contentName) => { setUsedByRun(contentName); setView('history') }}
-              onOpenAgent={(slug, version) => void navigate({ to: '/studio/agents/$slug/$part', params: { slug, part: 'history' }, search: { version } })}
+              onOpenAgent={(slug, version) => void navigate({ to: '/agents/agent/$slug/$part', params: { slug, part: 'history' }, search: { version } })}
               onCheckProposed={() => setView('checks')}
             />
           </div>

@@ -16,8 +16,9 @@ async function setUp() {
   const db = memoryDatabase();
   const deletion = mock<GroveDeletionService>();
   const order = mock<GroveOrderService>();
-  const routes = await routesInProcess({ prefix: '/', router: () => branchesRouter({ db: db.projects, deletion, order }), db: db });
-  return { db, deletion, order, routes };
+  const changed: string[] = [];
+  const routes = await routesInProcess({ prefix: '/', router: () => branchesRouter({ db: db.projects, deletion, order, changed: (ownerId) => { changed.push(ownerId); } }), db: db });
+  return { db, deletion, order, changed, routes };
 }
 
 describe('listing branches', () => {
@@ -36,6 +37,16 @@ describe('ordering a feature\'s stories', () => {
     order.orderStories.mockResolvedValue({ ok: true, value: { ordered: 2 } });
     expect(plain(await routes.put('/b1/order', { leafIds: ['l3', 'l1'] }))).toEqual({ status: 200, body: { ordered: 2 } });
     expect(order.orderStories).toHaveBeenCalledWith(TEST_USER.id, 'b1', ['l3', 'l1']);
+  });
+
+  it('tells every open page of a new order, and of a refused one nothing', async () => {
+    const { order, changed, routes } = await setUp();
+    order.orderStories.mockResolvedValueOnce({ ok: false, status: 404, error: 'Feature not found' });
+    await routes.put('/b9/order', {});
+    expect(changed).toEqual([]);
+    order.orderStories.mockResolvedValueOnce({ ok: true, value: { ordered: 2 } });
+    await routes.put('/b1/order', { leafIds: ['l3', 'l1'] });
+    expect(changed).toEqual([TEST_USER.id]);
   });
 
   it('answers a refusal with its status and words', async () => {

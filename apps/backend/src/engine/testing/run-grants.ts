@@ -46,5 +46,6 @@ export const runsActingAsTheirOwner = (grants: RunGrantService = grantsHeldInMem
 export const hostGrants = (grants: RunGrantService = grantsHeldInMemory()) => ({
   check: (grantId: string, tool: string, projectId: string | undefined) => grants.check(grantId, tool, projectId),
   grant: (id: string) => grants.grant(id),
+  tellsBuilds: (turnId: string) => grants.tellsBuilds(turnId),
   keepHandover: (ownerId: string, runId: string, handover: Parameters<RunGrantService['keepHandover']>[2]) => grants.keepHandover(ownerId, runId, handover),
 });

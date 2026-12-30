@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowRight, KeyRound, Lock, Mail } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { newPasswordProblem, useForgotPassword, useResendPasswordReset, useResetPassword } from '../shared'
+import { standaloneHelp, standaloneIconField, standaloneLabel, standaloneLink, standaloneSubmit } from '../../../shared/components/standalone-look'
 
 export interface ForgotPasswordProps {
   email: string
@@ -9,10 +10,10 @@ export interface ForgotPasswordProps {
   onBack: () => void
 }
 
-const field = 'block w-full pl-12 pr-4 py-3.5 bg-[#1f2430]/50 border border-white/5 rounded-2xl text-white placeholder-gray-500 focus:outline-none focus:border-violet-500 transition-colors'
-const label = 'block text-xs font-semibold text-[#8c94a6] uppercase tracking-wider mb-2'
-const primary = 'w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white font-bold rounded-2xl transition-all shadow-lg shadow-violet-600/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-const quiet = 'text-[#8c94a6] hover:text-white transition-colors cursor-pointer disabled:opacity-50'
+const field = standaloneIconField
+const label = standaloneLabel
+const primary = standaloneSubmit
+const quiet = standaloneLink
 
 const gone = (err: unknown): boolean => (err as { response?: { status?: number } }).response?.status === 410
 
@@ -43,18 +44,17 @@ export default function ForgotPassword({ email: first, onReset, onBack }: Forgot
 
   return (
     <div className="space-y-6" data-testid="forgot-password">
-      <div className="text-center">
-        <h3 className="text-lg font-bold text-white">Reset your password</h3>
-        <p className="text-xs text-[#8c94a6] mt-1">
+      <div>
+        <p className="text-sm text-slate-400">
           {resetId
             ? `If ${email} has an account, we sent it a six-digit code. Enter it with your new password; resetting signs you out everywhere.`
             : 'Enter the address you sign in with, and we email you a code to choose a new password.'}
         </p>
         {devCode && <p className="text-xs text-amber-300 mt-2">This server sends no email, so here is the code: {devCode}</p>}
-        {note && <p className="text-xs text-green-400 mt-2">{note}</p>}
+        {note && <p className="text-xs text-emerald-300 mt-2">{note}</p>}
       </div>
 
-      {failure && <div role="alert" className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">{errorMessage(failure)}</div>}
+      {failure && <div role="alert" className="rounded-[7px] border border-red-900 bg-red-950/40 p-3 text-sm text-red-300">{errorMessage(failure)}</div>}
 
       {!resetId ? (
         <form className="space-y-6" onSubmit={(event) => { event.preventDefault(); forgot.mutate(email, { onSuccess: started }) }}>
@@ -101,7 +101,7 @@ export default function ForgotPassword({ email: first, onReset, onBack }: Forgot
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"><Lock className="h-5 w-5 text-gray-500" /></div>
               <input id="reset-repeated" type="password" autoComplete="new-password" required value={repeated} onChange={(event) => setRepeated(event.target.value)} className={field} />
             </div>
-            <p className="text-xs text-[#8c94a6] mt-2">{password && weak ? weak : 'At least twelve characters, and not one leaked from another site.'}</p>
+            <p className={standaloneHelp}>{password && weak ? weak : 'At least twelve characters, and not one leaked from another site.'}</p>
           </div>
           <button type="submit" disabled={reset.isPending || code.length !== 6 || Boolean(weak)} className={primary}>
             {reset.isPending ? 'Resetting…' : 'Reset password'}
@@ -124,7 +124,7 @@ export default function ForgotPassword({ email: first, onReset, onBack }: Forgot
         </form>
       )}
 
-      <button type="button" onClick={onBack} className="w-full text-center text-xs text-[#8c94a6] hover:text-white transition-colors cursor-pointer">
+      <button type="button" onClick={onBack} className={`w-full text-center ${standaloneLink}`}>
         Back to sign in
       </button>
     </div>

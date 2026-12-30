@@ -44,7 +44,7 @@ describe('a project card\'s pulse when the Koala cannot read what it shows', () 
   })
 
   it.each([
-    ['features', () => vi.mocked(groveApi.listBranches).mockRejectedValueOnce(failure)],
+    ['epics', () => vi.mocked(groveApi.listBranches).mockRejectedValueOnce(failure)],
     ['stories', () => vi.mocked(groveApi.listLeaves).mockRejectedValueOnce(failure)],
     ['tree run', () => vi.mocked(groveApi.getTreeRun).mockRejectedValueOnce(failure)],
   ] as const)('says it could not read its %s rather than that no story is ready, and says what is once it answers again', async (what, fail) => {

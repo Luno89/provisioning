@@ -13,6 +13,8 @@ import { unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import { useChanges, useLevel2Runs, useProposals, useScenarios } from '../../../checks'
 import { groupAgents } from '../../lib/agent-groups'
+import { modelsHash } from '../../../platform'
+import { RunsOnItsOwn } from '../../../infrastructure'
 import { checksSummary, waitingFor } from '../../../checks'
 
 export default function AgentExplorer() {
@@ -55,14 +57,14 @@ export default function AgentExplorer() {
         mono: true,
         mine: one.mine,
         icon: Bot,
-        link: { to: '/studio/agents/$slug', params: { slug: one.slug } },
+        link: { to: '/agents/agent/$slug', params: { slug: one.slug } },
         files: AGENT_FILES.filter((entry) => entry.id !== 'overview').map((entry) => ({
           id: entry.id,
           title: entry.title,
           icon: entry.icon,
           startsGroup: entry.startsGroup,
           badge: marks[entry.id],
-          link: { to: '/studio/agents/$slug/$part', params: { slug: one.slug, part: entry.id } },
+          link: { to: '/agents/agent/$slug/$part', params: { slug: one.slug, part: entry.id } },
         })),
       }
     }),
@@ -75,9 +77,9 @@ export default function AgentExplorer() {
   }
 
   const path = [
-    { label: 'Agents', link: { to: '/studio/agents' } },
+    { label: 'Agents', link: { to: '/agents' } },
     ...(fresh ? [{ label: `${fresh.name} (new)` }] : []),
-    ...(!fresh && agent ? [{ label: agent.name, link: { to: '/studio/agents/$slug', params: { slug: agent.slug } } }] : []),
+    ...(!fresh && agent ? [{ label: agent.name, link: { to: '/agents/agent/$slug', params: { slug: agent.slug } } }] : []),
     ...(!fresh && agent && file && file !== 'overview' ? [{ label: AGENT_FILES.find((entry) => entry.id === file)?.title ?? file }] : []),
   ]
 
@@ -94,7 +96,7 @@ export default function AgentExplorer() {
       fill={!fresh && Boolean(agent) && file === 'procedure'}
     >
       {fresh ? (
-        <AgentEditor key={fresh.slug} agent={fresh} agents={all} onClose={() => setFresh(undefined)} onSaved={(saved) => { setFresh(undefined); void navigate({ to: '/studio/agents/$slug', params: { slug: saved.slug } }) }} />
+        <AgentEditor key={fresh.slug} agent={fresh} agents={all} onClose={() => setFresh(undefined)} onSaved={(saved) => { setFresh(undefined); void navigate({ to: '/agents/agent/$slug', params: { slug: saved.slug } }) }} />
       ) : !slug ? (
         <Welcome count={all.length} />
       ) : !agents.data ? null : !agent ? (
@@ -112,13 +114,18 @@ function Welcome({ count }: { count: number }) {
   const deleted = useDeletedAgents()
   const unread = unreadOf({ 'deleted agents': deleted })
   return (
-    <div className="max-w-xl space-y-2 pt-10 text-sm text-slate-400">
-      <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Bot size={20} className="text-[var(--leaf)]" /> Agents</h1>
-      <p>An agent is a procedure plus what it is allowed to touch: its prompt, the tools it is granted, the agents it can hand work to, and the workspace it runs in.</p>
-      <p>The {count} agents on the left are grouped by how they are used. Open one to see what makes it up — each part opens here, like a file.</p>
-      <p>Which model an agent runs on unless it names its own is set on <a href="#/studio/models" className="text-slate-200 underline">Models</a>.</p>
-      {unread && <ReadFailed unread={unread} />}
-      <DeletedDefinitions kind="agent" deleted={deleted.data ?? []} />
+    <div className="space-y-6 pt-4">
+      <div className="max-w-xl space-y-2 text-sm text-slate-400">
+        <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Bot size={20} className="text-[var(--leaf)]" /> Agents</h2>
+        <p>An agent is a procedure plus what it is allowed to touch: its prompt, the tools it is granted, the agents it can hand work to, and the workspace it runs in.</p>
+        <p>The {count} agents on the left are grouped by how they are used. Open one to see what makes it up — each part opens here, like a file.</p>
+        <p>Which model an agent runs on unless it names its own is set on <a href={modelsHash()} className="text-slate-200 underline">Models</a>.</p>
+      </div>
+      <div className="max-w-xl space-y-2 text-sm text-slate-400 empty:hidden">
+        {unread && <ReadFailed unread={unread} />}
+        <DeletedDefinitions kind="agent" deleted={deleted.data ?? []} />
+      </div>
+      <RunsOnItsOwn />
     </div>
   )
 }

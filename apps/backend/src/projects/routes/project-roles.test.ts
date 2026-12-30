@@ -5,19 +5,21 @@ import { routesInProcess, type RouteAnswer } from '../../platform/testing/routes
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import { collaboratorOn } from '../testing/collaborator.js';
 import { projectPeopleRouter } from './people.js';
-import { heldOnProject, type HeardOnProject } from '../testing/held-on-project.js';
+import { heldOnProject, NOBODY_HERE, type HeardOnProject } from '../testing/held-on-project.js';
 
 const OWNER: HarnessUser = { id: 'ann', email: 'ann@example.com' };
-const BUILDER: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'build', 'promote'] };
+const BUILDER: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'approve-designs', 'build', 'promote'] };
 type Member = { personId: string; email: string; joinedAt: string } & ProjectShare;
 type ShareSet = { projectId: string; personId: string; change: ProjectShare & { narrowed: boolean } };
 type Heard = HeardOnProject & { shares: ShareSet[] };
 
-function rootWith(members: Member[] | 'down', heard: Heard): Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> {
+type Waiting = { email: string; as?: string };
+
+function rootWith(members: Member[] | 'down', heard: Heard, invites: Waiting[] = []): Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> {
   const refused = <T>(): Promise<AtRoot<T>> => Promise.resolve({ ok: false, status: 500, error: 'not asked here' });
   const down = { ok: false as const, status: 503, error: 'root cannot be reached: ECONNREFUSED' };
   return {
-    list: <T>() => Promise.resolve<AtRoot<T>>(members === 'down' ? down : { ok: true, value: { members, invites: [] } as T }),
+    list: <T>() => Promise.resolve<AtRoot<T>>(members === 'down' ? down : { ok: true, value: { members, invites } as T }),
     setShare: <T>(projectId: string, personId: string, change: ShareSet['change']) => {
       if (members === 'down') return Promise.resolve<AtRoot<T>>(down);
       heard.shares.push({ projectId, personId, change });
@@ -28,9 +30,9 @@ function rootWith(members: Member[] | 'down', heard: Heard): Pick<ProjectPeopleA
   };
 }
 
-async function koala(user: HarnessUser, members: Member[] | 'down' = [], roles: ProjectRole[] = [COLLABORATOR_ROLE]) {
+async function koala(user: HarnessUser, members: Member[] | 'down' = [], roles: ProjectRole[] = [COLLABORATOR_ROLE], invites: Waiting[] = []) {
   const heard: Heard = { ...heldOnProject(), shares: [] };
-  const routes = await routesInProcess({ prefix: '/api/projects', user, claims: { role: 'instance', instanceOwnerId: 'ann' }, router: (db) => projectPeopleRouter({ db, people: rootWith(members, heard), held: heard.held }) });
+  const routes = await routesInProcess({ prefix: '/api/projects', user, claims: { role: 'instance', instanceOwnerId: 'ann' }, router: (db) => projectPeopleRouter({ db, people: rootWith(members, heard, invites), held: heard.held, presence: NOBODY_HERE }) });
   await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', roles, createdAt: 't' });
   return { ...routes, heard };
 }
@@ -56,9 +58,16 @@ describe('a project\'s roles, as its owner keeps them', () => {
     await refused([COLLABORATOR_ROLE, { ...BUILDER, name: 'collaborator' }], 'Two roles are both named "collaborator"; each role needs its own name.');
     await refused([COLLABORATOR_ROLE, { ...BUILDER, name: ' ' }], 'Each role needs a name.');
     await refused([COLLABORATOR_ROLE, { ...BUILDER, id: 'Has Spaces' }], 'A role\'s id is lowercase letters, digits and dashes: "Has Spaces" is not.');
-    await refused([COLLABORATOR_ROLE, { ...BUILDER, actions: ['build', 'change'] }], 'Builder may not hold change: a role holds only message, ask, propose, work, see-builds, build, promote, see-secrets and see-env; seeing the project comes with every role, and only its owner changes it or invites people.');
+    await refused([COLLABORATOR_ROLE, { ...BUILDER, actions: ['build', 'change'] }], 'Builder may not hold change: a role holds only message, ask, propose, work, see-builds, approve-designs, build, promote, see-secrets and see-env; seeing the project comes with every role, and only its owner changes it or invites people.');
     await refused('everyone', 'Send the project\'s roles as a list.');
     expect((await routes.db.projects.getProjects()).find((project) => project.id === 'p1')).toMatchObject({ roles: [COLLABORATOR_ROLE] });
+  });
+
+  it('keeps a role someone was invited with until the invite is withdrawn or taken up, and lets the standard role change under an invite that named none', async () => {
+    const waiting = await koala(OWNER, [], [COLLABORATOR_ROLE, BUILDER], [{ email: 'dee@example.com', as: 'builder' }, { email: 'eve@example.com' }]);
+    expect(plain(await waiting.put('/api/projects/p1/roles', { roles: [COLLABORATOR_ROLE] }))).toEqual({ status: 409, body: { error: 'dee@example.com is invited as Builder; withdraw the invite before removing it.' } });
+    const { default: _standard, ...plainCollaborator } = COLLABORATOR_ROLE;
+    expect(plain(await waiting.put('/api/projects/p1/roles', { roles: [plainCollaborator, { ...BUILDER, default: true }] }))).toMatchObject({ status: 200 });
   });
 
   it('keeps a role someone holds until they hold another, naming them, and needs root to know who holds it', async () => {
@@ -109,7 +118,7 @@ describe('the role a person holds on a project', () => {
   it('refuses a role the project does not keep and what no role may hold, and says when the person is not on the project or root cannot be reached', async () => {
     const routes = await koala(OWNER, ON_SHOP, [COLLABORATOR_ROLE, BUILDER]);
     expect(plain(await routes.put('/api/projects/p1/people/bo', { as: 'shipper' }))).toEqual({ status: 400, body: { error: 'Shop has no role called shipper.' } });
-    expect(plain(await routes.put('/api/projects/p1/people/bo', { plus: ['change'] }))).toEqual({ status: 400, body: { error: 'A person\'s own additions and removals are from message, ask, propose, work, see-builds, build, promote, see-secrets and see-env.' } });
+    expect(plain(await routes.put('/api/projects/p1/people/bo', { plus: ['change'] }))).toEqual({ status: 400, body: { error: 'A person\'s own additions and removals are from message, ask, propose, work, see-builds, approve-designs, build, promote, see-secrets and see-env.' } });
     expect(plain(await routes.put('/api/projects/p1/people/cy', { as: 'builder' }))).toEqual({ status: 404, body: { error: 'That person is not on this project' } });
     expect(routes.heard.shares).toEqual([]);
     const down = await koala(OWNER, 'down', [COLLABORATOR_ROLE, BUILDER]);

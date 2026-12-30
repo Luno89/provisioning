@@ -495,6 +495,9 @@ describe('an instance asking root about the people on one of its projects', () =
     const listed = await client.get(`${prefix}/projects/p1/people`, { headers: asInstance });
     expect(listed.data).toEqual({ members: [], invites: [expect.objectContaining({ email: 'bo@example.com' })] });
     expect((await client.post(`${prefix}/projects/p1/people`, { email: 'cy@example.com' }, { headers: asInstance })).status).toBe(400);
+    const withRole = await client.post(`${prefix}/projects/p1/people`, { email: 'dee@example.com', projectName: 'Shop', as: 'reviewer' }, { headers: asInstance });
+    expect([withRole.status, (withRole.data as { invite: { as?: string } }).invite.as]).toEqual([201, 'reviewer']);
+    expect((await client.delete(`${prefix}/projects/p1/invites/${(withRole.data as { invite: { id: string } }).invite.id}`, { headers: asInstance })).status).toBe(200);
     expect((await client.get(`${prefix}/projects/p1/people`, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
     const inviteId = (invited.data as { invite: { id: string } }).invite.id;
     expect((await client.delete(`${prefix}/projects/p1/invites/${inviteId}`, { headers: asInstance })).status).toBe(200);

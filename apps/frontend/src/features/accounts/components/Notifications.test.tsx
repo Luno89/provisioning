@@ -36,6 +36,14 @@ describe('Settings → Notifications', () => {
     expect(await screen.findByText(/Sent\. Check your inbox/)).toBeInTheDocument()
   })
 
+  it('says alerts also show on Home, under Needs you, whatever is emailed', async () => {
+    vi.mocked(notificationsApi.getNotifications).mockResolvedValue({ email: 'all', available: { ok: true }, address: 'owner@example.com' })
+    show()
+    expect(await screen.findByText(/Alerts reach you as a notice in the chat they belong to and on Home, under Needs you\./)).toBeInTheDocument()
+    expect(screen.getByText(/Alerts still show as notices and on Home, under Needs you\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Infrastructure/)).toBeNull()
+  })
+
   it('says it could not read where alerts go rather than showing nothing, and shows it once Try again reads it', async () => {
     vi.mocked(notificationsApi.getNotifications).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue({ email: 'all', available: { ok: true }, address: 'owner@example.com' })
     show()

@@ -31,6 +31,7 @@ export interface CanvasContext {
   operations?: readonly HostOperation[] | undefined
   extensions?: readonly { id: string; title: string }[] | undefined
   retired?: ReadonlySet<string> | undefined
+  withheld?: boolean | undefined
 }
 
 export type Refused = { refused: string }
@@ -323,6 +324,7 @@ export interface StepNodeData extends Record<string, unknown> {
   problems: ProcedureProblem[]
   exposed: ExposedSockets
   state?: 'running' | 'done' | 'failed' | undefined
+  withheld?: boolean | undefined
 }
 
 export interface ExposedSockets {
@@ -389,6 +391,7 @@ export function toCanvas(
       problems: here.filter((problem) => problem.node === placed.id),
       exposed: exposedBy(group, placed.id),
       ...(states[placed.id] ? { state: states[placed.id] } : {}),
+      ...(context.withheld ? { withheld: true } : {}),
     },
   }))
 

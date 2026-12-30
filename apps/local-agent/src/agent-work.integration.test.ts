@@ -234,7 +234,7 @@ describe('the machine agent starting its work for its Koala', () => {
     const after = read();
     answer();
     expect(await after).toMatchObject({ stdout: '', exitCode: 1 });
-    const refused = { error: expect.stringContaining('which you hid on this machine in My Machines') as string };
+    const refused = { error: expect.stringContaining('which you hid on this machine under Machines') as string };
     expect(await socket.emitWithAck('sandbox:readFile', { leafId: 'leaf-1', path: 'shop/private/plan' })).toEqual(refused);
     expect(await socket.emitWithAck('sandbox:writeFile', { leafId: 'leaf-1', path: 'shop/private/plan', content: 'x' })).toEqual(refused);
     expect(await socket.emitWithAck('sandbox:listDir', { path: 'shop/private' })).toEqual(refused);

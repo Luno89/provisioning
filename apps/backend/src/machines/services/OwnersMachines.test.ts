@@ -33,8 +33,8 @@ describe('a run asking for an agent on one of its owner\'s machines, as the engi
 
   it('refuses another person\'s machine as not one of theirs', async () => {
     const machines = await machinesOf(desk(), desk({ id: 'desk-2', ownerId: 'cy' }));
-    expect(await machines.problem('bo', { deviceId: 'desk-2', agent: 'antigravity' })).toBe('that machine is not one of yours any more; pick another on My Machines or in the model list');
-    expect(await machines.problem('bo', { deviceId: 'gone', agent: 'antigravity' })).toBe('that machine is not one of yours any more; pick another on My Machines or in the model list');
+    expect(await machines.problem('bo', { deviceId: 'desk-2', agent: 'antigravity' })).toBe('that machine is not one of yours any more; pick another on Machines or in the model list');
+    expect(await machines.problem('bo', { deviceId: 'gone', agent: 'antigravity' })).toBe('that machine is not one of yours any more; pick another on Machines or in the model list');
   });
 
   it('refuses an agent that cannot answer, a model it no longer offers and an agent the machine does not have, saying why', async () => {
@@ -47,7 +47,7 @@ describe('a run asking for an agent on one of its owner\'s machines, as the engi
   it('judges many choices against one reading of the owner\'s machines', async () => {
     const machines = await machinesOf(desk(), desk({ id: 'desk-2', ownerId: 'cy' }));
     const problem = await machines.problems('bo');
-    expect([problem({ deviceId: 'desk-1', agent: 'antigravity' }), problem({ deviceId: 'desk-2', agent: 'antigravity' })]).toEqual([undefined, 'that machine is not one of yours any more; pick another on My Machines or in the model list']);
+    expect([problem({ deviceId: 'desk-1', agent: 'antigravity' }), problem({ deviceId: 'desk-2', agent: 'antigravity' })]).toEqual([undefined, 'that machine is not one of yours any more; pick another on Machines or in the model list']);
   });
 });
 

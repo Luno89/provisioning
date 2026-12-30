@@ -9,6 +9,7 @@ export interface Tree {
   version?: string
   goal?: string
   autoMode?: boolean
+  projectIds?: string[]
   branchCount: number
   updatedAt: string
 }

@@ -14,10 +14,10 @@ export interface PageSockets {
 
 export type PageSocketsReach = Partial<Pick<SocketsWiringDeps, 'machines' | 'clusters' | 'apps'>>
 
-export function pageSocketsOf({ db, io, auth }: Site, role: RoleConfig, reach: PageSocketsReach = {}): PageSockets {
+export function pageSocketsOf({ db, io, auth, presence }: Site, role: RoleConfig, reach: PageSocketsReach = {}): PageSockets {
   const keys = testKeys('frontend-integration-sockets')
   wireSockets({
-    io, db, role, auth, sessionSockets: new SessionSockets(),
+    io, db, role, auth, presence, sessionSockets: new SessionSockets(),
     payloadBlobs: testPayloadBlobs().blobs, payloadKey: keys.payload, dataKey: keys.data,
     machines: reach.machines ?? outsideThisTier('the machines a page socket never reaches'),
     clusters: reach.clusters ?? outsideThisTier('the clusters a page socket never reaches'),

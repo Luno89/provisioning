@@ -1,4 +1,4 @@
-import { Fragment, useState, useRef, useCallback, useMemo, type ReactNode } from 'react';
+import { Fragment, useState, useRef, useCallback, useEffect, useEffectEvent, useMemo, type ReactNode } from 'react';
 import { ArrowDown, AlertTriangle, FolderOpen, X } from 'lucide-react';
 import { useCan } from '../../platform';
 import CollapsibleHistoryList from './CollapsibleHistoryList.js';
@@ -13,21 +13,31 @@ import { noticeRepeats } from './Chat/notice-repeats.js';
 import ChatNotice, { type StoryAddress } from './Chat/ChatNotice.js';
 import DocumentPanel from './DocumentPanel.js';
 import type { FileArtifact } from './Chat/ChatToolCallCard.js';
-import { type ConversationBinding } from '../api/chat-pack.js';
-import { addressOf } from '../../projects';
+import { SinceLastHereLine } from './Chat/SinceLastHereLine.js';
+import { SoughtLine } from './Chat/SoughtLine.js';
+import { TypingLine } from './Chat/TypingLine.js';
+import { catchUpAsk } from '../lib/catch-up';
+import { type ConversationBinding, type SinceLastHere } from '../api/chat-pack.js';
+import { DesignCard, OpenedDesign, addressOf, designAt, useProjectDesigns } from '../../projects';
 import { ChatFiles } from '../../files';
 import { type ChatMessageRecord } from './Chat/chat-stream.js';
 import { useChatScroll } from '../hooks/useChatScroll.js';
 import { useConversationTurn } from '../hooks/useConversationTurn.js';
 import McpServersMenu from './Chat/McpServersMenu.js';
 import { useMcpServers } from '../hooks/useMcp.js';
-import { ChatHeader } from './Chat/ChatHeader.js';
+import { ChatHeader, type ChatPageHeading } from './Chat/ChatHeader.js';
 import { ChatCardMarker, ChatCards, type CardFocus } from './Chat/ChatCards.js';
 import { ChatCardBody } from './Chat/ChatCardBody.js';
 import { cardMarkers, isWaiting, type ChatCard } from './Chat/chat-cards.js';
 import { useCardsLayout } from '../hooks/useCardsLayout.js';
 import { useChatCards } from '../hooks/useChatCards.js';
 import { useChatComposer } from '../hooks/useChatComposer.js';
+import { useMessageChanges } from '../hooks/useMessageChanges.js';
+import { useRoomRead } from '../hooks/useRoomRead.js';
+import { useSayTyping } from '../hooks/useSayTyping.js';
+import { useSoughtMessage } from '../hooks/useSoughtMessage.js';
+import { useStoryChats } from '../hooks/useStoryChats.js';
+import { useAskedStore } from '../stores/asked';
 import { channelPlaceholder } from '../lib/chat-composer';
 import { nothingRead, unreadOf } from '../../../shared/lib/unread.js';
 import ReadFailed from '../../../shared/components/ReadFailed.js';
@@ -47,6 +57,8 @@ export interface ChatSurfaceProps {
   onOpenTree?: ((treeId: string) => void) | undefined;
   onOpenStory?: ((story: StoryAddress) => void) | undefined;
   binding?: ConversationBinding | undefined;
+  page?: ChatPageHeading | undefined;
+  onOpenStoryChat?: ((address: string) => void) | undefined;
 }
 
 export default function ChatSurface({
@@ -62,6 +74,8 @@ export default function ChatSurface({
   onOpenTree,
   onOpenStory,
   binding,
+  page,
+  onOpenStoryChat,
 }: ChatSurfaceProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [showPersonaDrawer, setShowPersonaDrawer] = useState(false);
@@ -121,13 +135,42 @@ export default function ChatSurface({
       requestAnimationFrame(scrollToBottomInstant);
     },
   });
-  const { posts, asks, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
+  const messageChanges = useMessageChanges(conv.selectedConvId, setError);
+  const { posts, asks, changesMessages, approvesDesigns, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
+  const since = useRoomRead({ conversation: conv.activeConversation, fetching: conv.loadingConversation, atBottom: isAtBottom, onRefused: setError });
+  const sought = useSoughtMessage({
+    conversationId: conv.selectedConvId,
+    messages: renderedMessages,
+    reading: conv.loadingConversation || conv.activeConversation?.id !== conv.selectedConvId,
+  });
+  const leaveBottom = useCallback(() => setIsAtBottom(false), [setIsAtBottom]);
+  const [typing, setTyping] = useState(false);
+  useSayTyping(posts && conv.activeConversation?.projectId ? conv.activeConversation.id : undefined, typing);
+  const askKoalaHere = (text: string) => {
+    setError(null);
+    setIsAtBottom(true);
+    void conv.sendConversationTurn(text);
+  };
+  const catchUp = (missed: SinceLastHere) => askKoalaHere(catchUpAsk(missed, renderedMessages.find((message) => message.id === missed.messageId)?.content ?? ''));
+  const projectId = conv.activeConversation?.projectId ?? binding?.projectId;
+  const shown = useProjectDesigns(projectId);
+  const roomDesigns = useMemo(() => shown.designs.filter((design) => design.conversationId === conv.selectedConvId).map((design) => ({ design, at: designAt(design) })), [shown.designs, conv.selectedConvId]);
+  const askedFor = useAskedStore((state) => state.asked?.conversationId);
+  const askedHere = writes && !streaming && conv.selectedConvId !== null && askedFor === conv.selectedConvId ? conv.selectedConvId : undefined;
+  const sendAsked = useEffectEvent((conversation: string) => {
+    const text = useAskedStore.getState().take(conversation);
+    if (text !== undefined) handleSend(text);
+  });
+  useEffect(() => {
+    if (askedHere !== undefined) sendAsked(askedHere);
+  }, [askedHere]);
   const chatAttachments = composerState.attachments;
-  const unreads = [conv.conversationsUnread, composerState.unread, ...from.unreads].filter((unread) => unread !== undefined);
+  const storyChats = useStoryChats({ conversations: conv.conversations, reading: showHistory && onOpenStoryChat !== undefined });
+  const unreads = [conv.conversationsUnread, composerState.unread, storyChats.unread, shown.unread, ...from.unreads].filter((unread) => unread !== undefined);
   const openPersonaDrawer = () => setShowPersonaDrawer(true);
 
   const isLoadingThread = conv.loadingConversation && renderedMessages.length === 0 && !streaming;
-  const isConversationEmpty = renderedMessages.length === 0 && !streaming && !isLoadingThread;
+  const isConversationEmpty = renderedMessages.length === 0 && roomDesigns.length === 0 && !streaming && !isLoadingThread;
 
   const localFrom = renderedMessages.length - conv.localMessages.length;
 
@@ -137,7 +180,13 @@ export default function ChatSurface({
   const [cardFocus, setCardFocus] = useState<CardFocus | undefined>(undefined);
   const repeats = useMemo(() => noticeRepeats(renderedMessages), [renderedMessages]);
   const cardsAt = useMemo(() => cardMarkers(renderedMessages, cards), [renderedMessages, cards]);
-  const waitingCards = cards.filter(isWaiting).length;
+  const designsAt = useMemo(() => cardMarkers(renderedMessages, roomDesigns), [renderedMessages, roomDesigns]);
+  const [opened, setOpened] = useState<{ designId: string; optionId: string } | undefined>(undefined);
+  const openedDesign = roomDesigns.find(({ design }) => design.id === opened?.designId)?.design;
+  const designsAfter = (index: number): ReactNode => (designsAt.get(index) ?? []).map(({ design }) => (
+    <DesignCard key={design.id} projectId={projectId!} design={design} approves={approvesDesigns} onOpen={(optionId) => setOpened({ designId: design.id, optionId })} onAsk={asks && !streaming ? askKoalaHere : undefined} />
+  ));
+  const waitingCards =cards.filter(isWaiting).length;
   const showing = cardsLayout === 'tab' && cards.length > 0 ? cardsTab : 'chat';
   const showCard = (id: string) => {
     setCardsTab('cards');
@@ -163,7 +212,9 @@ export default function ChatSurface({
       attachmentsHeld={chatAttachments.held}
       onRemoveAttachment={chatAttachments.remove}
       onAttach={chatAttachments.attach}
+      onAttachLink={chatAttachments.attachLink}
       onStop={handleStop}
+      onTyping={setTyping}
       isStreaming={streaming}
       {...(writes ? {
         ...(activePack ? { activePack } : {}),
@@ -171,6 +222,7 @@ export default function ChatSurface({
         ...(toolCount !== undefined ? { toolCount } : {}),
         modelLabel,
         onOpenModelDrawer: () => setShowModelDrawer(true),
+        answering: page !== undefined,
         ...(conv.selectedConvId && autoMode.on !== undefined ? { autoMode: { on: autoMode.on, switching: autoMode.switching, onToggle: () => void switchAutoMode(!autoMode.on) } } : {}),
       } : {})}
       {...(channel ? {
@@ -182,8 +234,10 @@ export default function ChatSurface({
 
   return (
     <div className="flex flex-col h-full min-h-0 w-full bg-[var(--bark-950,#090d0b)] text-slate-200 font-sans overflow-hidden">
+      {opened && openedDesign && <OpenedDesign projectId={projectId!} design={openedDesign} optionId={opened.optionId} approves={approvesDesigns} edits={changesMessages} onClose={() => setOpened(undefined)} />}
       {(!(channel || pinned) || mcpServers.length > 0 || conv.selectedConvId) && (
       <ChatHeader
+        page={page}
         hideSidebar={hideSidebar}
         showHistory={showHistory}
         onToggleHistory={() => setShowHistory(!showHistory)}
@@ -262,6 +316,9 @@ export default function ChatSurface({
             isOpen={showHistory}
             onToggle={() => setShowHistory(false)}
             onSelect={(id) => {
+              const place = onOpenStoryChat ? storyChats.placeOf(id) : { at: 'chat' as const };
+              if (place.at === 'unknown') return;
+              if (place.at === 'story') return onOpenStoryChat?.(place.address);
               conv.setSelectedConvId(id);
               onConversationChange?.(id);
             }}
@@ -290,7 +347,6 @@ export default function ChatSurface({
                   </div>
                 ) : (
                   <ChatHero
-                    packName={activePack?.name ?? 'Koala'}
                     onSelectPrompt={(p) => handleSend(p)}
                     onOpenPersona={openPersonaDrawer}
                   />
@@ -307,12 +363,18 @@ export default function ChatSurface({
               <div className="max-w-4xl mx-auto w-full space-y-0 pb-36">
                 {isLoadingThread && <KoalaLoading label="Fetching this conversation…" />}
 
+                {sought && !sought.here && <SoughtLine key={sought.time} here={false} onShown={leaveBottom} />}
+
                 {writes && conv.selectedConvId && <ConversationContext conversationId={conv.selectedConvId} channel={channel} />}
 
                 {renderedMessages.length > 0 && (cardsAt.get(-1) ?? []).map((card) => <ChatCardMarker key={`${card.kind} ${card.id}`} card={card} onShow={showCard} />)}
 
+                {designsAfter(-1)}
+
                 {renderedMessages.map((msg, idx) => (
                   <Fragment key={idx}>
+                    {sought?.here && msg.id === sought.messageId && <SoughtLine key={sought.time} here onShown={leaveBottom} />}
+                    {since && msg.id === since.messageId &&<SinceLastHereLine since={since} busy={streaming} onCatchUp={asks ? () => catchUp(since) : undefined} />}
                     {msg.role === 'notice' && msg.notice
                       ? (repeats.get(idx) ?? 1) > 0 && <ChatNotice notice={msg.notice} at={msg.at} onOpenTree={onOpenTree} onOpenStory={onOpenStory} times={repeats.get(idx) ?? 1} onItsPage={Boolean(channel)} />
                       : (
@@ -321,15 +383,21 @@ export default function ChatSurface({
                           conversationId={conv.selectedConvId ?? undefined}
                           packLabel={activePack?.label ?? ''}
                           onOpenDocument={showDocument}
+                          {...(changesMessages && idx < localFrom ? { changes: messageChanges, own: msg.role === 'user' && msg.authorName === undefined } : {})}
                           {...(channel ? {
                             address: addressOf(msg, idx >= localFrom),
-                            ...(asks && !streaming && msg.at && !msg.runId && idx < localFrom ? { onAskKoala: () => askKoalaAbout(msg) } : {}),
+                            ...(asks && !streaming && msg.at && !msg.runId && !msg.deletedAt && idx < localFrom ? { onAskKoala: () => askKoalaAbout(msg) } : {}),
                           } : {})}
                         />
                       )}
                     {idx < renderedMessages.length - 1 && (cardsAt.get(idx) ?? []).map((card) => <ChatCardMarker key={`${card.kind} ${card.id}`} card={card} onShow={showCard} />)}
+                    {designsAfter(idx)}
                   </Fragment>
                 ))}
+
+                {conv.answeringHidden && (
+                  <p className="py-4 text-[13px] italic text-slate-500" data-testid="answering-hidden">Koala is answering about the project&apos;s builds, which your role does not show.</p>
+                )}
 
                 {streaming && (
                   <ChatMessageRow
@@ -386,6 +454,7 @@ export default function ChatSurface({
             )}
 
             <div className={isConversationEmpty ? 'w-full max-w-3xl mx-auto' : 'max-w-4xl mx-auto pointer-events-auto'}>
+              {conv.selectedConvId && <TypingLine conversationId={conv.selectedConvId} />}
               {posts && composer}
             </div>
           </div>

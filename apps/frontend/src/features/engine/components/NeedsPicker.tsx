@@ -46,7 +46,7 @@ export default function NeedsPicker({ value, onChange, label = 'Workspace depend
         )}
       </div>
       <p className="text-[10px] text-slate-500">
-        What its workspace has to install for it to run. Not there? <Link to="/studio/dependencies" className="underline hover:text-slate-300">Add a workspace dependency</Link>.
+        What its workspace has to install for it to run. Not there? <Link to="/agents/dependencies" className="underline hover:text-slate-300">Add a workspace dependency</Link>.
       </p>
     </div>
   )

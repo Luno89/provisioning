@@ -1,5 +1,5 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 import ChatSurface from './ChatSurface.js';
@@ -7,13 +7,17 @@ import * as chatPackApi from '../api/chat-pack.js';
 import * as engineApi from '../api/engine.js';
 import * as autoModeApi from '../api/auto-mode';
 import { useLiveTurnsStore, conversationTurnKey } from '../stores/live-turns.js';
+import { useAskedStore } from '../stores/asked';
+import { useSoughtStore } from '../stores/sought';
 import { type EngineEvent } from '../api/engine.js';
 import { TURN_LOG_CHANNEL } from '../api/turns';
 import type { TurnLogEntry } from '../types/turns';
+import * as groveApi from '../../projects/api/grove';
 import * as plansApi from '../../projects/api/plans';
 import { planKeys } from '../../projects/api/plans';
 import * as channelApi from '../../projects/api/project-channel.js';
 import * as projectsApi from '../../projects/api/projects.js';
+import * as designsApi from '../../projects/api/designs';
 import * as filesApi from '../../files/api/files';
 import * as modelsApi from '../../models/api';
 import * as agentsApi from '../api/agents';
@@ -24,11 +28,14 @@ import * as egressApi from '../../infrastructure/api/egress';
 import * as accessApi from '../../infrastructure/api/cluster-access';
 import * as actionsApi from '../api/actions';
 import { useShellStore } from '../../platform';
+import { useTypingStore } from '../../projects/stores/typing';
+import { connectionFollowers, saidNow } from '../../../test/socket-events';
 
 vi.mock('../api/chat-pack', async (orig) => ({
   ...(await orig<typeof chatPackApi>()),
   createChatConversation: vi.fn((await orig<typeof chatPackApi>()).createChatConversation),
   listChatConversations: vi.fn().mockResolvedValue([]),
+  deleteChatConversation: vi.fn().mockResolvedValue(undefined),
   getChatConversation: vi.fn().mockImplementation(async (id: string) => ({
     id,
     title: 'Test Conversation',
@@ -36,6 +43,11 @@ vi.mock('../api/chat-pack', async (orig) => ({
   })),
   patchChatConversation: vi.fn().mockResolvedValue({ id: 'c1', title: 'Test Conversation', messages: [] }),
   getConversationContext: vi.fn().mockResolvedValue({ given: {}, text: '' }),
+  reactToMessage: vi.fn(),
+  unreactToMessage: vi.fn(),
+  editMessage: vi.fn(),
+  deleteMessage: vi.fn(),
+  markRoomRead: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../api/mcp', async (orig) => ({
@@ -79,6 +91,8 @@ vi.mock('../../projects/api/projects', async (orig) => ({
   listProjects: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock('../../projects/api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesigns: vi.fn().mockResolvedValue([]), getDesignPages: vi.fn() }));
+
 vi.mock('../../projects/api/project-channel', async (orig) => ({
   ...(await orig<typeof import('../../projects/api/project-channel.js')>()),
   postChannelMessage: vi.fn().mockResolvedValue(undefined),
@@ -115,6 +129,7 @@ vi.mock('../../projects/api/grove', async (orig) => ({
   ...(await orig<typeof import('../../projects/api/grove.js')>()),
   updateTreeType: vi.fn().mockResolvedValue({ id: 'type-1' }),
   listTrees: vi.fn().mockResolvedValue([{ id: 't-1', name: 'Tree 1', type: 'type-1' }]),
+  listLeaves: vi.fn().mockResolvedValue([]),
   listTreeTypes: vi.fn().mockResolvedValue([{
     id: 'type-1',
     label: 'Type 1',
@@ -136,12 +151,17 @@ vi.mock('../api/turns', async (orig) => ({
   readTurn: vi.fn(async (turnId: string, after: number) => turnLog.filter((entry) => entry.turnId === turnId && entry.seq > after)),
 }));
 
-vi.mock('../../platform/stores/socket.js', () => ({
-  useSocketEvent: (channel: string, handler: (event: unknown) => void) => {
-    socketHandlers.set(channel, handler);
-  },
-  getSocket: () => ({ emit: () => undefined }),
-}));
+vi.mock('../../platform/stores/socket.js', async () => {
+  const { sayNow, followConnection } = await import('../../../test/socket-events');
+  return {
+    useSocketEvent: (channel: string, handler: (event: unknown) => void) => {
+      socketHandlers.set(channel, handler);
+    },
+    getSocket: () => ({ emit: () => undefined }),
+    sayNow,
+    followConnection,
+  };
+});
 
 const { machineDevices, machinesRead } = vi.hoisted(() => ({ machineDevices: [] as unknown[], machinesRead: { error: undefined as Error | undefined, refetch: async (): Promise<unknown> => undefined } }));
 
@@ -220,6 +240,104 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+describe('reactions, and changing or deleting a message, in a room', () => {
+  const room = (over: Record<string, unknown> = {}) => vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({
+    id: 'channel-p1',
+    title: 'Shop',
+    messages: [
+      { id: 'm-ann', role: 'user', content: 'ship it friday', at: '2026-10-11T17:59:00.000Z', authorName: 'ann@example.com', reactions: [{ emoji: '👍', count: 1, mine: false, names: ['ann@example.com'] }] },
+      { id: 'm-bo', role: 'user', content: 'looks good', at: '2026-10-11T18:00:00.000Z', ...over },
+      { id: 'm-koala', role: 'assistant', content: 'Slot a.', at: '2026-10-11T18:00:05.000Z', runId: 'run-old' },
+    ],
+  } as never);
+  const asBo = (can: string[]) => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can }] as never);
+  };
+  const row = async (words: string) => (await screen.findByText(words)).closest('[data-testid="chat-message"]') as HTMLElement;
+
+  beforeEach(() => {
+    for (const call of [chatPackApi.reactToMessage, chatPackApi.unreactToMessage, chatPackApi.editMessage, chatPackApi.deleteMessage]) vi.mocked(call).mockResolvedValue(undefined);
+  });
+
+  it('adds the reader\'s reaction to one already there and through the picker, and reads the room again', async () => {
+    asBo(['message', 'ask']);
+    room();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    fireEvent.click(within(await row('ship it friday')).getByRole('button', { name: '👍 1' }));
+    await waitFor(() => expect(chatPackApi.reactToMessage).toHaveBeenCalledWith('channel-p1', 'm-ann', '👍'));
+    const reads = vi.mocked(chatPackApi.getChatConversation).mock.calls.length;
+    fireEvent.click(within(await row('Slot a.')).getByRole('button', { name: 'Add a reaction' }));
+    fireEvent.click(screen.getByRole('button', { name: '🎉' }));
+    await waitFor(() => expect(chatPackApi.reactToMessage).toHaveBeenCalledWith('channel-p1', 'm-koala', '🎉'));
+    await waitFor(() => expect(vi.mocked(chatPackApi.getChatConversation).mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('takes the reader\'s own reaction away', async () => {
+    asBo(['message']);
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', messages: [{ id: 'm-ann', role: 'user', content: 'ship it friday', authorName: 'ann@example.com', reactions: [{ emoji: '👍', count: 2, mine: true, names: ['ann@example.com'] }] }] } as never);
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '👍 2' }));
+    await waitFor(() => expect(chatPackApi.unreactToMessage).toHaveBeenCalledWith('channel-p1', 'm-ann', '👍'));
+  });
+
+  it('changes and deletes the reader\'s own message, and offers neither on anyone else\'s', async () => {
+    asBo(['message']);
+    room();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    const mine = await row('looks good');
+    expect(within(await row('ship it friday')).queryByRole('button', { name: 'Edit message' })).toBeNull();
+    expect(within(await row('Slot a.')).queryByRole('button', { name: 'Delete message' })).toBeNull();
+    fireEvent.click(within(mine).getByRole('button', { name: 'Edit message' }));
+    fireEvent.change(within(mine).getByRole('textbox', { name: 'Your message' }), { target: { value: 'looks great' } });
+    fireEvent.click(within(mine).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(chatPackApi.editMessage).toHaveBeenCalledWith('channel-p1', 'm-bo', 'looks great'));
+    fireEvent.click(within(mine).getByRole('button', { name: 'Delete message' }));
+    fireEvent.click(within(mine).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(chatPackApi.deleteMessage).toHaveBeenCalledWith('channel-p1', 'm-bo'));
+  });
+
+  it('says why when the server refuses a change', async () => {
+    asBo(['message']);
+    room();
+    vi.mocked(chatPackApi.reactToMessage).mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { response: { data: { error: 'That message was deleted.' } } }));
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    fireEvent.click(within(await row('ship it friday')).getByRole('button', { name: '👍 1' }));
+    expect(await screen.findByText('That did not change the message: That message was deleted.')).toBeInTheDocument();
+  });
+
+  it('shows the reactions, and nothing to press, to someone whose role does not let them write', async () => {
+    asBo(['ask']);
+    room();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    expect(within(await row('ship it friday')).getByText('👍 1')).toBeInTheDocument();
+    await waitFor(() => expect(projectsApi.listProjects).toHaveBeenCalled());
+    for (const name of ['👍 1', 'Add a reaction', 'Edit message', 'Delete message']) expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('reads the room again when someone there reacts to, changes or deletes a message', async () => {
+    room();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar />);
+    await screen.findByText('looks good');
+    room({ content: '', deletedAt: '2026-10-11T18:05:00.000Z' });
+    act(() => { socketHandlers.get('message-changed')?.({ conversationId: 'channel-p1' }); });
+    expect(await screen.findByText('This message was deleted.')).toBeInTheDocument();
+    expect(screen.queryByText('looks good')).toBeNull();
+  });
+
+  it('does the same in the owner\'s own chat with Koala', async () => {
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'c1', title: 'Chat', messages: [
+      { id: 'q', role: 'user', content: 'whats left', at: '2026-10-11T18:00:00.000Z', runId: 'r1' },
+      { id: 'a', role: 'assistant', content: 'Two stories.', at: '2026-10-11T18:00:05.000Z', runId: 'r1' },
+    ] } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    fireEvent.click(within(await row('Two stories.')).getByRole('button', { name: 'Add a reaction' }));
+    fireEvent.click(screen.getByRole('button', { name: '👍' }));
+    await waitFor(() => expect(chatPackApi.reactToMessage).toHaveBeenCalledWith('c1', 'a', '👍'));
+    expect(within(await row('whats left')).getByRole('button', { name: 'Edit message' })).toBeInTheDocument();
+  });
+});
+
 describe('ChatSurface in a channel', () => {
   const NOTE_AT = '2026-10-11T17:59:09.231Z';
   const channelThread = () => vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({
@@ -270,6 +388,62 @@ describe('ChatSurface in a channel', () => {
     for (const owners of [chatPackApi.listChatConversations, chatPackApi.getConversationContext, chatPackApi.patchChatConversation, agentsApi.listAgents, modelsApi.listModels, mcpApi.listMcpServers, mcpApi.listMcpRequests]) {
       expect(vi.mocked(owners)).not.toHaveBeenCalled();
     }
+  });
+
+  describe('a design Koala showed in the room', () => {
+    const version = { number: 1, by: 'Koala', at: '2026-10-11T18:00:04.000Z', pages: ['Sign in'] };
+    const design = { id: 'd1', title: 'Portal colours', conversationId: 'channel-p1', room: 'general', roomTitle: '# general', stands: 'waiting' as const, createdAt: version.at, updatedAt: version.at, options: [{ id: 'o1', name: 'Green', versions: [version] }] };
+    afterEach(() => { vi.mocked(designsApi.getDesigns).mockResolvedValue([]); });
+    const inRoom = async (can: string[]) => {
+      useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+      vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can }] as never);
+      channelThread();
+      renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+      return screen.findByTestId('design-card');
+    };
+
+    it('stands where it was shown for everyone in the room, and one shown elsewhere does not', async () => {
+      vi.mocked(designsApi.getDesigns).mockResolvedValue([design, { ...design, id: 'd2', title: 'Elsewhere', conversationId: 'c9' }]);
+      const card = await inRoom([]);
+      expect(screen.getAllByTestId('design-card')).toHaveLength(1);
+      expect(screen.getByText('@koala what is live?').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(card.compareDocumentPosition(screen.getByText('Slot a.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(card).queryByRole('button', { name: 'Ask for a change' })).toBeNull();
+      expect(within(card).queryByRole('button', { name: 'Approve this design' })).toBeNull();
+    });
+
+    it('is approved by whoever\'s role may, and a change to it is asked of Koala in this room', async () => {
+      vi.mocked(designsApi.getDesigns).mockResolvedValue([design]);
+      const card = await inRoom(['message', 'ask', 'approve-designs']);
+      expect(await within(card).findByRole('button', { name: 'Approve this design' })).toBeEnabled();
+      vi.mocked(engineApi.startRun).mockClear();
+      fireEvent.click(within(card).getByRole('button', { name: 'Ask for a change' }));
+      fireEvent.change(within(card).getByRole('textbox', { name: 'What should change?' }), { target: { value: 'darker' } });
+      fireEvent.click(within(card).getByRole('button', { name: 'Ask Koala' }));
+      await waitFor(() => expect(engineApi.startRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'channel-p1', message: 'Change the design “Portal colours” (design d1): darker' })));
+    });
+
+    it('stays open, on the page being looked at, when somebody adds a version and its card moves down the talk', async () => {
+      vi.mocked(designsApi.getDesigns).mockResolvedValue([design]);
+      vi.mocked(designsApi.getDesignPages).mockResolvedValue([{ name: 'Sign in', html: '<h1>One</h1>' }, { name: 'Orders', html: '<h1>Two</h1>' }]);
+      const card = await inRoom(['message']);
+      fireEvent.click(within(card).getByRole('button', { name: 'Open Green' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+      vi.mocked(designsApi.getDesigns).mockResolvedValue([{ ...design, updatedAt: '2026-12-29T18:00:00.000Z', options: [{ ...design.options[0]!, versions: [version, { ...version, number: 2, by: 'cy@example.com' }] }] }]);
+      await queryClient.invalidateQueries({ queryKey: designsApi.designKeys.all() });
+      expect(await screen.findByText('Green, version 2')).toBeInTheDocument();
+      expect(within(screen.getByRole('dialog', { name: 'Portal colours' })).getByText('page 2 of 2: Orders')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+    });
+
+    it('says so when the designs could not be read', async () => {
+      vi.mocked(designsApi.getDesigns).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([design]);
+      vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can: [] }] as never);
+      useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+      channelThread();
+      renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+      await saysItCouldNotRead('designs', 'Request failed with status code 502', () => screen.findByTestId('design-card'));
+    });
   });
 
   it('tells someone who may only read an empty channel what lands there, not to write in it', async () => {
@@ -335,6 +509,28 @@ describe('ChatSurface in a channel', () => {
     unmount();
     renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar />);
     expect(await screen.findByRole('button', { name: /asking koala/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('what was asked of Koala on Home', () => {
+  afterEach(() => { useAskedStore.setState({ asked: null }); });
+
+  it('is sent once in the conversation made for it, without the person sending it again', async () => {
+    useAskedStore.setState({ asked: { conversationId: 'c1', text: 'Is anything of mine not working?' } });
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    await waitForRunStarted();
+    expect(engineApi.startRun).toHaveBeenCalledWith(expect.objectContaining({ agent: 'koala', message: 'Is anything of mine not working?', conversationId: 'c1' }));
+    expect(useAskedStore.getState().asked).toBeNull();
+    expect(await screen.findByText('Is anything of mine not working?')).toBeInTheDocument();
+  });
+
+  it('is not sent in another conversation', async () => {
+    useAskedStore.setState({ asked: { conversationId: 'c9', text: 'Is anything of mine not working?' } });
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    await screen.findByPlaceholderText(/message/i);
+    await waitFor(() => expect(chatPackApi.getChatConversation).toHaveBeenCalledWith('c1'));
+    expect(engineApi.startRun).not.toHaveBeenCalled();
+    expect(useAskedStore.getState().asked).toEqual({ conversationId: 'c9', text: 'Is anything of mine not working?' });
   });
 });
 
@@ -596,22 +792,42 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
   it('renders starter prompt chips in empty state and sends when clicked', async () => {
     renderWithProviders(<ChatSurface conversationId="c1" />);
 
-    expect(await screen.findByText('Propose Project Tree')).toBeInTheDocument();
-    expect(screen.getByText('Inspect Infrastructure')).toBeInTheDocument();
-    expect(screen.getByText('Propose App Spec')).toBeInTheDocument();
+    expect(await screen.findByText('Put an app on my machine')).toBeInTheDocument();
+    expect(screen.getByText('Build something')).toBeInTheDocument();
+    expect(screen.getByText('What is wrong?')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Propose Project Tree'));
+    fireEvent.click(screen.getByText('Put an app on my machine'));
 
     await waitForRunStarted();
     const started = vi.mocked(engineApi.startRun).mock.calls.at(-1)?.[0];
     expect(started).toMatchObject({ agent: 'koala', conversationId: 'c1' });
-    expect(started?.message).toContain('Propose a new project architecture');
+    expect(started?.message).toBe('Set up a photo library for the family.');
     expect(started?.inputs).toEqual({ conversationId: 'c1' });
 
     emit({ type: 'run.finished', outcome: 'ok' });
     await waitFor(() =>
       expect(useLiveTurnsStore.getState().turns[conversationTurnKey('c1')]?.status).toBe('done'),
     );
+  });
+
+  it('is headed as a page when it is the Chat page: its name, History and New chat in the header, and who answers on which model with the way to change it', async () => {
+    renderWithProviders(<ChatSurface conversationId="c1" page={{ title: 'Chat', about: 'You and Koala, for what is not about one project.' }} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    expect(await screen.findByRole('button', { name: 'Change the model that answers' })).toBeInTheDocument();
+    expect(screen.getByText(/^Answering:/)).toBeInTheDocument();
+    expect(screen.queryByTitle('Which model answers in this conversation')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the model that answers' }));
+    expect(await screen.findByRole('button', { name: 'Close model picker' })).toBeInTheDocument();
+  });
+
+  it('keeps its bar and its model chip where it is not a page', async () => {
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    expect(await screen.findByTitle('Which model answers in this conversation')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.queryByText(/^Answering:/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Toggle history' })).toBeInTheDocument();
   });
 
   it('renders avatars for user and assistant messages in conversation stream', async () => {
@@ -702,7 +918,7 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     expect(await screen.findByText('research wants to run antigravity.execute on Desk: ls')).toBeInTheDocument();
     expect(screen.getByText('research wants to run antigravity.edit on Desk: write notes.md')).toBeInTheDocument();
 
-    const denies = screen.getAllByRole('button', { name: 'Deny' });
+    const denies = screen.getAllByRole('button', { name: 'Refuse' });
     expect(denies).toHaveLength(3);
     fireEvent.click(denies[1]!);
     await waitFor(() => expect(engineApi.approveRunCall).toHaveBeenCalledWith(RUN_ID, { callId: 'ext-b', allowed: false }));
@@ -829,6 +1045,37 @@ describe('a turn drawn from its log', () => {
 
     deliver('run-earlier', { runId: 'run-earlier', at: AT, type: 'content', nodeId: 'turn', delta: 'and done.' } as EngineEvent);
     await waitFor(() => expect(screen.getByText(/Halfway through and done\./)).toBeInTheDocument());
+  });
+
+  it('stops drawing a turn that turns out to be about builds the reader may not see, takes back what it drew, and says Koala is answering about them', async () => {
+    const midTurn = (hidden: boolean) => ({
+      id: 'channel-p1', title: 'Shop', kind: 'channel', projectId: 'p1', liveTurn: { runId: 'run-builds', startedAt: AT, ...(hidden ? { hidden: 'builds' } : {}) },
+      messages: [{ id: 'q', role: 'user', content: 'did the build pass?', at: AT, authorName: 'ann@example.com', runId: 'run-builds' }],
+    });
+    deliver('run-builds', { runId: 'run-builds', at: AT, type: 'content', nodeId: 'turn', delta: 'Let me look ' } as EngineEvent, false);
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue(midTurn(false) as never);
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar />);
+    await waitFor(() => expect(screen.getByText(/Let me look/)).toBeInTheDocument());
+    expect(screen.queryByTestId('answering-hidden')).toBeNull();
+
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue(midTurn(true) as never);
+    act(() => socketHandlers.get('conversation-message')?.({ conversationId: 'channel-p1' }));
+    expect(await screen.findByTestId('answering-hidden')).toHaveTextContent('Koala is answering about the project\'s builds, which your role does not show.');
+    expect(screen.queryByText(/Let me look/)).toBeNull();
+    expect(screen.getByText('did the build pass?')).toBeInTheDocument();
+
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ ...midTurn(true), liveTurn: undefined, messages: [...midTurn(true).messages, { id: 'a', role: 'assistant', content: '', hidden: 'builds', at: AT, runId: 'run-builds' }] } as never);
+    act(() => socketHandlers.get('conversation-message')?.({ conversationId: 'channel-p1' }));
+    expect(await screen.findByText('Koala answered about the project\'s builds, which your role does not show.')).toBeInTheDocument();
+    expect(screen.queryByTestId('answering-hidden')).toBeNull();
+  });
+
+  it('never follows a turn that is about such builds from the start', async () => {
+    const { readTurn } = await import('../api/turns');
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'c-hidden', title: 'Shop', messages: [{ role: 'user', content: 'and now?', at: AT }], liveTurn: { runId: 'run-hidden', startedAt: AT, hidden: 'builds' } } as never);
+    renderWithProviders(<ChatSurface conversationId="c-hidden" hideSidebar />);
+    expect(await screen.findByTestId('answering-hidden')).toBeInTheDocument();
+    expect(readTurn).not.toHaveBeenCalledWith('run-hidden', expect.anything());
   });
 
   it('fills in what the push missed from the log, so nothing written is lost', async () => {
@@ -1024,6 +1271,159 @@ describe('ChatSurface naming the model a chat runs on', () => {
   });
 });
 
+describe('ChatSurface keeping how far its person has read a room', () => {
+  const said = (id: string, content: string) => ({ id, role: 'user', content, at: AT, authorName: 'bo@example.com' });
+  const holds = (messages: object[], over: object = {}) => vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', kind: 'channel', projectId: 'p1', messages, ...over } as never);
+  const room = () => renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+  const arrives = () => act(() => socketHandlers.get('conversation-message')?.({ conversationId: 'channel-p1' }));
+  const seen = vi.spyOn(document, 'visibilityState', 'get');
+  const pageIs = (state: 'visible' | 'hidden') => act(() => {
+    seen.mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  beforeEach(() => {
+    seen.mockReturnValue('visible');
+    vi.mocked(chatPackApi.markRoomRead).mockResolvedValue(undefined);
+    vi.mocked(chatPackApi.patchChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', messages: [] });
+  });
+
+  it('marks a room read up to its last message when it opens, and again as each message is seen', async () => {
+    holds([said('m1', 'morning')]);
+    room();
+    await waitFor(() => expect(vi.mocked(chatPackApi.markRoomRead).mock.calls).toEqual([['channel-p1', 'm1']]));
+    holds([said('m1', 'morning'), said('m2', 'anyone here?')]);
+    arrives();
+    await waitFor(() => expect(vi.mocked(chatPackApi.markRoomRead).mock.calls).toEqual([['channel-p1', 'm1'], ['channel-p1', 'm2']]));
+    expect(screen.queryByTestId('since-last-here')).toBeNull();
+  });
+
+  it('marks nothing while the page is out of sight, and says on coming back what was missed', async () => {
+    holds([said('m1', 'morning')]);
+    room();
+    await waitFor(() => expect(chatPackApi.markRoomRead).toHaveBeenCalledTimes(1));
+    pageIs('hidden');
+    holds([said('m1', 'morning'), said('m2', 'anyone here?')]);
+    arrives();
+    await waitFor(() => expect(screen.getByText('anyone here?')).toBeInTheDocument());
+    expect(chatPackApi.markRoomRead).toHaveBeenCalledTimes(1);
+    vi.mocked(chatPackApi.markRoomRead).mockResolvedValue({ at: AT, messageId: 'm2', messages: 1 });
+    pageIs('visible');
+    expect(await screen.findByTestId('since-last-here')).toHaveTextContent('1 message');
+    expect(vi.mocked(chatPackApi.markRoomRead).mock.lastCall).toEqual(['channel-p1', 'm2']);
+  });
+
+  it('draws the line above the first message missed, and asks Koala in that room to catch its person up', async () => {
+    vi.mocked(chatPackApi.markRoomRead).mockResolvedValue({ at: AT, messageId: 'm2', messages: 2 });
+    holds([said('m1', 'morning'), said('m2', 'the price changed'), said('m3', 'to 12 euro')]);
+    room();
+    const line = await screen.findByTestId('since-last-here');
+    expect(line).toHaveTextContent(/Since you were last here, .*: 2 messages\./);
+    expect(line.compareDocumentPosition(screen.getByText('morning')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(line.compareDocumentPosition(screen.getByText('the price changed')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(line).getByRole('button', { name: 'Ask Koala to catch me up' }));
+    await waitFor(() => expect(engineApi.startRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'channel-p1', message: 'Catch me up on the last 2 messages here, from “the price changed” on.' })));
+  });
+
+  it('offers no catching up to someone whose role may not ask Koala, and still says what was missed', async () => {
+    useShellStore.getState().setUser({ id: 'cy', email: 'cy@example.com', permissions: { use: false } });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can: ['see', 'message'] }] as never);
+    vi.mocked(chatPackApi.markRoomRead).mockResolvedValue({ at: AT, messageId: 'm1', messages: 1 });
+    holds([said('m1', 'morning')]);
+    room();
+    const line = await screen.findByTestId('since-last-here');
+    expect(within(line).queryByRole('button')).toBeNull();
+  });
+
+  it('opens at the message its person looked for, marked and brought into view, once, and stays where they are when a message arrives', async () => {
+    const broughtIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+    useSoughtStore.getState().look({ conversationId: 'channel-p1', messageId: 'm2' });
+    holds([said('m1', 'morning'), said('m2', 'the price changed'), said('m3', 'to 12 euro')]);
+    const opened = room();
+    const mark = await screen.findByText('The message you looked for');
+    expect(mark.compareDocumentPosition(screen.getByText('morning')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(mark.compareDocumentPosition(screen.getByText('the price changed')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(broughtIntoView.mock.contexts).toContain(mark);
+    expect(useSoughtStore.getState().sought).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Jump to latest' })).toBeInTheDocument();
+    opened.unmount();
+    room();
+    expect(await screen.findByText('the price changed')).toBeInTheDocument();
+    expect(screen.queryByText('The message you looked for')).toBeNull();  });
+
+  it('says the message looked for is no longer there when it is not in the room', async () => {
+    useSoughtStore.getState().look({ conversationId: 'channel-p1', messageId: 'gone' });
+    holds([said('m1', 'morning')]);
+    room();
+    expect(await screen.findByText('The message you looked for is no longer in this room.')).toBeInTheDocument();
+    expect(useSoughtStore.getState().sought).toBeNull();
+  });
+
+  it('says why how far they read could not be kept', async () => {
+    vi.mocked(chatPackApi.markRoomRead).mockRejectedValue(new Error('the database is away'));
+    holds([said('m1', 'morning')]);
+    room();
+    expect(await screen.findByText('Koala could not keep that you read this room: the database is away')).toBeInTheDocument();
+  });
+
+  it('marks nothing in a chat that is in no project', async () => {
+    holds([said('m1', 'morning')], { projectId: undefined, kind: undefined });
+    room();
+    await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
+    expect(chatPackApi.markRoomRead).not.toHaveBeenCalled();
+  });
+});
+
+describe('who is typing in a room', () => {
+  const inRoom = (over: object = {}) => {
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', kind: 'channel', projectId: 'p1', messages: [{ id: 'm1', role: 'user', content: 'morning', at: AT, authorName: 'bo@example.com' }], ...over } as never);
+    return renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+  };
+  const others = (...who: [string, string][]) => act(() => { useTypingStore.setState({ typing: who.map(([id, conversationId]) => ({ conversationId, personId: id, email: `${id}@example.com` })) }); });
+  const types = (words: string) => {
+    const box = screen.getByRole('textbox');
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: words } });
+  };
+
+  beforeEach(() => {
+    saidNow.splice(0);
+    connectionFollowers.clear();
+    useTypingStore.setState({ typing: [] });
+    vi.mocked(chatPackApi.patchChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', messages: [] });
+  });
+
+  it('names whoever else is typing in this room, and neither its reader nor anyone in another', async () => {
+    inRoom();
+    await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
+    others(['ann', 'channel-p1'], ['cy', 'another-room']);
+    expect(screen.queryByTestId('typing')).toBeNull();
+    others(['ann', 'channel-p1'], ['bo', 'channel-p1']);
+    expect(screen.getByTestId('typing')).toHaveTextContent('bo@example.com is typing…');
+    others();
+    expect(screen.queryByTestId('typing')).toBeNull();
+  });
+
+  it('tells the room its reader is typing, again after the connection came back, and that they stopped as the page goes', async () => {
+    const page = inRoom();
+    await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
+    types('about the price');
+    expect(saidNow).toEqual([['say-typing', { conversationId: 'channel-p1', typing: true }]]);
+    connectionFollowers.forEach((follower) => follower.connected());
+    expect(saidNow).toHaveLength(2);
+    page.unmount();
+    expect(saidNow.at(-1)).toEqual(['say-typing', { conversationId: 'channel-p1', typing: false }]);
+    expect(connectionFollowers.size).toBe(0);
+  });
+
+  it('tells nobody of typing in a chat that is on no project', async () => {
+    inRoom({ projectId: undefined, kind: undefined });
+    await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
+    types('just for me');
+    expect(saidNow).toEqual([]);
+  });
+});
+
 describe('ChatSurface showing each message once', () => {
   it('shows a new chat\'s first message and its answer once each, before and after the chat has saved them', async () => {
     const saved: Record<string, unknown>[] = [];
@@ -1049,6 +1449,65 @@ describe('ChatSurface showing each message once', () => {
 
     expect(screen.getAllByText('howdy')).toHaveLength(1);
     expect(screen.getAllByText('Hi there')).toHaveLength(1);
+  });
+});
+
+describe('History on the Chat page, where the sidebar listed the recent chats', () => {
+  const PAGE = { title: 'Chat', about: 'You and Koala.' };
+  const listed = (conversations: object[]) => vi.mocked(chatPackApi.listChatConversations).mockResolvedValue(conversations as never);
+  const openHistory = async (title: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    return within(screen.getByTestId('history-list-panel')).findByText(title);
+  };
+  afterEach(() => {
+    listed([]);
+    vi.mocked(groveApi.listLeaves).mockReset().mockResolvedValue([]);
+  });
+
+  it('opens a chat picked from it, and deletes one from it', async () => {
+    listed([{ id: 'c1', title: 'First Chat', updatedAt: 'b' }, { id: 'c2', title: 'Second Chat', updatedAt: 'a' }]);
+    const onConversationChange = vi.fn();
+    renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} />);
+    fireEvent.click(await openHistory('Second Chat'));
+    expect(onConversationChange).toHaveBeenCalledWith('c2');
+    fireEvent.click(within(screen.getByTestId('history-list-panel')).getAllByRole('button', { name: 'Delete conversation' })[0]!);
+    await waitFor(() => expect(chatPackApi.deleteChatConversation).toHaveBeenCalledWith('c1'));
+  });
+
+  it('moves to the next chat when the one open is deleted, and stays where it is when another is', async () => {
+    listed([{ id: 'c1', title: 'First Chat', updatedAt: 'b' }, { id: 'c2', title: 'Second Chat', updatedAt: 'a' }]);
+    const onConversationChange = vi.fn();
+    renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} />);
+    await openHistory('Second Chat');
+    const remove = () => within(screen.getByTestId('history-list-panel')).getAllByRole('button', { name: 'Delete conversation' });
+    fireEvent.click(remove()[1]!);
+    await waitFor(() => expect(chatPackApi.deleteChatConversation).toHaveBeenCalledWith('c2'));
+    expect(onConversationChange).not.toHaveBeenCalled();
+    fireEvent.click(remove()[0]!);
+    await waitFor(() => expect(onConversationChange).toHaveBeenCalledWith('c2'));
+  });
+
+  it('opens a chat about a story at its story, never as a bare chat', async () => {
+    listed([{ id: 'c1', title: 'A plain chat', updatedAt: 'b' }, { id: 'c9', title: 'On a story', updatedAt: 'a', kind: 'item', treeId: 't1', leafId: 'l1' }]);
+    vi.mocked(groveApi.listLeaves).mockResolvedValue([{ id: 'l1', branchId: 'b1' }] as never);
+    const onConversationChange = vi.fn();
+    const onOpenStoryChat = vi.fn();
+    renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} onOpenStoryChat={onOpenStoryChat} />);
+    const row = await openHistory('On a story');
+    await waitFor(() => expect(groveApi.listLeaves).toHaveBeenCalled());
+    await waitFor(() => { fireEvent.click(row); expect(onOpenStoryChat).toHaveBeenCalledWith('#/projects/t1/talk/story-l1'); });
+    expect(onConversationChange).not.toHaveBeenCalledWith('c9');
+  });
+
+  it('says it could not read the stories a chat is on rather than opening it as a bare chat', async () => {
+    listed([{ id: 'c1', title: 'A plain chat', updatedAt: 'b' }, { id: 'c9', title: 'On a story', updatedAt: 'a', kind: 'item', treeId: 't1', leafId: 'l1' }]);
+    vi.mocked(groveApi.listLeaves).mockRejectedValue(new Error('Request failed with status code 500'));
+    const onConversationChange = vi.fn();
+    renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} onOpenStoryChat={vi.fn()} />);
+    const row = await openHistory('On a story');
+    expect(await screen.findByText(/Koala could not read its stories: Request failed with status code 500/)).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(onConversationChange).not.toHaveBeenCalledWith('c9');
   });
 });
 

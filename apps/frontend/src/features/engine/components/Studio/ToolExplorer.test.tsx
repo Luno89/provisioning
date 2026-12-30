@@ -53,7 +53,7 @@ describe('the tools explorer', () => {
   it('opens a tool on who holds it, and each part on its own', () => {
     params.name = 'write_file'
     render(<ToolExplorer />)
-    expect(screen.getByText('executor', { selector: 'a' })).toHaveAttribute('href', '/studio/agents/executor')
+    expect(screen.getByText('executor', { selector: 'a' })).toHaveAttribute('href', '/agents/agent/executor')
 
     params.part = 'definition'
     render(<ToolExplorer />)

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, getConfig, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, getConfig, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import type { AxiosError } from 'axios'
@@ -22,8 +22,10 @@ const backend = await startBackend(async (site) => {
   site.api.use('/identity', identityRouter({ servesTenants: true }))
   const files = new FileService({ files: await storedFilesOnMinio(site.db), shares: site.db.files })
   engine = mountEngine(site, files)
-  site.api.use('/files', filesRouter({ files, projectReach: projectReachIn(site.db.projects), getOwnedConversation: (ownerId, id) => site.db.engine.getConversation(ownerId, id) }))
-  releasesOf(site, await projectsOf(site, { attachable: (ownerId, fileId) => files.attachable(ownerId, fileId) }))
+  site.api.use('/files', filesRouter({ files, projectReach: projectReachIn(site.db.projects), getOwnedConversation: (ownerId, id) => site.db.engine.getConversation(ownerId, id), picture: async () => ({ ok: false, status: 400, why: 'no picture is fetched here' }) }))
+  const projects = await projectsOf(site, { attachable: (ownerId, fileId) => files.attachable(ownerId, fileId) })
+  await projects.root.ownerIs({ id: 'owner-1', email: 'ann@example.com' })
+  releasesOf(site, projects)
 }, { role: 'instance' })
 
 const SHOP = { id: 'p-shop', name: 'Shop' }
@@ -138,14 +140,31 @@ const opened = async (path: string, ready: () => HTMLElement | null): Promise<vo
 }
 
 describe('the pages of someone the owner put on one project', () => {
-  it('open the project\'s board asking the Koala nothing it refuses them', async () => {
-    await opened(`/projects/project/${SHOP.id}`, () => (screen.queryByTestId('project-board') && screen.queryByTestId('project-channel')))
+  it('open the project\'s talk, its board and who is on it, asking the Koala nothing it refuses them', async () => {
+    await opened(`/projects/${SHOP.id}`, () => (screen.queryByTestId('project-talk') && screen.queryByTestId('project-channel') && screen.queryByTestId('project-members')?.querySelector('li') ? screen.getByTestId('project-talk') : null))
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Talk', 'Board', 'Files', 'People'])
+    expect(refused).toEqual([])
+    cleanup()
+    await opened(`/projects/${SHOP.id}/board`, () => screen.queryByTestId('project-board'))
+    expect(refused).toEqual([])
+    cleanup()
+    await opened(`/projects/${SHOP.id}/people`, () => screen.queryByTestId('own-abilities'))
+    expect(screen.queryByLabelText('Email address to invite')).toBeNull()
+    expect(refused).toEqual([])
+  })
+
+  it('start another chat in the project, kept with its owner as one of the project\'s rooms', async () => {
+    await opened(`/projects/${SHOP.id}`, () => screen.queryByRole('button', { name: '+ New chat' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ New chat' }))
+    await getConfig().asyncWrapper(() => showing(() => screen.queryByRole('button', { name: 'New chat', current: 'page' })))
+    const started = (await backend.db.engine.getConversations()).filter((chat) => chat.projectId === SHOP.id && chat.kind === undefined)
+    expect(started).toMatchObject([{ ownerId: 'owner-1', title: 'New chat', messages: [] }])
     expect(refused).toEqual([])
   })
 
   it('show who wrote the owner\'s message in the channel, and post theirs there as themselves', async () => {
-    await opened(`/projects/project/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
-    expect(screen.queryByText('ann@example.com')).not.toBeNull()
+    await opened(`/projects/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
+    expect(within(screen.getByTestId('project-channel')).queryByText('ann@example.com')).not.toBeNull()
     const box = screen.getByPlaceholderText('Post to the channel — start with @koala to ask Koala')
     fireEvent.change(box, { target: { value: 'The card form looks right' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
@@ -155,7 +174,7 @@ describe('the pages of someone the owner put on one project', () => {
   })
 
   it('attach a file to their message, kept in the project\'s own files', async () => {
-    await opened(`/projects/project/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
+    await opened(`/projects/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
     fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['card form notes'], 'notes.txt', { type: 'text/plain' })] } })
     await getConfig().asyncWrapper(() => showing(() => {
       const chip = screen.queryByRole('button', { name: 'Remove notes.txt' })?.parentElement ?? null
@@ -170,7 +189,7 @@ describe('the pages of someone the owner put on one project', () => {
   })
 
   it('ask Koala in the channel with a file attached, the run started as theirs and kept to the project', async () => {
-    await opened(`/projects/project/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
+    await opened(`/projects/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
     fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['card form notes'], 'asked.txt', { type: 'text/plain' })] } })
     await getConfig().asyncWrapper(() => showing(() => {
       const chip = screen.queryByRole('button', { name: 'Remove asked.txt' })?.parentElement ?? null

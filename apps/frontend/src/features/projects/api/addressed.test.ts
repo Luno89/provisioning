@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'put', 'get', 'post', 'patch', 'delete'))
+vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'put', 'get', 'post', 'delete'))
 import {
   cancelLeaf, deleteBranch, deleteLeaf, deleteTree, getTreeModels, getTreeRun, getTreeWorkspace, getTreeWorkspaceFile, orderFeatures, orderStories,
   getTreeTypeDescription, releaseTreeWorkspace, retryLeaf, runTree, saveTreeWorkspaceFile, setTreeModel, settleLeaf, stopTreeRun, updateTreeType,
 } from './grove'
 import { openItemChat } from './item-chats'
 import { approvePlan, rejectPlan } from './plans'
-import { getProjectChannel, postChannelMessage } from './project-channel'
+import { getProjectRooms, postChannelMessage } from './project-channel'
 import { deleteProjectFile, dropIntoRepository, getProjectFileContent, listProjectFiles, saveProjectFileContent } from './project-files'
 import {
-  askBuildAgain, deleteProject, getPipelineLog, getProjectRemoval, listProjectRuns, patchProject, promoteRun, purgeProject, restoreProject, withdrawBuild,
+  askBuildAgain, deleteProject, getPipelineLog, getProjectRemoval, listProjectRuns, promoteRun, purgeProject, restoreProject, turnPoints, withdrawBuild,
 } from './projects'
 import { dismissSecretRequest, submitSecret } from './secret-requests'
 import { api } from '../../../api/client'
@@ -21,7 +21,7 @@ const TREE = `/trees/${AWKWARD_SEGMENT}`
 const PROJECT = `/projects/${AWKWARD_SEGMENT}`
 
 const verbs = answeringApi(api, { rows: [] })
-const { get, post, put, patch, delete: del } = verbs
+const { get, post, put, delete: del } = verbs
 const ATTACHMENT = { fileId: 'f1', name: 'a.png', type: 'image/png' }
 
 describe('a tree and its work, asked about by an id whatever it carries', () => {
@@ -81,13 +81,13 @@ describe('a tree and its work, asked about by an id whatever it carries', () => 
 
 describe('a project, asked about by an id whatever it carries', () => {
   it('changes the project and its runs it names', async () => {
-    await patchProject(AWKWARD_ID, { name: 'n' })
+    await turnPoints(AWKWARD_ID, true)
     await listProjectRuns(AWKWARD_ID)
     await getPipelineLog(AWKWARD_ID)
     await askBuildAgain(AWKWARD_ID, AWKWARD_ID)
     await withdrawBuild(AWKWARD_ID, AWKWARD_ID)
     await promoteRun(AWKWARD_ID, AWKWARD_ID)
-    expect(patch).toHaveBeenCalledWith(PROJECT, { name: 'n' })
+    expect(put).toHaveBeenCalledWith(`${PROJECT}/points`, { on: true })
     expect(get).toHaveBeenCalledWith(`${PROJECT}/runs`)
     expect(get).toHaveBeenCalledWith(`/logs/pipeline/${AWKWARD_SEGMENT}`)
     expect(post).toHaveBeenCalledWith(`${PROJECT}/runs/${AWKWARD_SEGMENT}/ask`)
@@ -115,7 +115,7 @@ describe('a project\'s removal, channel and chats, reached by an id whatever it 
     { does: 'restores the project it names', call: () => restoreProject(AWKWARD_ID), verb: 'post', sent: [`${PROJECT}/restore`], answer: { id: AWKWARD_ID }, gives: { id: AWKWARD_ID } },
     { does: 'purges the project it names once its name is confirmed', call: () => purgeProject(AWKWARD_ID, 'my project'), verb: 'post', sent: [`${PROJECT}/purge`, { confirm: 'my project' }], gives: undefined },
     { does: 'deletes the project it names in the way the person chose', call: () => deleteProject(AWKWARD_ID, 'my project', 'archive'), verb: 'delete', sent: [PROJECT, { data: { confirm: 'my project', mode: 'archive' } }], answer: { deletion: { state: 'archived' } }, gives: { state: 'archived' } },
-    { does: 'reads the channel of the project it names', call: () => getProjectChannel(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/channel`], answer: { conversationId: 'c' }, gives: { conversationId: 'c' } },
+    { does: 'reads the rooms of the project it names', call: () => getProjectRooms(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/rooms`], answer: { general: { id: 'c', title: 'Shop' }, chats: [] }, gives: { general: { id: 'c', title: 'Shop' }, chats: [] } },
     { does: 'posts to the conversation it names', call: () => postChannelMessage(AWKWARD_ID, 'hello'), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/messages`, { content: 'hello' }], gives: undefined },
     { does: 'posts to the conversation it names with what the person attached', call: () => postChannelMessage(AWKWARD_ID, 'see', [ATTACHMENT]), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/messages`, { content: 'see', attachments: [ATTACHMENT] }] },
     { does: 'opens the chat of the story it names', call: () => openItemChat('story', AWKWARD_ID), verb: 'post', sent: [`/items/story/${AWKWARD_SEGMENT}/chat`, {}], answer: { id: 'c', title: 't' }, gives: { id: 'c', title: 't' } },

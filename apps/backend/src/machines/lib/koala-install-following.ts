@@ -11,7 +11,7 @@ export type InstallFollowing =
 
 export const MACHINE_GONE = 'this machine is no longer on your account, so nothing is put on it';
 
-export const FOLLOW_GONE = 'nothing is putting Koala on this machine any more; My Machines shows where your Koala is';
+export const FOLLOW_GONE = 'nothing is putting Koala on this machine any more; Machines shows where your Koala is';
 
 type Installed = InstanceRecord & { install: KoalaInstallRecord };
 

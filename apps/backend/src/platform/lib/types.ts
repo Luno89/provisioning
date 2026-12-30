@@ -205,7 +205,6 @@ export interface DeploymentMetadata extends AppSettings {
   signInAppliedAt?: string;
   accountsUndone?: string;
   lastLogPath?: string;
-  modules?: string[];
   storage?: Record<string, string>;
   vpnEnabled?: boolean;
   vpnProtocol?: 'wireguard' | 'openvpn';
@@ -270,9 +269,9 @@ export interface ProjectMetadata {
   release?: import('../../releases/index.js').ReleaseHow | undefined;
   channelId?: string | undefined;
   roles: ProjectRole[];
+  usesPoints?: boolean;
   createdAt: string;
-  executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string; egress?: LocalEgressRule[] };
-  executionApproval?: 'plan' | 'auto';
+  executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string };
   [key: string]: unknown;
 }
 
@@ -313,11 +312,6 @@ export interface LocalAgentDeviceMetadata {
   previousMetricsClient?: { secret: string; since: string } | undefined;
   keyReplacement?: { reason: string; failedAt: string } | undefined;
   [key: string]: unknown;
-}
-
-export interface LocalEgressRule {
-  host: string;
-  ports?: number[];
 }
 
 export interface PendingApprovalMetadata {
@@ -457,6 +451,7 @@ export interface CollaboratorInvite {
   projectId: string;
   name: string;
   role: 'collaborator';
+  as?: string | undefined;
 }
 
 export interface HubProjectInvite {

@@ -6,7 +6,7 @@ import {
   type GrantCheck, type GrantRequest, type Handover, type Revocation, type RevokedBecause, type RunGrant,
 } from '../lib/run-grants.js';
 
-export type RunGrantStore = Pick<EngineStore, 'saveRunGrant' | 'getRunGrant' | 'deleteRunGrant' |'getRunGrantOfRun' | 'getLiveRunGrants' | 'saveRunEnded' | 'saveRunHandover' | 'getRunEndings'>;
+export type RunGrantStore = Pick<EngineStore, 'saveRunGrant' | 'getRunGrant' | 'deleteRunGrant' |'getRunGrantOfRun' | 'getLiveRunGrants' | 'saveRunEnded' | 'saveRunHandover' | 'getRunEndings' | 'markTurnAboutBuilds'>;
 
 export interface RunGrantDeps {
   store: RunGrantStore;
@@ -72,6 +72,10 @@ export class RunGrantService {
     const grant = await this.deps.store.getRunGrant(id);
     if (grant && grant.state !== 'live') this.settled.set(id, grant);
     return grant;
+  }
+
+  tellsBuilds(turnId: string): Promise<void> {
+    return this.deps.store.markTurnAboutBuilds(turnId);
   }
 
   async check(id: string, tool: string, projectId: string | undefined): Promise<GrantCheck> {

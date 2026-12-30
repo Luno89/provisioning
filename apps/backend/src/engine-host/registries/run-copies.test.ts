@@ -75,6 +75,13 @@ const started = async (slug: string, over: { conversationId?: string } = {}) => 
   return { ...taken, reads: await registryFor(registry, { ownerId: OWNER, copy: taken.copy }) };
 };
 
+const takenStepping = async (group: GroupDefinition) => {
+  published = [group];
+  const live = (await registry.runnable(OWNER, 'research'))!;
+  const using: Procedure = { ...live.procedure, nodes: [...live.procedure.nodes, { id: 'extra', kind: 'group', group: group.id, settings: {}, position: { x: 0, y: 0 } }] };
+  return copies().take({ ownerId: OWNER, registry, runnable: { ...live, procedure: using, asSaved: using } });
+};
+
 describe('the copy a run takes when it starts', () => {
   it('keeps the agent as it was, while the next run meets the newest', async () => {
     await save(persona('digger'));
@@ -118,10 +125,7 @@ describe('the copy a run takes when it starts', () => {
       id: 'loud.outer@1', title: 'Outer', describe: 'Holds a group.', inputs: [], outputs: [], exits: [{ name: 'done', describe: 'Done.', from: { node: 'in', exit: 'x' } }],
       start: 'in', wires: [], flow: [], nodes: [{ id: 'in', kind: 'group', group: shelf[0]!.id, settings: {}, position: { x: 0, y: 0 } }],
     };
-    published = [outer];
-    const live = (await registry.runnable(OWNER, 'research'))!;
-    const using: Procedure = { ...live.procedure, nodes: [...live.procedure.nodes, { id: 'extra', kind: 'group', group: outer.id, settings: {}, position: { x: 0, y: 0 } }] };
-    const taken = await copies().take({ ownerId: OWNER, registry, runnable: { ...live, procedure: using, asSaved: using } });
+    const taken = await takenStepping(outer);
 
     const given = new Map(taken.procedure.groups.map((group) => [group.id, group]));
     expect(given.get(outer.id)).toEqual(outer);
@@ -197,12 +201,27 @@ describe('the copy a run takes when it starts', () => {
 
   it('is found again by the run that used it, for the person it ran for alone', async () => {
     const run = await started('research');
-    const trace = { runId: 'run-1', ownerId: OWNER, agentSlug: 'research', procedureId: 'research', procedureVersion: '5', sequence: 1, step: 1, node: 'n', origin: 'n', kind: 'finish', role: 'step' as const, cleanup: false, startedAt: 0, durationMs: 1, inputs: {} };
-    await db.engine.saveRunTraces([{ ...trace, copyContentName: run.copy }, { ...trace, runId: 'before-copies' }]);
+    await copies().keepForRun({ runId: 'run-1', ownerId: OWNER, copy: run.copy, agentSlug: 'research', procedureId: 'research' });
     expect(await copies().usedByRun(OWNER, 'run-1')).toMatchObject({ procedure: { id: 'research' }, agent: { id: 'research' } });
-    expect(await copies().usedByRun(OWNER, 'before-copies')).toBeUndefined();
     expect(await copies().usedByRun(OWNER, 'not-there')).toBeUndefined();
     expect(await copies().usedByRun('u2', 'run-1')).toBeUndefined();
+  });
+
+  it('gives back the procedure the run works by, with the groups it steps through, as they were when it started', async () => {
+    const outer: GroupDefinition = { id: 'loud.call@1', title: 'Loud call', describe: 'Calls loudly.', inputs: [], outputs: [], exits: [], start: 'one', nodes: [{ id: 'one', kind: 'text', settings: { text: 'loud' }, position: { x: 0, y: 0 } }], wires: [], flow: [] };
+    const taken = await takenStepping(outer);
+    await copies().keepForRun({ runId: 'run-1', ownerId: OWNER, copy: taken.copy, agentSlug: 'research', procedureId: 'research' });
+    published = [{ ...outer, title: 'Louder' }];
+
+    expect(await copies().procedureOfRun(OWNER, 'run-1')).toEqual(taken.procedure);
+    expect(await copies().procedureOfRun(OWNER, 'not-there')).toBeUndefined();
+    expect(await copies().procedureOfRun('u2', 'run-1')).toBeUndefined();
+  });
+
+  it('has no procedure for a run whose copy does not hold the one it was recorded with', async () => {
+    const run = await started('research');
+    await copies().keepForRun({ runId: 'run-1', ownerId: OWNER, copy: run.copy, agentSlug: 'research', procedureId: 'never-in-it' });
+    expect(await copies().procedureOfRun(OWNER, 'run-1')).toBeUndefined();
   });
 
   it('cannot be read by a run whose copy is gone, which says so instead of going on with something else', async () => {

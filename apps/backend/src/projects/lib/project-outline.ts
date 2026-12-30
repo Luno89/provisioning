@@ -14,6 +14,8 @@ const when = (at: string) => `${at.slice(0, 16).replace('T', ' ')} UTC`;
 const newest = <T extends { startedAt: string }>(items: readonly T[]): T | undefined =>
   [...items].sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
 
+export const projectNamed = (project: Pick<StatusProject, 'id' | 'name'>): string => `Project "${project.name}" (${project.id}).`;
+
 export function projectOutline(project: StatusProject, releases: readonly StatusRelease[], runs: readonly StatusRun[]): string {
   const live = newest(releases.filter((release) => release.state === 'live'));
   const deployed = live ? undefined : newest(runs.filter((run) => run.promotedAt !== undefined));
@@ -23,7 +25,7 @@ export function projectOutline(project: StatusProject, releases: readonly Status
   const earlier = releases.filter((release) => release !== live && release !== preview && release !== preparing).length;
 
   const lines = [
-    `Project "${project.name}" (${project.id}).`,
+    projectNamed(project),
     live
       ? `Live: ${short(live.commit)}${live.slot ? ` in slot ${live.slot}` : ''}, since ${when(live.liveAt ?? live.updatedAt)}.`
       : deployed

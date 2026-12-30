@@ -186,7 +186,7 @@ describe('editing an agent', () => {
     await edit('executor')
     const held = within(screen.getByRole('region', { name: 'Tools it holds' }))
     expect(held.getByText('Work in the workspace')).toBeInTheDocument()
-    expect(held.getByText('read_file').closest('a')).toHaveAttribute('href', '/studio/tools/read_file')
+    expect(held.getByText('read_file').closest('a')).toHaveAttribute('href', '/agents/tools/read_file')
     expect(held.queryByText('search_web')).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'Add tools' }))
@@ -362,7 +362,7 @@ describe('an agent when the catalogue has no MCP servers', () => {
     vi.mocked(getMcpCatalogue).mockResolvedValueOnce({ servers: [], templates: [] })
     const all = await listAgents()
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AgentEditor agent={all[0]!} agents={all} only="tools" /></QueryClientProvider>)
-    expect(await screen.findByText('There are no MCP servers in your catalogue yet. Add one under Studio → Tools → MCP Servers.')).toBeInTheDocument()
+    expect(await screen.findByText('There are no MCP servers in your catalogue yet. Add one on Agents, under Tools → MCP Servers.')).toBeInTheDocument()
   })
 })
 

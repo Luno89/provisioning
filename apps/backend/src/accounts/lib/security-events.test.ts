@@ -53,6 +53,11 @@ describe('what a person is emailed about the security of their account', () => {
     }
   });
 
+  it('says where a machine someone else added is removed, and nothing of machines when none was added', () => {
+    expect(securityMail(event('machine-joined', FULL['machine-joined']), to()).text).toContain('3. Remove the machine on its page under Machines in your Koala.');
+    expect(securityMail(event('password-changed'), to()).text).not.toContain('Remove the machine');
+  });
+
   it('says what it does not know instead of leaving it out', () => {
     expect(securityMail({ id: 'e', ownerId: 'ann', kind: 'password-changed', at: '2026-12-29T14:03:20.000Z' }, to()).text).toContain('From: a device and an address Koala could not tell');
     expect(securityMail({ id: 'e', ownerId: 'ann', kind: 'password-changed', at: '2026-12-29T14:03:20.000Z', address: '203.0.113.4' }, to()).text).toContain('From: a device Koala could not tell, at 203.0.113.4');

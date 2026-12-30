@@ -47,7 +47,7 @@ describe('where Immich\'s photo recognition runs, which is the CPU unless the pe
 
   it('is refused an NVIDIA GPU pods cannot be given, saying what would let it use one', () => {
     expect(picked('nvidia', desk({ gpus: [{ ...RTX, runtime: false }] })))
-      .toEqual({ refused: 'This app asks for 1 NVIDIA GPU. desk has 2 NVIDIA GPUs, and pods there cannot be given them yet: NVIDIA\'s CDI support is not installed. Run the command from My Machines again on it, which offers to install it (the NVIDIA Container Toolkit).' });
+      .toEqual({ refused: 'This app asks for 1 NVIDIA GPU. desk has 2 NVIDIA GPUs, and pods there cannot be given them yet: NVIDIA\'s CDI support is not installed. Run the command from Machines again on it, which offers to install it (the NVIDIA Container Toolkit).' });
   });
 
   it('is refused a GPU on a machine that has not reported its GPUs, saying so rather than guessing', () => {

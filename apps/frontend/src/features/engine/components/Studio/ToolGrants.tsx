@@ -85,7 +85,7 @@ export default function ToolGrants({ granted, sources, grantable, requires, proc
               const refusal = toolProblem(tool, environment)
               return (
                 <div key={tool.name} className="group flex items-center gap-2 px-3 py-1 text-xs hover:bg-[var(--bark-800)]/50">
-                  <Link to="/studio/tools/$name" params={{ name: tool.name }} className="w-48 shrink-0 truncate font-mono text-slate-200 hover:text-sky-300 hover:underline">{tool.name}</Link>
+                  <Link to="/agents/tools/$name" params={{ name: tool.name }} className="w-48 shrink-0 truncate font-mono text-slate-200 hover:text-sky-300 hover:underline">{tool.name}</Link>
                   <span className="min-w-0 flex-1 truncate text-slate-500">{tool.summary}</span>
                   {origins.of[tool.name] && <span className={`shrink-0 text-[10px] ${origins.of[tool.name] === 'yours' ? 'text-sky-300' : 'text-slate-500'}`}>{ORIGIN_WORDS[origins.of[tool.name]!]}</span>}
                   {refusal && <span className="shrink-0 text-[11px] text-amber-300">{refusal}</span>}

@@ -9,6 +9,9 @@ import { INSTANCE_GO_URL } from '../api/identity'
 import { AccountMachines } from '../../machines'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
+import { Button } from '../../../shared/components/Button'
+import { Card } from '../../../shared/components/Card'
+import { Standalone } from '../../../shared/components/Standalone'
 
 export interface NoInstanceProps {
   hasInstance: boolean
@@ -86,8 +89,21 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
   const heldBack = hasInstance && Boolean(unreachableSince || signInWaiting)
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
-      <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
+    <Standalone
+      width="medium"
+      title="Your Koala"
+      about="Your own Koala, on a machine of yours, and what people have shared with you."
+      foot={(
+        <>
+          <button type="button" onClick={onLogout} className="inline-flex cursor-pointer items-center gap-1.5 hover:text-slate-200"><LogOut size={12} /> Sign out</button>
+          {operator && <a href="#/admin" className="hover:text-slate-200">Admin</a>}
+          <a href="#/account" className="hover:text-slate-200">Account and security</a>
+          <a href="#/remove-account" className="text-slate-500 hover:text-slate-300">Delete my account</a>
+        </>
+      )}
+    >
+      <Card>
+        <div className="space-y-4">
         {heldBack ? (
           <>
             {unreachableSince ? (
@@ -142,14 +158,9 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
             {!ownMachine && !following ? (
               <div className="space-y-2">
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOwnMachine(true)}
-                    disabled={!nameOk}
-                    className="inline-flex items-center gap-2 rounded-md bg-[var(--leaf-stem)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                  >
+                  <Button look="primary" onClick={() => setOwnMachine(true)} disabled={!nameOk}>
                     <HardDrive size={14} /> Use my own machine
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -178,13 +189,8 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
             )}
           </>
         )}
-        <div className="flex items-center gap-4">
-          <button type="button" onClick={onLogout} className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200"><LogOut size={12} /> Sign out</button>
-          {operator && <a href="#/admin" className="text-xs text-slate-400 hover:text-slate-200">Admin</a>}
-          <a href="#/account" className="text-xs text-slate-400 hover:text-slate-200">Account and security</a>
-          <a href="#/remove-account" className="text-xs text-slate-500 hover:text-slate-300">Delete my account</a>
         </div>
-      </div>
-    </div>
+      </Card>
+    </Standalone>
   )
 }

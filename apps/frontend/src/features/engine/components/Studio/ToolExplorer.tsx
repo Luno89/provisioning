@@ -39,9 +39,9 @@ export default function ToolExplorer() {
   }
 
   const path = [
-    { label: 'Tools', link: { to: '/studio/tools' } },
+    { label: 'Tools', link: { to: '/agents/tools' } },
     ...(fresh ? [{ label: `${fresh.name} (new)` }] : []),
-    ...(!fresh && tool ? [{ label: tool.name, link: { to: '/studio/tools/$name', params: { name: tool.name } } }] : []),
+    ...(!fresh && tool ? [{ label: tool.name, link: { to: '/agents/tools/$name', params: { name: tool.name } } }] : []),
     ...(!fresh && tool && file && file !== 'overview' ? [{ label: FILES.find((entry) => entry.id === file)?.title ?? file }] : []),
   ]
 
@@ -57,7 +57,7 @@ export default function ToolExplorer() {
       unread={toolbox.unread}
     >
       {fresh ? (
-        <ToolEditor key={fresh.name} tool={fresh} onClose={() => { setFresh(undefined); void navigate({ to: '/studio/tools/$name', params: { name: fresh.name } }) }} />
+        <ToolEditor key={fresh.name} tool={fresh} onClose={() => { setFresh(undefined); void navigate({ to: '/agents/tools/$name', params: { name: fresh.name } }) }} />
       ) : !name ? (
         <ToolboxLanding />
       ) : !tools.data ? null : !tool ? (
@@ -98,7 +98,7 @@ function ToolFileView({ tool, file }: { tool: EngineTool; file: ToolFile }) {
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Held by</h2>
           {tool.grantedTo.length === 0
             ? <p className="text-sm text-slate-400">No agent holds it.</p>
-            : <p className="flex flex-wrap gap-2 text-sm">{tool.grantedTo.map((slug) => <Link key={slug} to="/studio/agents/$slug" params={{ slug }} className="rounded bg-[var(--bark-800)] px-2 py-0.5 font-mono text-xs text-sky-300 hover:bg-[var(--bark-700)]">{slug}</Link>)}</p>}
+            : <p className="flex flex-wrap gap-2 text-sm">{tool.grantedTo.map((slug) => <Link key={slug} to="/agents/agent/$slug" params={{ slug }} className="rounded bg-[var(--bark-800)] px-2 py-0.5 font-mono text-xs text-sky-300 hover:bg-[var(--bark-700)]">{slug}</Link>)}</p>}
         </section>
         <section className="space-y-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">At a glance</h2>
@@ -109,7 +109,7 @@ function ToolFileView({ tool, file }: { tool: EngineTool; file: ToolFile }) {
               { id: 'learned', says: unreadOf({ notes }) ? 'could not be read' : describeNotes(notesIn(notes.data ?? [], { tool: tool.name })) },
             ].map((fact) => (
               <li key={fact.id}>
-                <Link to="/studio/tools/$name/$part" params={{ name: tool.name, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
+                <Link to="/agents/tools/$name/$part" params={{ name: tool.name, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
                   <span className="w-36 shrink-0 text-xs text-slate-400">{FILES.find((one) => one.id === fact.id)?.title}</span>
                   <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{fact.says}</span>
                 </Link>
@@ -125,7 +125,7 @@ function ToolFileView({ tool, file }: { tool: EngineTool; file: ToolFile }) {
     <div>
       <FileHeader title={entry?.title ?? file} says={entry?.says} />
       {unread && file === 'checks' && <ReadFailed unread={unread} />}
-      {file === 'definition' && <ToolEditor key={`${tool.name}-${tool.mine}`} tool={tool} onDeleted={() => void navigate({ to: '/studio/tools' })} />}
+      {file === 'definition' && <ToolEditor key={`${tool.name}-${tool.mine}`} tool={tool} onDeleted={() => void navigate({ to: '/agents/tools' })} />}
       {file === 'checks' && <CheckList scope={{ tool: tool.name }} agents={tool.grantedTo.length > 0 ? tool.grantedTo : slugs} procedures={procedureIds} />}
       {file === 'coverage' && <Coverage scope={{ tool: tool.name }} />}
       {file === 'learned' && <ToolNotesPanel scope={{ tool: tool.name }} />}
@@ -136,10 +136,10 @@ function ToolFileView({ tool, file }: { tool: EngineTool; file: ToolFile }) {
 function ToolboxLanding() {
   return (
     <div className="max-w-xl space-y-4 pt-10 text-sm text-slate-400">
-      <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Wrench size={20} className="text-[var(--leaf)]" /> Tools</h1>
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Wrench size={20} className="text-[var(--leaf)]" /> Tools</h2>
       <p><span className="text-slate-200">Tools</span> are what an agent may call, grouped by what they act on and how far they go: your workspace, the web, or the platform — looking, proposing, or changing. One you write is a command run in the workspace, with the arguments it takes; start it with the name box above.</p>
-      <p><span className="text-slate-200">MCP servers</span> serve tools of their own; adding one captures what it serves, and agents holding it are offered those tools. <Link to="/studio/mcp-servers" className="text-sky-300 hover:underline">Add an MCP server</Link></p>
-      <p><span className="text-slate-200">Workspace dependencies</span>: {DEPENDENCIES_SAY} Changing what something needs rebuilds the workspace of every agent it reaches. <Link to="/studio/dependencies" className="text-sky-300 hover:underline">Add a workspace dependency</Link></p>
+      <p><span className="text-slate-200">MCP servers</span> serve tools of their own; adding one captures what it serves, and agents holding it are offered those tools. <Link to="/agents/mcp-servers" className="text-sky-300 hover:underline">Add an MCP server</Link></p>
+      <p><span className="text-slate-200">Workspace dependencies</span>: {DEPENDENCIES_SAY} Changing what something needs rebuilds the workspace of every agent it reaches. <Link to="/agents/dependencies" className="text-sky-300 hover:underline">Add a workspace dependency</Link></p>
     </div>
   )
 }

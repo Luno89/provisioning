@@ -101,7 +101,7 @@ describe('a machine telling Koala about its own cluster', () => {
     expect(reported?.cacheOwner).toEqual({ uid: 1000, gid: 1001 });
   });
 
-  it('a machine with an NVIDIA card whose driver is not installed shows it so on My Machines, read by the agent\'s own reader', async () => {
+  it('a machine with an NVIDIA card whose driver is not installed shows it so on Machines, read by the agent\'s own reader', async () => {
     await reports(withADriverlessNvidiaCard(machineWith(true)), true);
     const listed = await until(async () => (await machines.list('owner-1')).find((machine) => machine.id === 'desk' && machine.gpus));
     expect(listed).toMatchObject({ gpus: [], gpuProblems: [], gpusWithoutDriver: [{ vendor: 'nvidia', device: 'GA102 [GeForce RTX 3090]', count: 1 }] });

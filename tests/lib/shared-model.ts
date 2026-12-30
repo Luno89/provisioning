@@ -1,5 +1,5 @@
 import { GPU_VENDOR_LABELS, usableVendors, type GpuVendor, type MachineGpu } from '@koala/engine-core/machine-gpus';
-import type { WizardData } from '../../apps/frontend/src/features/infrastructure/lib/wizard-defaults';
+import type { WizardData } from '../../apps/frontend/src/features/apps/lib/wizard-defaults';
 
 export const SHARED_MODEL_NAME = 'shared-model';
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COLLABORATOR_ROLE, type PartialInfo, type ProjectMetadata, type ProjectRole } from '../../platform/index.js';
+import type { Design } from '../lib/designs.js';
 import type { Branch, Leaf } from '../lib/leaves.js';
 import type { PlanProposal } from '../lib/plan-proposals.js';
 import type { SecretRequest } from '../lib/secret-requests.js';
@@ -69,7 +70,9 @@ const treeType = (id: string, extra: Partial<TreeTypeSpec> = {}): TreeTypeSpec =
   ...extra,
 });
 
-const ids = (rows: Array<{ id: string }>): string[] => rows.map((row) => row.id).sort();
+const design = (id: string, extra: Partial<Design> = {}): Design => ({ id, ownerId: 'owner-1', projectId: 'project-1', conversationId: 'c1', title: id, options: [], createdAt: at(1), updatedAt: at(1), ...extra });
+
+const ids = (rows:Array<{ id: string }>): string[] => rows.map((row) => row.id).sort();
 
 export function projectsStoreContract(make: () => Promise<ProjectsStore>): void {
   describe('projects', () => {
@@ -268,6 +271,22 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
     });
   });
 
+  describe('when each person was last in a project', () => {
+    it('keeps the latest time per person and project, and forgets a project\'s with the project', async () => {
+      const store = await make();
+      await store.saveProject(project('p1'));
+      await store.markVisit({ projectId: 'p1', personId: 'bo', at: at(1) });
+      await store.markVisit({ projectId: 'p1', personId: 'bo', at: at(5) });
+      await store.markVisit({ projectId: 'p1', personId: 'cy', at: at(2) });
+      await store.markVisit({ projectId: 'p2', personId: 'bo', at: at(3) });
+      const times = async (projectId: string) => (await store.getVisits(projectId)).map(({ ownerId, projectId: where, lastAt }) => [ownerId, where, lastAt]).sort();
+      expect(await times('p1')).toEqual([['bo', 'p1', at(5)], ['cy', 'p1', at(2)]]);
+      expect(await store.removeProjectRecords('p1')).toEqual({ projects: 1, projectVisits: 2 });
+      expect(await times('p1')).toEqual([]);
+      expect(await times('p2')).toEqual([['bo', 'p2', at(3)]]);
+    });
+  });
+
   describe('removing a project\'s records', () => {
     it('removes the project, its tasks and its secret requests, and says how many of each', async () => {
       const store = await make();
@@ -279,7 +298,10 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
       await store.saveTask(task('t4'));
       await store.saveSecretRequest(request('r1', { projectId: 'p1' }));
       await store.saveSecretRequest(request('r2', { projectId: 'p2' }));
-      expect(await store.removeProjectRecords('p1')).toEqual({ projects: 1, tasks: 2, secretRequests: 1 });
+      await store.saveDesign(design('d1', { projectId: 'p1' }));
+      await store.saveDesign(design('d2', { projectId: 'p2' }));
+      expect(await store.removeProjectRecords('p1')).toEqual({ projects: 1, tasks: 2, secretRequests: 1, designs: 1 });
+      expect(ids(await store.getDesigns('owner-1'))).toEqual(['d2']);
       expect(ids(await store.getProjects())).toEqual(['p2']);
       expect(ids(await store.getTasks())).toEqual(['t3', 't4']);
       expect(ids(await store.getSecretRequests('owner-1'))).toEqual(['r2']);
@@ -448,6 +470,18 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
       expect(ids(await store.getLeaves())).toEqual(['b']);
     });
 
+    it('sets and takes away a story\'s points without touching what else was written to it, and says when the owner has no such story', async () => {
+      const store = await make();
+      await store.saveLeaf(leaf('a', { status: 'running', runId: 'run-1' }));
+      expect(await store.setLeafPoints('owner-1', 'a', 5)).toBe(true);
+      expect(await store.getLeaves()).toEqual([leaf('a', { status: 'running', runId: 'run-1', points: 5 })]);
+      expect(await store.setLeafPoints('owner-1', 'a', 5)).toBe(true);
+      expect(await store.setLeafPoints('owner-2', 'a', 8)).toBe(false);
+      expect(await store.setLeafPoints('owner-1', 'never', 8)).toBe(false);
+      expect(await store.setLeafPoints('owner-1', 'a', undefined)).toBe(true);
+      expect(await store.getLeaves()).toEqual([leaf('a', { status: 'running', runId: 'run-1' })]);
+    });
+
     it('deletes only the record it is told to, leaving the tree\'s branches and stories', async () => {
       const store = await make();
       await store.saveTree(tree('tree-1'));
@@ -508,6 +542,39 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
       await store.saveTask(task('a', { runs: ['run-1'] }));
       (await store.getTasks())[0]!.runs.push('run-2');
       expect((await store.getTasks())[0]?.runs).toEqual(['run-1']);
+    });
+  });
+
+  describe('designs', () => {
+    it('keeps an owner\'s designs as they were saved, oldest first', async () => {
+      const store = await make();
+      const later = design('d2', { createdAt: at(2), options: [{ id: 'o1', name: 'Green', versions: [{ number: 1, by: { kind: 'agent', slug: 'koala' }, at: at(2), pages: [{ name: 'Sign in', path: 'd2/o1/1/1.html' }] }] }] });
+      await store.saveDesign(later);
+      await store.saveDesign(design('d1', { projectId: 'project-2' }));
+      await store.saveDesign(design('d3', { ownerId: 'owner-2' }));
+      expect(await store.getDesigns('owner-1')).toEqual([design('d1', { projectId: 'project-2' }), later]);
+    });
+
+    it('keeps a new version only over the design it was made from, so of two shown at once neither is lost unsaid', async () => {
+      const store = await make();
+      expect(await store.saveDesign(design('d1'))).toBe(true);
+      expect(await store.saveDesign(design('d1', { title: 'mine', updatedAt: at(2) }), at(1))).toBe(true);
+      expect(await store.saveDesign(design('d1', { title: 'theirs', updatedAt: at(3) }), at(1))).toBe(false);
+      expect(await store.saveDesign(design('never'), at(1))).toBe(false);
+      expect((await store.getDesigns('owner-1')).map((held) => held.title)).toEqual(['mine']);
+    });
+
+    it('keeps who approved which version through a new version shown at the same moment, until the approval is taken back', async () => {
+      const store = await make();
+      const approval = { optionId: 'o1', version: 1, by: 'bo', at: at(3) };
+      await store.saveDesign(design('d1'));
+      expect(await store.setDesignApproval('owner-1', 'd1', approval)).toBe(true);
+      expect(await store.setDesignApproval('owner-2', 'd1', undefined)).toBe(false);
+      expect(await store.setDesignApproval('owner-1', 'never', approval)).toBe(false);
+      expect(await store.saveDesign(design('d1', { updatedAt: at(4) }), at(1))).toBe(true);
+      expect(await store.getDesigns('owner-1')).toEqual([design('d1', { updatedAt: at(4), approval })]);
+      expect(await store.setDesignApproval('owner-1', 'd1', undefined)).toBe(true);
+      expect(await store.getDesigns('owner-1')).toEqual([design('d1', { updatedAt: at(4) })]);
     });
   });
 

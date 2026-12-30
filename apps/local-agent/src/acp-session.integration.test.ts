@@ -125,7 +125,7 @@ describe('a session with an ACP agent', () => {
       { steps: [{ read: { path: 'notes.md' } }] },
       { steps: [{ write: { path: 'private/plan.md', content: 'changed' } }] },
     ] }, undefined, { hides: [hidden] });
-    for (const asked of ['peek', 'peek through a link', 'change it']) await expect(session.prompt(asked)).rejects.toThrow(/which you hid on this machine in My Machines, so it is refused/);
+    for (const asked of ['peek', 'peek through a link', 'change it']) await expect(session.prompt(asked)).rejects.toThrow(/which you hid on this machine under Machines, so it is refused/);
     expect(events).toEqual([]);
     expect(await readFile(path.join(hidden, 'plan.md'), 'utf8')).toBe('nope');
   });

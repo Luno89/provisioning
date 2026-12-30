@@ -5,7 +5,6 @@ import { DATA_KEY } from './machines'
 import { outsideThisTier, recordedTemporal, type RecordedTemporal } from './outside'
 import { AppService } from '../../../../backend/src/infrastructure/services/AppService'
 import { ClusterService } from '../../../../backend/src/infrastructure/services/ClusterService'
-import { BuilderService } from '../../../../backend/src/infrastructure/services/BuilderService'
 import { TemporalBridge } from '../../../../backend/src/infrastructure/services/TemporalBridge'
 import type { InfrastructureService } from '../../../../backend/src/infrastructure/services/InfrastructureService'
 import { MonitoringService } from '../../../../backend/src/monitoring/services/MonitoringService'
@@ -30,7 +29,7 @@ export interface Infrastructure {
 export async function infrastructureOf({ db }: Site, koalaMachineId?: string, instanceOwnerId?: string, toolCalling?: ToolCallParsers): Promise<Infrastructure> {
   const host = outsideThisTier<InfrastructureService>('the host\'s kubectl and helm')
   const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: DATA_KEY, koalaMachineId }), { instanceOwnerId })
-  const apps = new AppService(db, host, clusters, new BuilderService(db, host))
+  const apps = new AppService(db, clusters)
   const temporal = recordedTemporal()
   const bridge = new TemporalBridge(db, testDataDir(), undefined, DATA_KEY, clusters, { connect: async () => temporal.client, toolCalling })
   await bridge.start()

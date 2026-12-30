@@ -95,7 +95,7 @@ async function reports(koalaUrl: string, ctx: JoinContext, home: string, deps: D
 }
 
 describe('a machine whose coding agents its join could not set up', () => {
-  it('joins, and My Machines shows its coding agents as not set up and why, from the machine\'s own report, until a join sets them up', async () => {
+  it('joins, and Machines shows its coding agents as not set up and why, from the machine\'s own report, until a join sets them up', async () => {
     const { accounts, machines, rootUrl, koalaUrl } = await koala();
     const home = await machineHome();
     const first = await joined(rootUrl, (await accounts.createJoinCode('bo')).code, home);

@@ -9,6 +9,7 @@ import * as peopleApi from '../../api/people'
 import * as autoModeApi from '../../../engine/api/auto-mode'
 import * as releaseApi from '../../../releases/api/release-settings'
 import * as modelsApi from '../../../models/api'
+import * as machinesApi from '../../../machines/api'
 
 vi.mock('../../api/grove', async (orig) => ({
   ...(await orig<typeof groveApi>()),
@@ -20,7 +21,12 @@ vi.mock('../../api/grove', async (orig) => ({
 vi.mock('../../api/projects', async (orig) => ({
   ...(await orig<typeof projectsApi>()),
   listProjects: vi.fn(),
+  turnPoints: vi.fn(async () => undefined),
   getProjectRemoval: vi.fn(async () => ({ project: { id: 'p1', name: 'shop' }, trees: [], apps: [], conversations: [], repositories: [] })),
+}))
+vi.mock('../../../machines/api', async (orig) => ({
+  ...(await orig<typeof machinesApi>()),
+  listLocalAgentDevices: vi.fn(async () => [{ id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {} }]),
 }))
 vi.mock('../../api/people', async (orig) => ({
   ...(await orig<typeof peopleApi>()),
@@ -63,7 +69,57 @@ describe('a tree\'s settings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(groveApi.listTrees).mockResolvedValue([tree])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1' }] as never)
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
+  })
+
+  it('says where a folder project\'s files are kept, and offers no pick of where its work runs', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'notes', ownerId: 'u1', can: ['change'], executionTarget: { kind: 'local-device', deviceId: 'dev-1' } }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByText('Where its files are kept')).toBeInTheDocument()
+    expect(await screen.findByTestId('files-place')).toHaveTextContent('/x on My Laptop')
+    expect(screen.queryByText('Where its work runs')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Execution target' })).toBeNull()
+  })
+
+  it('says whether the project counts points and turns them on and off, also with no plan yet', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.turnPoints).mockImplementation(async (_id, on) => {
+      vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['work'], usesPoints: on }] as never)
+    })
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['work'] }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByText('Points on stories')).toBeInTheDocument()
+    expect(screen.getByText('Off: the board, the backlog and the epics count stories and show no points.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn points on' }))
+    expect(await screen.findByText('On: each story can carry points, and the board, the backlog and the epics show them and their totals.')).toBeInTheDocument()
+    expect(projectsApi.turnPoints).toHaveBeenCalledWith('p1', true)
+    vi.mocked(projectsApi.turnPoints).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    fireEvent.click(screen.getByRole('button', { name: 'Turn points off' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Request failed with status code 502')
+  })
+
+  it('says nothing of a folder or of where the work runs on a project kept in a repository, and asks for no machines', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['change'], giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByText('Releases')).toBeInTheDocument()
+    expect(screen.queryByText('Where its files are kept')).toBeNull()
+    expect(screen.queryByText('Where its work runs')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Execution target' })).toBeNull()
+    expect(machinesApi.listLocalAgentDevices).not.toHaveBeenCalled()
+  })
+
+  it('says a project with no repository has nothing to release, and still offers its MCP servers and deleting it', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'survey', ownerId: 'u1' }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByTestId('no-repository')).toHaveTextContent('This project has no repository, so Koala builds and releases nothing for it.')
+    expect(screen.getByText('MCP servers')).toBeInTheDocument()
+    expect(screen.getByText('Delete the project')).toBeInTheDocument()
+    expect(screen.queryByText('Made in the live app')).toBeNull()
+    expect(screen.queryByLabelText("How this project's builds are released")).toBeNull()
+    expect(releaseApi.getProjectRelease).not.toHaveBeenCalled()
   })
 
   it('gathers the tree\'s models, auto mode, how its project releases and deleting either, in one place', async () => {
@@ -128,22 +184,15 @@ describe('a tree\'s settings', () => {
     expect(await screen.findByText('Delete the tree')).toBeInTheDocument()
   })
 
-  it('shows People to whoever may invite to the project and Roles to whoever may change it, and neither to someone on it who may not', async () => {
+  it('leaves the people and the roles to the project\'s People tab, and asks for neither', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
-    vi.mocked(peopleApi.listProjectPeople).mockResolvedValue({ members: [], invites: [] })
-    vi.mocked(peopleApi.getProjectRoles).mockResolvedValue([{ id: 'collaborator', name: 'Collaborator', actions: ['message'], default: true }])
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['change', 'invite'] }] as never)
-    const owner = renderIt({ projectId: 'p1' })
-    expect(await screen.findByText('People')).toBeInTheDocument()
-    expect(await screen.findByText('No one else is on this project yet.')).toBeInTheDocument()
-    expect(screen.getByText('Roles', { selector: 'h2' })).toBeInTheDocument()
-    expect(await screen.findByRole('group', { name: 'Collaborator' })).toBeInTheDocument()
-    owner.unmount()
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: [] }] as never)
     renderIt({ projectId: 'p1' })
     expect(await screen.findByText('Releases')).toBeInTheDocument()
     expect(screen.queryByText('People')).toBeNull()
     expect(screen.queryByText('Roles', { selector: 'h2' })).toBeNull()
+    expect(peopleApi.listProjectPeople).not.toHaveBeenCalled()
+    expect(peopleApi.getProjectRoles).not.toHaveBeenCalled()
   })
 
   it('puts the tree in auto mode, and shows it on once the tree says so', async () => {

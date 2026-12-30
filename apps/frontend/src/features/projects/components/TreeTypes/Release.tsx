@@ -36,7 +36,7 @@ export function Release({ value, onChange }: {
             ))}
           </select>
           {chosen && (
-            <a href={`#/studio/agents/${chosen}`} className="flex items-center gap-1 text-[11px] text-emerald-400 hover:text-emerald-300">
+            <a href={`#/agents/agent/${chosen}`} className="flex items-center gap-1 text-[11px] text-emerald-400 hover:text-emerald-300">
               open {chosen} <ExternalLink size={11} />
             </a>
           )}
@@ -53,8 +53,8 @@ export function Release({ value, onChange }: {
         </div>
       )}
       <p className="text-[11px] text-slate-500">
-        A project of this type can be set to release another way on its own page. Copy the agent's procedure in the Studio
-        to change how a release goes.
+        A project of this type can be set to release another way on its own page. Copy the agent's procedure on Agents,
+        under Procedures, to change how a release goes.
       </p>
     </div>
   );

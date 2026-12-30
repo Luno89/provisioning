@@ -6,7 +6,7 @@ import type { AuthoredExtension } from './lib/authored-extensions.js';
 import type { DefinitionHead, DefinitionKind, DefinitionVersion, KeptContents, NewDefinitionVersion } from './lib/definition-versions.js';
 import type { AutoModeSettings } from './lib/auto-mode.js';
 import type { Collection, Db } from 'mongodb';
-import type { Conversation, ConversationMessage } from './lib/conversations.js';
+import { type Conversation, type ConversationAdditions, type ConversationMessage, type ConversationPicks, type MessageChange, NoNoteToAskError, openTurn, repliedWith, type TurnClosing, type TurnOpening } from './lib/conversations.js';
 import type { PersonaRecord as EnginePersona, ToolDefinition as EngineTool, GrantKind, ToolGrant, WorkspaceDependency } from '@koala/agent-engine';
 import type { ExtensionSettings } from './lib/extension-settings.js';
 import { MARK_MESSAGE_CHARS, type RunMark, TURN_LOG_RETENTION_SECONDS, type TurnLogEntry, type TurnPlace } from './lib/turn-log.js';
@@ -15,7 +15,9 @@ import { type McpToolHint, hintKey } from './lib/mcp-tool-hints.js';
 import { type ProcedureSource, procedureKey } from './lib/procedure-source.js';
 import type { PublishedWorkspace } from './lib/published-workspace.js';
 import type { RunEffort } from '@koala/agent-engine/procedure';
+import { type RoomMark, type RoomRead, roomReadId } from './lib/room-reads.js';
 import { type StoredNodeTrace, runTraceKey } from './lib/run-traces.js';
+import type { CopyOfRun } from './lib/run-copy.js';
 import type { Handover, HeldRunToken, RunEnded, RunGrant } from './lib/run-grants.js';
 import { PRINTS_KEPT, READS_KEPT_DAYS, type PoisoningSignal, type ReadsPart, type RunReads, type SignalState } from './lib/poisoning.js';
 import type { WorkspaceImageSpec } from './lib/workspace-image-seeds.js';
@@ -32,11 +34,20 @@ export interface EngineStore extends AreaStore {
   bindConversation(ownerId: string, conversationId: string, binding: { treeId: string; projectId?: string | undefined }, tx?: Tx): Promise<boolean>;
   appendNotice(ownerId: string, conversationId: string, message: ConversationMessage): Promise<boolean>;
   appendMessage(ownerId: string, conversationId: string, message: ConversationMessage): Promise<boolean>;
+  changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean>;
   whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined>;
   turnPlace(turnId: string): Promise<TurnPlace | undefined>;
+  markTurnAboutBuilds(turnId: string): Promise<void>;
+  turnAboutBuilds(turnId: string): Promise<boolean>;
   runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined>;
-  saveConversation(conversation: Conversation): Promise<void>;
+  saveConversation(conversation: Conversation): Promise<boolean>;
+  openTurn(turn: TurnOpening): Promise<Conversation>;
+  closeTurn(turn: TurnClosing): Promise<Conversation | undefined>;
+  changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined>;
+  addToConversation(ownerId: string, id: string, added: ConversationAdditions, at: string): Promise<Conversation | undefined>;
   deleteConversation(id: string): Promise<void>;
+  markRoomRead(mark: RoomMark): Promise<RoomRead | undefined>;
+  getRoomReads(personId: string): Promise<RoomRead[]>;
   dropUnkeptAttachments(): Promise<number>;
   getMcpRequests(ownerId: string, conversationId?: string): Promise<McpRequest[]>;
   getMcpRequest(ownerId: string, id: string): Promise<McpRequest | undefined>;
@@ -68,6 +79,8 @@ export interface EngineStore extends AreaStore {
   getProcedures(ownerId?: string, tx?: Tx): Promise<ProcedureSource[]>;
   saveProcedure(source: ProcedureSource, tx?: Tx): Promise<void>;
   deleteProcedure(ownerId: string | undefined, id: string, tx?: Tx): Promise<void>;
+  saveCopyOfRun(copy: CopyOfRun): Promise<void>;
+  getCopyOfRun(ownerId: string, runId: string): Promise<CopyOfRun | undefined>;
   saveRunTraces(traces: StoredNodeTrace[]): Promise<void>;
   getRunTraces(ownerId: string, runId: string): Promise<StoredNodeTrace[]>;
   appendTurnLog(entry: TurnLogEntry): Promise<void>;
@@ -209,8 +222,16 @@ export class MongoEngineStore implements EngineStore {
     return this.db().collection<Keyed>('publishedWorkspaces');
   }
 
+  private get roomReads(): Collection<Keyed> {
+    return this.db().collection<Keyed>('roomReads');
+  }
+
   private get runEffort(): Collection<Keyed> {
     return this.db().collection<Keyed>('engineRunEffort');
+  }
+
+  private get runCopies(): Collection<Keyed> {
+    return this.db().collection<Keyed>('engineRunCopies');
   }
 
   private get runGrants(): Collection<Keyed> {
@@ -250,6 +271,8 @@ export class MongoEngineStore implements EngineStore {
   }
 
   async ensureIndexes(): Promise<void> {
+    await this.roomReads.createIndex({ ownerId: 1 });
+    await this.roomReads.createIndex({ conversationId: 1 });
     await this.runReads.createIndex({ runs: 1 });
     await this.runReads.createIndex({ lastReadAt: 1 }, { expireAfterSeconds: READS_KEPT_DAYS * 24 * 60 * 60 });
     await this.poisoningSignals.createIndex({ ownerId: 1, state: 1, at: -1 });
@@ -325,7 +348,15 @@ export class MongoEngineStore implements EngineStore {
 
   async saveRunGrant(grant: RunGrant): Promise<void> {
     const { _id, rest } = keyedDoc(grant);
-    await this.runGrants.updateOne({ _id }, [{ $replaceWith: { $mergeObjects: [{ _id: '$_id' }, { $literal: rest }, { tokens: '$tokens' }] } }], { upsert: true });
+    await this.runGrants.updateOne({ _id }, [{ $replaceWith: { $mergeObjects: [{ _id: '$_id' }, { $literal: rest }, { tokens: '$tokens' }, { $cond: [{ $eq: ['$aboutBuilds', true] }, { aboutBuilds: true }, {}] }] } }], { upsert: true });
+  }
+
+  async markTurnAboutBuilds(turnId: string): Promise<void> {
+    await this.runGrants.updateOne({ runId: turnId }, { $set: { aboutBuilds: true } });
+  }
+
+  async turnAboutBuilds(turnId: string): Promise<boolean> {
+    return (await this.runGrants.countDocuments({ runId: turnId, aboutBuilds: true }, { limit: 1 })) > 0;
   }
 
   async getRunGrant(id: string): Promise<RunGrant | undefined> {
@@ -493,6 +524,22 @@ export class MongoEngineStore implements EngineStore {
     return result.modifiedCount > 0;
   }
 
+  async changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean> {
+    const live = { 'message.id': messageId, 'message.deletedAt': { $exists: false } };
+    const own = { ...live, 'message.role': 'user', 'message.author.kind': 'person', 'message.author.id': change.by };
+    const at = (field: string): string => `messages.$[message].${field}`;
+    const reaction = change.kind === 'react' || change.kind === 'unreact' ? { emoji: change.emoji, by: change.by } : undefined;
+    const [which, update] = change.kind === 'react'
+      ? [{ ...live, 'message.role': { $ne: 'notice' } }, { $addToSet: { [at('reactions')]: reaction } }]
+      : change.kind === 'unreact'
+        ? [live, { $pull: { [at('reactions')]: reaction } }]
+        : change.kind === 'edit'
+          ? [own, { $set: { [at('content')]: change.content, [at('editedAt')]: change.at } }]
+          : [own, { $set: { [at('content')]: '', [at('deletedAt')]: change.at }, $unset: { [at('attachments')]: '', [at('reactions')]: '', [at('editedAt')]: '' } }];
+    const result = await this.conversations.updateOne({ _id: conversationId, ownerId }, update as never, { arrayFilters: [which] });
+    return result.modifiedCount > 0;
+  }
+
   async turnPlace(turnId: string): Promise<TurnPlace | undefined> {
     const grant = await this.runGrants.findOne({ runId: turnId }, { projection: { ownerId: 1, scope: 1 } }) as { ownerId?: string; scope?: { conversationId?: string } } | null;
     if (!grant?.ownerId) return undefined;
@@ -523,18 +570,98 @@ export class MongoEngineStore implements EngineStore {
     return { turnId: found.turnId, ...(agentId ? { agentId } : {}) };
   }
 
-  async saveConversation(conversation: Conversation): Promise<void> {
-    const { _id: id, rest } = keyedDoc(conversation);
+  private async upsertOwnConversation<T>(ownerId: string, id: string, write: () => Promise<T>): Promise<T> {
     try {
-      await this.conversations.replaceOne({ _id: id, ownerId: conversation.ownerId }, rest, { upsert: true });
+      return await write();
     } catch (err) {
-      if ((err as { code?: number }).code === 11000) throw new Error('You have no conversation with that id.');
-      throw err;
+      if ((err as { code?: number }).code !== 11000) throw err;
+      if (!(await this.getConversation(ownerId, id))) throw new Error('You have no conversation with that id.', { cause: err });
+      return this.upsertOwnConversation(ownerId, id, write);
     }
+  }
+
+  async saveConversation(conversation: Conversation): Promise<boolean> {
+    const { _id: id, rest } = keyedDoc(conversation);
+    const { ownerId, ...held } = rest;
+    const result = await this.upsertOwnConversation(ownerId, id, () => this.conversations.updateOne({ _id: id, ownerId }, { $setOnInsert: held }, { upsert: true }));
+    return result.upsertedCount > 0;
+  }
+
+  async openTurn(turn: TurnOpening): Promise<Conversation> {
+    if (turn.asks) return this.openTurnOnNote(turn, turn.asks);
+    const { ownerId, conversationId, runId } = turn;
+    const fresh = openTurn(undefined, turn);
+    const opened = { $in: [runId, { $ifNull: ['$messages.runId', []] }] };
+    const doc = await this.upsertOwnConversation(ownerId, conversationId, () => this.conversations.findOneAndUpdate({ _id: conversationId, ownerId }, [{
+      $set: {
+        title: { $ifNull: ['$title', { $literal: fresh.title }] },
+        createdAt: { $ifNull: ['$createdAt', fresh.createdAt] },
+        messages: { $cond: [opened, '$messages', { $concatArrays: [{ $ifNull: ['$messages', []] }, { $literal: fresh.messages }] }] },
+        liveTurn: { $cond: [opened, '$liveTurn', { $literal: fresh.liveTurn }] },
+        updatedAt: { $cond: [opened, '$updatedAt', fresh.updatedAt] },
+      },
+    }], { upsert: true, returnDocument: 'after' }));
+    return fromDoc<Conversation>(doc);
+  }
+
+  private async openTurnOnNote(turn: TurnOpening, asks: string): Promise<Conversation> {
+    const { ownerId, conversationId, runId, message, askedBy, now } = turn;
+    const note = { role: 'user', runId: { $exists: false }, at: asks, content: message, ...(askedBy === undefined ? {} : { 'author.kind': 'person', 'author.id': askedBy }) };
+    const doc = await this.conversations.findOneAndUpdate(
+      { _id: conversationId, ownerId, $and: [{ 'messages.runId': { $ne: runId } }, { messages: { $elemMatch: note } }] },
+      { $set: { 'messages.$[note].runId': runId, liveTurn: { runId, startedAt: now }, updatedAt: now } },
+      { arrayFilters: [Object.fromEntries(Object.entries(note).map(([field, value]) => [`note.${field}`, value]))], returnDocument: 'after' },
+    );
+    if (doc) return fromDoc<Conversation>(doc);
+    const held = await this.getConversation(ownerId, conversationId);
+    if (held?.messages.some((one) => one.runId === runId)) return held;
+    throw new NoNoteToAskError(asks);
+  }
+
+  async closeTurn(turn: TurnClosing): Promise<Conversation | undefined> {
+    const { ownerId, conversationId, runId, now, compaction, session } = turn;
+    const reply = { ...turn.reply, ...((await this.turnAboutBuilds(runId)) ? { aboutBuilds: true as const } : {}) };
+    const answered = { $anyElementTrue: { $map: { input: '$messages', as: 'message', in: { $and: [{ $eq: ['$$message.role', 'assistant'] }, { $eq: ['$$message.runId', runId] }] } } } };
+    const doc = await this.conversations.findOneAndUpdate({ _id: conversationId, ownerId }, [{
+      $set: {
+        messages: { $cond: [answered, '$messages', { $concatArrays: ['$messages', [{ $literal: repliedWith(runId, reply) }]] }] },
+        updatedAt: { $cond: [answered, '$updatedAt', now] },
+        liveTurn: { $cond: [{ $eq: ['$liveTurn.runId', runId] }, '$$REMOVE', '$liveTurn'] },
+        ...(compaction ? { compaction: { $cond: [{ $gt: [compaction.through, { $ifNull: ['$compaction.through', 0] }] }, { $literal: compaction }, '$compaction'] } } : {}),
+        ...(session ? { machineSessions: { $mergeObjects: ['$machineSessions', { $literal: { [session.key]: session.id } }] } } : {}),
+      },
+    }], { returnDocument: 'after' });
+    return doc ? fromDoc<Conversation>(doc) : undefined;
+  }
+
+  async changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined> {
+    const doc = await this.conversations.findOneAndUpdate({ _id: id, ownerId }, fieldChanges(picks), { returnDocument: 'after' });
+    return doc ? fromDoc<Conversation>(doc) : undefined;
+  }
+
+  async addToConversation(ownerId: string, id: string, added: ConversationAdditions, at: string): Promise<Conversation | undefined> {
+    const each = Object.fromEntries(Object.entries(added).map(([field, values]) => [field, { $each: values }]));
+    const doc = await this.conversations.findOneAndUpdate({ _id: id, ownerId }, { $addToSet: each, $set: { updatedAt: at } } as never, { returnDocument: 'after' });
+    return doc ? fromDoc<Conversation>(doc) : undefined;
   }
 
   async deleteConversation(id: string): Promise<void> {
     await this.conversations.deleteOne({ _id: id });
+    await this.roomReads.deleteMany({ conversationId: id });
+  }
+
+  async markRoomRead(mark: RoomMark): Promise<RoomRead | undefined> {
+    const { personId, conversationId, through, at } = mark;
+    const before = await this.roomReads.findOneAndUpdate(
+      { _id: roomReadId(mark) },
+      { $max: { through }, $set: { seenAt: at }, $setOnInsert: { ownerId: personId, conversationId, firstAt: at } },
+      { upsert: true, returnDocument: 'before' },
+    );
+    return before ? fromDoc<RoomRead>(before) : undefined;
+  }
+
+  async getRoomReads(personId: string): Promise<RoomRead[]> {
+    return (await this.roomReads.find({ ownerId: personId }).toArray()).map((doc) => fromDoc<RoomRead>(doc));
   }
 
   async dropUnkeptAttachments(): Promise<number> {
@@ -593,6 +720,7 @@ export class MongoEngineStore implements EngineStore {
     const turns = runIds ? { turnId: { $in: [...runIds] } } : {};
     const moved = await Promise.all([
       this.db().collection('engineRunTraces').updateMany({ ownerId: from, ...runs }, { $set: { ownerId: to } }),
+      this.runCopies.updateMany({ ownerId: from, ...runs }, { $set: { ownerId: to } }),
       this.turnLogs.updateMany({ ownerId: from, ...turns }, { $set: { ownerId: to } }),
       this.runEffort.updateMany({ ownerId: from, ...runs }, { $set: { ownerId: to } }),
       this.runEndings.updateMany({ ownerId: from, ...runs }, { $set: { ownerId: to } }),
@@ -724,6 +852,17 @@ export class MongoEngineStore implements EngineStore {
       { ...source },
       { upsert: true, ...sessionOf(tx) },
     );
+  }
+
+  async saveCopyOfRun(copy: CopyOfRun): Promise<void> {
+    await this.runCopies.replaceOne({ _id: copy.runId }, { ...copy }, { upsert: true });
+  }
+
+  async getCopyOfRun(ownerId: string, runId: string): Promise<CopyOfRun | undefined> {
+    const doc = await this.runCopies.findOne({ _id: runId, ownerId });
+    if (!doc) return undefined;
+    const { _id, ...rest } = doc;
+    return rest as unknown as CopyOfRun;
   }
 
   async saveRunTraces(traces: StoredNodeTrace[]): Promise<void> {

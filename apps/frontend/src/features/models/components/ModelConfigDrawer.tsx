@@ -129,8 +129,8 @@ export function ModelConfigDrawer({
             models={models}
             selectedId={selectedModelId}
             defaultModelId={defaultModelId}
-            onConfigure={() => { onClose(); setView('studio', ['models']); }}
-            machines={{ onManage: () => { onClose(); setView('mesh'); } }}
+            onConfigure={() => { onClose(); setView('settings', ['connections']); }}
+            machines={{ onManage: () => { onClose(); setView('machines'); } }}
             onSelect={(id) => { onSelectModel(id); onClose(); }}
             inheritOption={{
               label: defaultModel || defaultMachine
@@ -145,7 +145,7 @@ export function ModelConfigDrawer({
           <p className="text-[10px] text-slate-500 leading-snug border-t border-[var(--bark-800,#1b2620)] pt-2.5 flex items-start gap-1.5">
             <ExternalLink size={11} className="mt-0.5 shrink-0" />
             <span>
-              Set the account default in Studio → Models. Every pack that names no engine of its
+              Set the account default on Models. Every pack that names no engine of its
               own follows it, so changing it there moves them all at once.
             </span>
           </p>

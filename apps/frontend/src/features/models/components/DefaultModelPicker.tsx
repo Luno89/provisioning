@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Cpu } from 'lucide-react';
 import {
   listModels, providerKeys, useDefaultModel, setDefaultModel, setGlobalModelOverride,
   defaultModelKeys, type ModelProvider,
@@ -56,13 +55,9 @@ export function DefaultModelPicker() {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
-        <Cpu size={13} className="text-emerald-400" />
-        <span>Default model</span>
-      </div>
       <p className="text-[11px] text-slate-500">
-        What every agent runs on unless it names a model of its own. Changing this moves all of them
-        at once.
+        The default model: what every chat and agent runs on unless it names a model of its own. Changing this moves all of
+        them at once.
       </p>
 
       <div className="text-[11px] text-slate-400">
@@ -113,9 +108,9 @@ export function DefaultModelPicker() {
         models={models}
         selectedId={currentId}
         defaultModelId={currentId}
-        onConfigure={() => document.getElementById('model-providers')?.scrollIntoView({ block: 'start' })}
+        onConfigure={() => setView('settings', ['connections'])}
         onSelect={(id) => save.mutate(id)}
-        machines={{ onManage: () => setView('mesh') }}
+        machines={{ onManage: () => setView('machines') }}
       />
 
       {currentId && (

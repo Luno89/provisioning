@@ -1,7 +1,6 @@
 import http from 'node:http';
 import axios, { type AxiosInstance } from 'axios';
 import express, { Router } from 'express';
-import type { Server as SocketServer } from 'socket.io';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { createAgentRegistry, createRunStarter, type Task, type WorkflowStarter } from '../../engine-host/index.js';
 import { ApprovalService } from '../../engine/services/ApprovalService.js';
@@ -53,7 +52,7 @@ import { branchesRouter } from '../../projects/routes/branches.js';
 import { itemChatsRouter } from '../../projects/routes/item-chats.js';
 import { leavesRouter } from '../../projects/routes/leaves.js';
 import { plansRouter } from '../../projects/routes/plans.js';
-import { projectChannelRouter } from '../../projects/routes/project-channel.js';
+import { projectRoomsRouter } from '../../projects/routes/project-rooms.js';
 import { projectsRouter } from '../../projects/routes/projects.js';
 import { treeTypesRouter } from '../../projects/routes/tree-types.js';
 import { treesRouter } from '../../projects/routes/trees.js';
@@ -227,7 +226,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId), used: (ownerId, runId) => copies.usedByRun(ownerId, runId) },
     endings: { list: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds) },
   }));
-  app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }));
+  app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId), aboutBuilds: (turnId) => db.engine.turnAboutBuilds(turnId) }, projects: () => db.projects.getProjects() }));
   app.use('/api/conversations', conversationsRouter({
     db,
     ownedConversations: async (userId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId),
@@ -244,7 +243,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   app.use('/api/plans', plansRouter({ plans, grove: db.projects }));
   app.use('/api/leaves', leavesRouter({ db: db.projects, runs: ports.groveRuns, deletion: ports.groveDeletion }));
   app.use('/api/branches', branchesRouter({ db: db.projects, deletion: ports.groveDeletion, order: ports.groveOrder }));
-  app.use('/api/items', itemChatsRouter({ items: itemChats }));
+  app.use('/api/items', itemChatsRouter({ items: itemChats, db: db.projects }));
   app.use('/api/trees', treesRouter({
     db,
     workspaces: ports.treeWorkspaces,
@@ -258,14 +257,14 @@ export async function mountCheckApi(): Promise<CheckApi> {
   }));
   app.use('/api/tree-types', treeTypesRouter({ db, agents: async () => [], ownNamespaces: async () => new Set<string>() }));
   const projects = Router();
-  projects.use(projectChannelRouter({ channels, conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId), projectReach }));
+  projects.use(projectRoomsRouter({ channels, db, projectReach }));
   projects.use(releasesRouter({ releases: ports.releases, projectReach, signIns: async () => [] }));
   projects.use(projectFilesRouter({ projectRepoService: ports.repos, giteaService: ports.gitea, projectReach, drops: ports.repositoryDrops, storyDrops: ports.storyDrops }));
   projects.use(clientImportRouter({ imports: ports.imports, projectReach }));
   projects.use(projectsRouter({ db, projectReach, projectRepoService: ports.repos, temporalBridge: ports.bridge, giteaService: ports.gitea, clusterService: ports.clusters, channels, removal: ports.removal, changed: () => undefined }));
   app.use('/api/projects', projects);
   app.use('/api/release-settings', releaseSettingsRouter({ settings: ports.releaseSettings }));
-  app.use('/api/deployments', deploymentsRouter({ appService: ports.appService, clusterService: ports.clusters, appExposureService: ports.exposure, temporalBridge: ports.bridge, toolCalling: ports.toolCalling, db, io: mock<SocketServer>() }));
+  app.use('/api/deployments', deploymentsRouter({ appService: ports.appService, clusterService: ports.clusters, appExposureService: ports.exposure, temporalBridge: ports.bridge, toolCalling: ports.toolCalling, db }));
   app.use('/api/monitoring', monitoringRouter({ monitoring: ports.monitoring }));
   app.use(errorResponder);
 

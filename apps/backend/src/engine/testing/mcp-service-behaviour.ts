@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { runsFingerprint, type McpServerRecord } from '../lib/mcp-servers.js';
 import { McpService } from '../services/McpService.js';
@@ -55,7 +55,7 @@ export function mcpServiceBehaviour(make: () => Promise<Database>): void {
     });
 
     it('keeps the servers a conversation already has when it adds one', async () => {
-      await db.engine.saveConversation({ id: 'c1', ownerId: OWNER, title: 't', messages: [], mcpServers: ['docs', 'gitea'], createdAt: 'x', updatedAt: 'x' });
+      await db.engine.addToConversation(OWNER, 'c1', { mcpServers: ['docs', 'gitea'] }, 'x');
       const enabled = await service.enable(OWNER, 'q1');
       expect(enabled.ok && enabled.conversation?.mcpServers).toEqual(['docs', 'gitea']);
     });
@@ -95,6 +95,16 @@ export function mcpServiceBehaviour(make: () => Promise<Database>): void {
     it('takes only a list of names', async () => {
       expect(await service.setConversationServers(OWNER, 'c1', 'gitea')).toEqual({ ok: false, status: 400, error: 'servers has to be a list of server names' });
       expect(await service.setConversationServers(OWNER, 'c1', [1])).toMatchObject({ ok: false, status: 400 });
+    });
+
+    it('are set and added to without undoing what was said in the conversation at that moment', async () => {
+      const stale = (await db.engine.getConversation(OWNER, 'c1'))!;
+      await db.engine.appendMessage(OWNER, 'c1', { id: 'm1', role: 'user', content: 'meanwhile', at: 'x' });
+      vi.spyOn(db.engine, 'getConversation').mockResolvedValueOnce(stale).mockResolvedValueOnce(stale);
+      expect(await service.setConversationServers(OWNER, 'c1', ['gitea'])).toMatchObject({ ok: true });
+      expect(await service.enable(OWNER, 'q1')).toMatchObject({ ok: true });
+      vi.restoreAllMocks();
+      expect(await db.engine.getConversation(OWNER, 'c1')).toMatchObject({ mcpServers: ['gitea'], messages: [{ content: 'meanwhile' }] });
     });
 
     it('clears them with an empty list', async () => {

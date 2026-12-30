@@ -72,6 +72,6 @@ describe('ActionProposalCard', () => {
     progress.now = { ...progress.now, done: true, ready: 'playwright is ready for executor' }
     render(withQueries(<ActionProposalCard proposal={applied} busy={false} onApply={() => {}} onReject={() => {}} />))
     expect(await screen.findByText('playwright is ready for executor')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open playwright ›' })).toHaveAttribute('href', '/studio/mcp-servers/s1')
+    expect(screen.getByRole('link', { name: 'Open playwright ›' })).toHaveAttribute('href', '/agents/mcp-servers/s1')
   })
 })

@@ -66,7 +66,6 @@ const VLLM: Served = {
   name: v1LiveName('vllm', BEGAN),
   model: 'Qwen/Qwen2.5-0.5B-Instruct',
   wizard: async (page, name, clusterId, vendor) => {
-    await page.getByLabel('Application Type').selectOption('vllm');
     await page.getByLabel('Instance Name').fill(name);
     await page.getByLabel('Target Cluster').selectOption(clusterId);
     await page.getByRole('button', { name: /^Next/ }).click();
@@ -99,7 +98,6 @@ const TABBY: Served = {
   name: v1LiveName('tabbyapi', BEGAN),
   model: TABBY_SHARED.model,
   wizard: async (page, name, clusterId) => {
-    await page.getByLabel('Application Type').selectOption('tabbyapi');
     await page.getByLabel('Instance Name').fill(name);
     await page.getByLabel('Target Cluster').selectOption(clusterId);
     await page.getByRole('button', { name: /^Next/ }).click();
@@ -127,7 +125,6 @@ const RADIANCE: Served = {
   name: v1LiveName('radiance', BEGAN),
   model: RADIANCE_SHARED.model,
   wizard: async (page, name, clusterId) => {
-    await page.getByLabel('Application Type').selectOption('radiance');
     await page.getByLabel('Instance Name').fill(name);
     await page.getByLabel('Target Cluster').selectOption(clusterId);
     await page.getByRole('button', { name: /^Next/ }).click();
@@ -173,7 +170,7 @@ async function main(): Promise<void> {
   let products: Map<string, number> | undefined;
   let onGpus: OnGpus | undefined;
   const gpusFound = (): { reported: MachineGpu[]; vendor: GpuVendor; second: Served } => {
-    if (!reported || !sharedFound) throw new Error('My Machines never said which GPUs this computer reports');
+    if (!reported || !sharedFound) throw new Error('Machines never said which GPUs this computer reports');
     return { reported, vendor: sharedFound.gpuVendor, second: SECOND_SERVER[sharedFound.appType] };
   };
   const serversFound = (): { servers: Served[]; products: Map<string, number>; onGpus: OnGpus } => {
@@ -203,7 +200,14 @@ async function main(): Promise<void> {
       const image = modelImageOf({ appType: app.appType, vllmGpuVendor: vendor });
       assert.ok(image, `Koala pins no build of ${app.app}`);
       console.log(`  ${app.app} serving ${app.model} on this machine, one ${label} GPU`);
-      await page.getByRole('button', { name: 'Deploy an app' }).click();
+      await page.goto(`${devKoalaPage}/#/chat`);
+      await page.getByRole('button', { name: 'Apps', exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Apps' })).toBeVisible();
+      await page.getByRole('link', { name: 'Add an app' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Add an app' })).toBeVisible();
+      await page.locator(`a[href="#/apps/new/${app.appType}"]`).click();
+      await expect(page.getByRole('heading', { level: 1, name: /^Set up / })).toBeVisible({ timeout: 60_000 });
+      await expect(page).toHaveURL(new RegExp(`#/apps/new/${app.appType}$`));
       await app.wizard(page, NAME, clusterId, vendor);
       await page.getByRole('button', { name: /^Next/ }).click();
       await expect(page.getByText('Ready to Launch')).toBeVisible();
@@ -213,6 +217,9 @@ async function main(): Promise<void> {
       assert.equal(answer.status(), 202, `the deploy answered ${answer.status()}: ${await answer.text()}`);
       deploymentId = ((await answer.json()) as { id: string }).id;
       console.log(`  deploying ${NAME} (${deploymentId})`);
+      await expect(page.getByRole('heading', { level: 1, name: NAME }), 'the deploy did not open the new app\'s page').toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole('tab', { name: 'Logs' }), 'the new app\'s page did not open on its logs').toHaveAttribute('aria-selected', 'true');
+      await page.goto(`${devKoalaPage}/#/apps`);
       appRow = page.getByTestId('app-row').filter({ hasText: NAME });
       await expect(appRow).toBeVisible({ timeout: 60_000 });
       const running = await until(`${NAME} running`, async () => {
@@ -223,12 +230,12 @@ async function main(): Promise<void> {
       });
       await page.reload();
       await expect(appRow.getByText(/running|healthy/i).first()).toBeVisible({ timeout: 60_000 });
-      await appRow.getByRole('button', { name: `Manage ${NAME}` }).click();
-      const close = page.getByRole('button', { name: 'Close dashboard' });
-      await expect(close).toBeVisible();
-      await expect(page.getByText(NAME).first()).toBeVisible();
-      await close.click();
-      console.log(`  ${NAME} is running in ${running.namespace ?? NAME}, shown on Infrastructure and its page`);
+      await appRow.getByRole('link', { name: `Manage ${NAME}` }).click();
+      await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+      await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('button', { name: 'Back to Apps' }).click();
+      await expect(appRow).toBeVisible({ timeout: 60_000 });
+      console.log(`  ${NAME} is running in ${running.namespace ?? NAME}, shown on Apps and its page`);
       const images = (await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'jsonpath={.items[*].spec.containers[*].image}')).split(/\s+/);
       assert.ok(images.includes(image), `${app.app} runs ${images.join(', ')}, not the build Koala pins for ${label}, ${image}`);
       console.log(`  it runs the build Koala pins for ${label}: ${image}`);
@@ -253,9 +260,9 @@ async function main(): Promise<void> {
       });
     });
 
-    steps.dependent(`${position}-server-default`, `Studio → Models offers the ${position} model server's running model by itself, and the owner makes it the default`, async () => {
+    steps.dependent(`${position}-server-default`, `Models offers the ${position} model server's running model by itself, and the owner makes it the default`, async () => {
       const { served, seen, page } = serving();
-      await page.goto(`${devKoalaPage}/#/studio/models`);
+      await page.goto(`${devKoalaPage}/#/models`);
       await page.getByLabel('Filter models').first().fill(served.model);
       const choice = page.getByRole('button', { name: new RegExp(`^${literally(`${served.model} · ${NAME}`)}`) });
       await expect(choice).toBeVisible({ timeout: 60_000 });
@@ -301,17 +308,48 @@ async function main(): Promise<void> {
       nothingWentWrong(seen, 'chatting');
     });
 
-    steps.dependent(`${position}-server-destroyed`, `Infrastructure: the owner destroys the ${position} model server's app, and it is gone`, async () => {
+    steps.independent(`${position}-server-asked-alone`, `Projects: a question asked without a project is worked at once by the ${position} model server's model, its document is on its page, and it is kept in the list`, async () => {
+      const { seen, page } = serving();
+      const question = `Which HTTP status says a resource moved for good? (${NAME})`;
+      let treeId: string | undefined;
+      try {
+        await page.goto(`${devKoalaPage}/#/projects/new`);
+        await page.getByRole('radio', { name: /^Research paper/ }).click();
+        await page.getByLabel(/Just for me/).check();
+        await page.getByLabel('What you want').fill(question);
+        const [asked] = await Promise.all([
+          page.waitForResponse((response) => new URL(response.url()).pathname === '/api/trees/asked' && response.request().method() === 'POST'),
+          page.getByRole('button', { name: 'Ask Koala' }).click(),
+        ]);
+        assert.equal(asked.status(), 201, `asking answered ${asked.status()}: ${await asked.text()}`);
+        treeId = ((await asked.json()) as { id: string }).id;
+        await page.waitForURL((url) => url.hash.includes(treeId!));
+        await expect(page.getByTestId('alone-question')).toHaveText(question);
+        const ended = page.getByTestId('alone-state').filter({ hasText: /^(Done|It failed|You stopped it|Not being worked:|Koala could not begin|Waiting for you)/ });
+        await ended.waitFor({ timeout: 0 });
+        const { turnId } = (await api.get(`/api/trees/${treeId}/run`)).data as { turnId?: string };
+        if (turnId) runIds.add(turnId);
+        assert.equal(await ended.innerText(), 'Done', 'the question was not worked to its result');
+        await expect(page.getByRole('region', { name: 'The result' }).locator('.kmd')).not.toBeEmpty({ timeout: 60_000 });
+        await page.goto(`${devKoalaPage}/#/projects`);
+        await expect(page.getByRole('region', { name: 'Work without a project' }).getByRole('button', { name: question })).toContainText('Done');
+        nothingWentWrong(seen, 'asking without a project');
+      } finally {
+        if (treeId) assert.ok((await api.delete(`/api/trees/${treeId}`)).status < 300, `the work asked for, ${treeId}, could not be deleted`);
+      }
+    });
+
+    steps.dependent(`${position}-server-destroyed`, `Apps: the owner destroys the ${position} model server's app, and it is gone`, async () => {
       const { seen, page, appRow: row } = serving();
       console.log(`  destroying ${NAME}`);
       const before = (await mine(api)).find((entry) => entry.id === deploymentId);
       assert.ok(before, `${NAME} was gone from the owner's list before they destroyed it`);
-      await page.goto(`${devKoalaPage}/#/infrastructure`);
+      await page.goto(`${devKoalaPage}/#/apps`);
       await row.getByRole('button', { name: `Destroy ${NAME}` }).click();
       await page.getByRole('button', { name: 'Confirm Delete' }).click();
       await gone(api, before);
       await expect(row).toHaveCount(0, { timeout: 60_000 });
-      await expect(page.getByRole('button', { name: 'Close dashboard' }), 'the destroyed app\'s dashboard did not close once it was gone').toHaveCount(0, { timeout: 60_000 });
+      await expect(page.getByRole('heading', { level: 1, name: NAME }), 'the destroyed app\'s page stayed open once it was gone').toHaveCount(0, { timeout: 60_000 });
       deploymentId = undefined;
       stopWatching();
       stopWatching = () => undefined;
@@ -357,14 +395,14 @@ async function main(): Promise<void> {
       assert.equal(((await me.json()) as { email: string }).email, email);
       console.log(`  on ${devKoalaPage}, signed in as the instance's owner`);
       nothingWentWrong(seenPage, 'signing in');
-      const firstModel = page.getByRole('heading', { name: 'Give Koala a model to think with' });
-      await expect(firstModel).toBeVisible();
-      await page.getByRole('button', { name: 'Later', exact: true }).click();
-      await expect(firstModel).toHaveCount(0);
-      console.log('  asked for a first model, which the owner puts off until their own is deployed');
+      await page.waitForURL((url) => url.hash === '#/home');
+      const firstSteps = page.getByRole('list', { name: 'First steps' });
+      await expect(firstSteps.getByText('Give Koala a model to think with', { exact: true })).toBeVisible();
+      await expect(firstSteps.getByRole('link', { name: 'Choose a model' })).toBeVisible();
+      console.log('  on Home, asked for a first model as a step, which blocks nothing while the owner deploys their own');
     });
 
-    steps.dependent('my-machines', 'My Machines shows this computer online with the GPUs it reports, usable, as does its cluster card (the join itself is mesh-live\'s, on a VM)', async () => {
+    steps.dependent('my-machines', 'Machines shows this computer online with the GPUs it reports, usable, as does its own page (the join itself is mesh-live\'s, on a VM)', async () => {
       const device = ((await api.get('/api/mesh/local-agents')).data as Device[]).find((entry) => entry.id === machineId);
       assert.ok(device, `this computer, ${machineId}, is not among the owner's machines`);
       const cluster = ((await api.get('/api/clusters')).data as Cluster[]).find((entry) => entry.id === clusterId);
@@ -375,25 +413,25 @@ async function main(): Promise<void> {
       assert.ok(!('why' in shared), `v1 deploys its model servers on this computer's GPUs, and ${'why' in shared ? shared.why : ''}`);
       sharedFound = shared;
       const shown = reported.map((gpu) => new RegExp(`^GPUs: ${gpu.count} × ${literally(gpu.model)}, ${Math.round(gpu.memoryMiB / 1024)} GiB each$`));
-      await page.goto(`${devKoalaPage}/#/mesh`);
-      const row = page.locator('div.rounded-2xl', { hasText: device.name }).first();
-      await expect(row).toBeVisible();
-      await expect(row.getByText('online', { exact: true })).toBeVisible();
-      for (const line of shown) await expect(row.getByText(line)).toBeVisible();
-      await expect(row.getByText(/^GPUs:/)).toHaveCount(shown.length);
-      await expect(row.getByText(/not usable yet|could not be read/)).toHaveCount(0);
-      const gpusOnMyMachines = (await row.getByText(/^GPUs:/).allInnerTexts()).join('; ');
-      await page.goto(`${devKoalaPage}/#/infrastructure`);
-      const card = page.getByTestId('cluster-card').filter({ hasText: cluster.name });
+      await page.goto(`${devKoalaPage}/#/machines`);
+      const card = page.getByTestId('machine-card').filter({ hasText: device.name });
+      await expect(card).toBeVisible();
+      await expect(card.getByTestId('machine-online')).toHaveText('Online');
       for (const line of shown) await expect(card.getByText(line)).toBeVisible({ timeout: 60_000 });
       await expect(card.getByText(/^GPUs:/)).toHaveCount(shown.length);
       await expect(card.getByText(/not usable yet|could not be read/)).toHaveCount(0);
+      const gpusOnMyMachines = (await card.getByText(/^GPUs:/).allInnerTexts()).join('; ');
+      await page.goto(`${devKoalaPage}/#/machines/${machineId}`);
+      const now = page.getByTestId('machine-now');
+      for (const line of shown) await expect(now.getByText(line)).toBeVisible({ timeout: 60_000 });
+      await expect(now.getByText(/^GPUs:/)).toHaveCount(shown.length);
+      await expect(now.getByText(/not usable yet|could not be read/)).toHaveCount(0);
       const contents = (await api.get(`/api/infrastructure/clusters/${clusterId}`)).data as { workloads: Array<{ namespace: string; name: string; group: string }>; services?: Array<{ id: string; state: string }> };
       const koalasOwn = contents.workloads.filter((workload) => workload.namespace === DEV_NAMESPACE);
       assert.ok(koalasOwn.length > 0, `the cluster page lists none of Koala's own pods in ${DEV_NAMESPACE}`);
       assert.deepEqual(koalasOwn.filter((workload) => workload.group !== 'platform').map((workload) => `${workload.name} (${workload.group})`), [], 'Koala\'s own pods are listed as something other than the platform');
-      console.log(`  ${device.name} online; ${gpusOnMyMachines}, on My Machines and its cluster card`);
-      nothingWentWrong(seenPage, 'My Machines and the cluster card');
+      console.log(`  ${device.name} online; ${gpusOnMyMachines}, on Machines and its own page`);
+      nothingWentWrong(seenPage, 'Machines and the machine\'s page');
     });
 
     steps.dependent('earlier-runs-removed', 'the model servers an earlier v1-live run left on this machine are destroyed the way Infrastructure destroys an app, and gone, and nothing else of the owner\'s is touched', async () => {
@@ -440,23 +478,30 @@ async function main(): Promise<void> {
 
     servesSteps(steps, 'second', 1);
 
-    steps.independent('infrastructure', 'Infrastructure shows every section and what needs attention, asking nothing that fails, and none of the mesh only root has', async () => {
+    steps.independent('home', 'Home shows what needs the person, what runs and what they have, and leads to everything that ran, asking nothing that fails, and none of the mesh only root has', async () => {
       await page.goto(`${devKoalaPage}/#/chat`);
-      await (await seen(seenPage, 'Infrastructure in the sidebar', page.getByRole('button', { name: 'Infrastructure' }))).click();
-      await seen(seenPage, 'the Infrastructure overview', page.getByTestId('infrastructure-overview'));
-      await seen(seenPage, 'the dependencies checked', page.getByText(/^checked /));
-      for (const title of ['Needs attention', 'Model traffic', 'Alerts set', 'Alert history']) await seen(seenPage, `the ${title} section`, page.getByText(title, { exact: true }));
+      await (await seen(seenPage, 'Home in the sidebar', page.getByRole('button', { name: /^Home/ }))).click();
+      await seen(seenPage, 'Home', page.getByTestId('home'));
+      await seen(seenPage, 'what needs the person, checked', page.getByText(/^checked /));
+      for (const title of [/^Needs you/, /^Running now/, 'Koala thinks with']) await seen(seenPage, `Home's ${String(title)}`, page.getByRole('heading', { name: title }));
+      assert.equal(await page.getByRole('button', { name: 'Infrastructure' }).count(), 0, 'the menu still offers Infrastructure');
+      await (await seen(seenPage, 'the way to everything that ran', page.getByRole('link', { name: 'Everything that ran' }))).click();
+      await seen(seenPage, 'Everything that ran', page.getByRole('heading', { level: 1, name: 'Everything that ran' }));
       assert.equal(await page.getByText('Your own hardware', { exact: true }).count(), 0, 'the instance shows the mesh only root has');
-      console.log('  every section rendered, and none of the mesh that only root has');
-      nothingWentWrong(seenPage, 'Infrastructure');
+      console.log('  Home rendered what needs the person, what runs and what they have, and none of the mesh that only root has');
+      nothingWentWrong(seenPage, 'Home');
     });
 
     steps.independent('settings', 'Settings shows the account and the instance\'s own settings', async () => {
       await (await seen(seenPage, 'Settings in the sidebar', page.getByRole('button', { name: 'Settings' }))).click();
-      await seen(seenPage, 'the Settings page', page.getByRole('heading', { name: 'Settings' }));
+      await seen(seenPage, 'the Settings page', page.getByRole('heading', { level: 1, name: 'Settings' }));
       await seen(seenPage, 'the account\'s email', page.getByText(email));
-      for (const section of ['Updates', 'Notifications']) await seen(seenPage, `the ${section} section`, page.getByText(section, { exact: true }));
-      console.log('  the account, its updates and notifications');
+      const sections = page.getByRole('navigation', { name: 'Settings' });
+      for (const [section, shows] of [['This Koala', ['Updates']], ['Alerts', ['Notifications', 'Alerts set', 'Alert history']]] as const) {
+        await (await seen(seenPage, `${section} among the sections of Settings`, sections.getByRole('link', { name: section }))).click();
+        for (const title of shows) await seen(seenPage, `${title} under ${section}`, page.getByText(title, { exact: true }));
+      }
+      console.log('  the account, this Koala\'s updates, and under Alerts the notifications, the alerts set and their history');
       nothingWentWrong(seenPage, 'Settings');
     });
 
@@ -464,10 +509,10 @@ async function main(): Promise<void> {
       const instance = new URL(devKoalaPage).origin;
       const root = new URL(devRootPage).origin;
       const before = seenPage.navigations ?? 0;
-      const signedBackIn: Ended = async () => ((seenPage.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Log Out' }).isVisible()
+      const signedBackIn: Ended = async () => ((seenPage.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Sign out', exact: true }).isVisible()
         ? `the browser is back on the instance at ${shownUrl(page.url())}, signed in again without a password`
         : undefined);
-      await page.getByRole('button', { name: 'Log Out' }).click();
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       await seen(seenPage, 'root asking for the password again, or saying this browser is signed out', page.getByLabel('Password').or(page.getByText('This browser is signed out of Koala.')), signedBackIn);
       assert.equal(new URL(page.url()).origin, root, `the browser ended at ${shownUrl(page.url())}, not on root`);
       const after = await page.request.get(`${instance}/api/auth/me`);

@@ -86,7 +86,7 @@ function Content({ agent, file, version }: AgentFileProps) {
   if (EDITOR_SECTIONS.includes(file)) {
     return (
       <div className="space-y-3">
-        <AgentEditor agent={agent} agents={agents.data ?? []} only={file as AgentSection} onSaved={() => undefined} onDeleted={() => void navigate({ to: '/studio/agents' })} />
+        <AgentEditor agent={agent} agents={agents.data ?? []} only={file as AgentSection} onSaved={() => undefined} onDeleted={() => void navigate({ to: '/agents' })} />
         {file === 'workspace' && <AgentImagePanel agent={agent} />}
       </div>
     )
@@ -204,7 +204,7 @@ function Overview({ agent }: { agent: Agent }) {
         <ul className="divide-y divide-[var(--bark-800)] rounded-md border border-[var(--bark-700)]">
           {facts.map((fact) => (
             <li key={fact.file}>
-              <Link to="/studio/agents/$slug/$part" params={{ slug: agent.slug, part: fact.file }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
+              <Link to="/agents/agent/$slug/$part" params={{ slug: agent.slug, part: fact.file }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
                 <span className="w-36 shrink-0 text-xs text-slate-400">{AGENT_FILES.find((entry) => entry.id === fact.file)?.title}</span>
                 <span className={`min-w-0 flex-1 truncate text-sm ${fact.tone ?? 'text-slate-200'}`}>{fact.says}</span>
               </Link>

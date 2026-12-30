@@ -178,10 +178,10 @@ describe('editing a tree type', () => {
     await waitFor(() => expect(agent.querySelectorAll('option')).toHaveLength(AGENTS.length + 1));
   });
 
-  it('links the agent to its procedure in the Studio, where its stages and limits are', async () => {
+  it('links the agent to its procedure on Agents, where its stages and limits are', async () => {
     renderEditor(treeType({ agent: 'grove-paper' }), [treeType()], 'grown-by');
     const link = await screen.findByRole('link', { name: /open grove-paper-run/i });
-    expect(link).toHaveAttribute('href', '#/studio/procedures/grove-paper-run');
+    expect(link).toHaveAttribute('href', '#/agents/procedures/grove-paper-run');
   });
 
   it('leaves the agent out of the record when it is put back to the default', async () => {

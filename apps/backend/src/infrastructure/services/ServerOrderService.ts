@@ -132,14 +132,14 @@ export class ServerOrderService {
 
   private async ovh(ownerId: string): Promise<OvhClient> {
     const account = await this.deps.credentials.ovhAccountOf(ownerId);
-    if (!account) throw new ServerOrderProblem(409, 'Add your OVHcloud keys under Cloud providers first.');
+    if (!account) throw new ServerOrderProblem(409, 'Add your OVHcloud keys under Settings › Connections first.');
     return new OvhClient(account, this.fetchImpl, this.deps.reporter);
   }
 
   private async credentialsFor(ownerId: string, provider: string): Promise<DnsCredentials> {
     const described = dnsProviderNamed(provider);
     const found = await this.deps.credentials.dnsCredentialsOf(ownerId, provider);
-    if (!found) throw new ServerOrderProblem(409, `Add your ${described.label} credentials under Cloud providers first. ${described.setup}`);
+    if (!found) throw new ServerOrderProblem(409, `Add your ${described.label} credentials under Settings › Connections first. ${described.setup}`);
     return found;
   }
 
@@ -458,7 +458,7 @@ export class ServerOrderService {
     for (const provider of new Set([order.dns.domain, order.dns.ingress])) {
       const described = dnsProviderNamed(provider);
       const found = credentialEnvOf(described, await this.credentialsFor(order.ownerId, provider));
-      if (!found) throw new ServerOrderProblem(409, `The ${described.label} credentials are incomplete under Cloud providers; add them again and the install carries on.`);
+      if (!found) throw new ServerOrderProblem(409, `The ${described.label} credentials are incomplete under Settings › Connections; add them again and the install carries on.`);
       Object.assign(env, found);
     }
     return { domainDns: order.dns.domain, ingressDns: order.dns.ingress, env };
@@ -652,7 +652,7 @@ export class ServerOrderService {
       return this.noteReverseDns(order, 'refused', pointed.length ? `${name} points at ${pointed.join(', ')}, not ${order.ip}` : `${order.domain} has no A record for ${name}`);
     }
     const account = order.takeOver ? await this.deps.credentials.ovhAccountOf(order.ownerId) : undefined;
-    if (order.takeOver && !account) return this.noteReverseDns(order, 'yours', 'no OVHcloud keys are saved under Cloud providers to set it with');
+    if (order.takeOver && !account) return this.noteReverseDns(order, 'yours', 'no OVHcloud keys are saved under Settings › Connections to set it with');
     const client = account ? new OvhClient(account, this.fetchImpl, this.deps.reporter) : await this.ovh(order.ownerId);
     try {
       const listed = await client.get<unknown>(apiPath`/ip?ip=${order.ip}`);

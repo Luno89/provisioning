@@ -128,7 +128,7 @@ export interface EngineServices extends StreamServices {
   tools: ToolRuntime;
   merges: MergeRuntime;
   grants: HandOffChecks['grants'];
-  copies: Pick<RunCopies, 'take'>;
+  copies: Pick<RunCopies, 'take' | 'keepForRun'>;
   environments: EnvironmentResolver;
   hostNodes?: readonly NodeImplementation[] | undefined;
   traces?: TraceRecorder | undefined;
@@ -256,7 +256,7 @@ export interface EngineActivities extends StreamActivities {
   PlanAdoptProjectActivity(args: AdoptPlanArgs): Promise<string | null>;
   PlanAdoptStopActivity(args: AdoptPlanArgs): Promise<string[]>;
   PlanAdoptRecordsActivity(args: AdoptPlanArgs): Promise<AdoptedRecords>;
-  PlanAdoptDocumentsActivity(args: AdoptPlanArgs & { records: AdoptedRecords }): Promise<string>;
+  PlanAdoptDocumentsActivity(args: AdoptPlanArgs & { records: AdoptedRecords }): Promise<string | null>;
   PlanAdoptSettleActivity(args: AdoptPlanArgs & { status: 'adopted' | 'failed'; adopted?: AdoptedPlan | undefined; reason?: string | undefined }): Promise<void>;
   EngineNodeActivity(request: RemoteNodeRequest): Promise<RemoteNodeResult>;
   EngineRecordTracesActivity(args: RecordTracesArgs): Promise<void>;
@@ -313,6 +313,7 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
       const taken = handed
         ? { copy: handed, contentNames: registry.copied?.contentNames(args.agentSlug, runnable.asSaved.id), procedure: runnable.procedure }
         : await services.copies.take({ ownerId: args.ownerId, registry: services.registry, runnable, treeModel, ...(conversationId ? { conversationId } : {}) });
+      if (args.forRun) await services.copies.keepForRun({ runId: args.forRun, ownerId: args.ownerId, copy: taken.copy, agentSlug: args.agentSlug, procedureId: taken.procedure.id });
 
       return {
         found: true,
@@ -369,6 +370,7 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
       if (!services.grantFor) throw ApplicationFailure.nonRetryable('this worker issues no run grants, so it cannot grow a tree', 'RunGrantsMissing');
       const runId = groveRunId(args.treeId, runStamp(args.at));
       const { copy, contentNames, procedure } = await services.copies.take({ ownerId: args.ownerId, registry: services.registry, runnable });
+      await services.copies.keepForRun({ runId, ownerId: args.ownerId, copy, agentSlug, procedureId: procedure.id });
       return {
         ticket: { runId, depth: 0, ownerId: args.ownerId, grantId: await services.grantFor(args.ownerId, runId), agentSlug, trigger: 'user', copy },
         procedure,

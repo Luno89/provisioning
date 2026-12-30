@@ -1,4 +1,4 @@
-import { Sprout, Terminal, Box, AlertTriangle, type LucideIcon } from 'lucide-react';
+import { Sprout, Box, AlertTriangle, type LucideIcon } from 'lucide-react';
 import { KoalaSpot } from '../../../../shared/components/Koala.js';
 
 export interface StarterPrompt {
@@ -8,37 +8,18 @@ export interface StarterPrompt {
 }
 
 const STARTER_PROMPTS: StarterPrompt[] = [
-  {
-    label: 'Propose Project Tree',
-    icon: Sprout,
-    prompt: 'Propose a new project architecture for our stack with full directory layout and services.',
-  },
-  {
-    label: 'Inspect Infrastructure',
-    icon: Terminal,
-    prompt: 'Inspect the cluster capacity, running pods, and live infrastructure resources.',
-  },
-  {
-    label: 'Propose App Spec',
-    icon: Box,
-    prompt: 'Propose a production-ready application spec for deploying a scalable microservice.',
-  },
-  {
-    label: 'Fetch Diagnostics & Logs',
-    icon: AlertTriangle,
-    prompt: 'Check system logs and diagnostic events across our active services.',
-  },
+  { label: 'Put an app on my machine', icon: Box, prompt: 'Set up a photo library for the family.' },
+  { label: 'Build something', icon: Sprout, prompt: 'Plan a small site for my shop and start on it.' },
+  { label: 'What is wrong?', icon: AlertTriangle, prompt: 'Is anything of mine not working? Check my apps and machines and tell me.' },
 ];
 
 export function ChatHero({
-  packName = 'Koala',
   onSelectPrompt,
   onOpenPersona,
   headline,
   subtitle,
   hideStarterPrompts,
 }: {
-  packName?: string;
   onSelectPrompt: (prompt: string) => void;
   onOpenPersona?: () => void;
   headline?: string;
@@ -57,15 +38,13 @@ export function ChatHero({
 
       <div className="space-y-1">
         <h2 className="text-base font-semibold text-slate-100">
-          {headline ?? `How can ${packName} help today?`}
+          {headline ?? 'What shall we do?'}
         </h2>
-        <p className="text-xs text-slate-400 font-sans leading-normal max-w-sm mx-auto">
-          {subtitle ?? 'Architecture design, cluster capacity, logs inspection, and full-stack provisioning.'}
-        </p>
+        {subtitle && <p className="text-xs text-slate-400 font-sans leading-normal max-w-sm mx-auto">{subtitle}</p>}
       </div>
 
       {!hideStarterPrompts && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 w-full pt-1">
           {STARTER_PROMPTS.map((item, idx) => {
             const Icon = item.icon;
             return (
@@ -82,9 +61,7 @@ export function ChatHero({
                   <div className="text-xs font-medium text-slate-200 group-hover:text-white transition-colors">
                     {item.label}
                   </div>
-                  <div className="text-[11px] text-slate-400 font-sans line-clamp-2 leading-snug">
-                    {item.prompt}
-                  </div>
+                  <div className="text-[11px] text-slate-400 font-sans line-clamp-3 leading-snug">“{item.prompt}”</div>
                 </div>
               </button>
             );

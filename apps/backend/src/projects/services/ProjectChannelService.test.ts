@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { ProjectChannelService } from './ProjectChannelService.js';
 
@@ -41,7 +41,16 @@ describe('a project\'s channel', () => {
     expect((await db.projects.getProjects())[0]?.channelId).toBe('channel-p1');
   });
 
-  it('is found by the id the project names, and the project is left as it is', async () => {
+  it('is the channel already there, with what was said in it, for someone who asked at the moment it was made', async () => {
+    const { db, service } = await setUp();
+    await service.ensure({ id: 'p1', name: 'Shop', ownerId: 'ann' });
+    await db.engine.appendMessage('ann', 'channel-p1', { role: 'user', content: 'hi', at });
+    vi.spyOn(db.engine, 'getConversation').mockResolvedValueOnce(undefined);
+    expect((await service.ensure({ id: 'p1', name: 'Shop', ownerId: 'ann' }))?.messages).toMatchObject([{ content: 'hi' }]);
+    expect((await db.engine.getConversation('ann', 'channel-p1'))?.messages).toHaveLength(1);
+  });
+
+  it('is found by the id the project names,and the project is left as it is', async () => {
     const { db, service } = await setUp();
     await db.engine.saveConversation({ id: 'custom', ownerId: 'ann', title: 'Custom', kind: 'channel', projectId: 'p1', messages: [], createdAt: at, updatedAt: at });
     expect(await service.ensure({ id: 'p1', name: 'Shop', ownerId: 'ann', channelId: 'custom' })).toMatchObject({ id: 'custom', title: 'Custom' });

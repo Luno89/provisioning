@@ -1,4 +1,5 @@
 import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client';
+import { HOME_PAGE } from '@koala/engine-core/web-pages';
 import { PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_RETRY_MS, PRESENCE_TOKEN, graceLeftMs, isDown, nextReach, rootReachPush, type Heard, type Reach } from '../lib/instance-watch.js';
 
 export interface RootReachView {
@@ -155,7 +156,7 @@ export class RootPresence {
 
   private tellOwner(tell: 'down' | 'back'): void {
     const message = rootReachPush(tell, this.deps.rootUrl, this.reach!, this.now());
-    this.deps.tell(this.deps.ownerId, { ...message, path: '/#/infrastructure', tag: 'koala-root' })
+    this.deps.tell(this.deps.ownerId, { ...message, path: `/#${HOME_PAGE}`, tag: 'koala-root' })
       .catch((err: Error) => this.say(`could not tell the owner: ${err.message}`));
   }
 

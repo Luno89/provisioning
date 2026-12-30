@@ -10,6 +10,7 @@ import { writeFileOnDevice } from '../../machines/index.js';
 import type { MinioSettings } from '../lib/minio-settings.js';
 import { STORED_FILES_SWEEP_ID, STORED_FILES_SWEEP_WORKFLOW, type StoredFilesActivities } from '../lib/stored-files-work.js';
 import { ArtifactService } from '../services/ArtifactService.js';
+import { fetchPicture } from '../services/fetched-picture.js';
 import { FileService } from '../services/FileService.js';
 import { minioBucketReader, minioClient, minioObjectStore } from '../services/ObjectStore.js';
 import { RepositoryDropService } from '../services/RepositoryDropService.js';
@@ -133,6 +134,7 @@ export function wireFiles(deps: FilesWiringDeps): FilesWiring {
       const conversation = await db.engine.getConversation(ownerId, id);
       return conversation ? { id: conversation.id, ...(conversation.projectId ? { projectId: conversation.projectId } : {}) } : undefined;
     },
+    picture: (url, leaving) => fetchPicture(url, leaving),
   }));
   tenant.use('/api/share', shareRouter({ files: fileService }));
   tenant.use('/api/artifacts', artifactsRouter({ artifacts: deps.files.artifacts }));

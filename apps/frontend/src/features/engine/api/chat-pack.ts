@@ -14,7 +14,7 @@ export const chatPackKeys = {
  * ── DUPLICATED, KNOWINGLY ──
  * Authority: `ConversationNotice` and `MessageAuthor` in apps/backend/src/engine/lib/conversations.ts.
  */
-export type NoticeKind = 'preview-ready' | 'release-live' | 'release-failed' | 'tree-quiet' | 'leaf-failed' | 'secret-needed' | 'workspace-ready' | 'workspace-waiting' | 'workspace-failed' | 'client-database-awaited' | 'alert-firing' | 'alert-resolved' | 'run-revoked'
+export type NoticeKind = 'preview-ready' | 'release-live' | 'release-failed' | 'tree-quiet' | 'leaf-failed' | 'secret-needed' | 'workspace-ready' | 'workspace-waiting' | 'workspace-failed' | 'client-database-awaited' | 'alert-firing' | 'alert-resolved' | 'run-revoked' | 'design-changed' | 'design-approved' | 'design-taken-back'
 export type NoticeAction = 'open-preview' | 'open-app' | 'cut-over' | 'open-tree' | 'open-story' | 'enter-secret' | 'open-workspace' | 'open-settings' | 'open-monitoring'
 
 export interface ConversationNotice {
@@ -28,8 +28,18 @@ export interface ConversationNotice {
 
 export type MessageAuthor = { kind: 'person'; id: string } | { kind: 'agent'; slug: string } | { kind: 'platform' }
 
+export interface MessageReaction {
+  emoji: string;
+  count: number;
+  mine: boolean;
+  names: string[];
+}
+
 export interface ChatConversationMessage {
   id?: string | undefined;
+  reactions?: MessageReaction[] | undefined;
+  editedAt?: string | undefined;
+  deletedAt?: string | undefined;
   role: 'user' | 'assistant' | 'notice';
   author?: MessageAuthor | undefined;
   authorName?: string | undefined;
@@ -49,6 +59,7 @@ export interface ChatConversationMessage {
     child?: ChildSteps | undefined;
   }> | undefined;
   interruptedReason?: string | undefined;
+  hidden?: 'builds' | undefined;
 }
 
 export interface ChatConversation {
@@ -68,7 +79,7 @@ export interface ChatConversation {
   branchId?: string | undefined;
   mcpServers?: string[] | undefined;
   projectId?: string | undefined;
-  liveTurn?: { runId: string; startedAt: string; unknown?: string | undefined } | undefined;
+  liveTurn?: { runId: string; startedAt: string; unknown?: string | undefined; hidden?: 'builds' | undefined } | undefined;
   messages?: ChatConversationMessage[] | undefined;
 }
 
@@ -99,6 +110,27 @@ export const createChatConversation = (title?: string, binding: ConversationBind
     ...(binding.treeId ? { treeId: binding.treeId } : {}),
     ...(binding.projectId ? { projectId: binding.projectId } : {}),
   }).then((r) => r.data);
+
+export interface SinceLastHere {
+  at: string;
+  messageId: string;
+  messages: number;
+}
+
+export const markRoomRead = (conversationId: string, upTo?: string): Promise<SinceLastHere | undefined> =>
+  api.post<{ since?: SinceLastHere }>(apiPath`/conversations/${conversationId}/read`, upTo === undefined ? {} : { upTo }).then((r) => r.data.since);
+
+export const reactToMessage =(conversationId: string, messageId: string, emoji: string): Promise<void> =>
+  api.put(apiPath`/conversations/${conversationId}/messages/${messageId}/reactions/${emoji}`, {}).then(() => undefined);
+
+export const unreactToMessage = (conversationId: string, messageId: string, emoji: string): Promise<void> =>
+  api.delete(apiPath`/conversations/${conversationId}/messages/${messageId}/reactions/${emoji}`).then(() => undefined);
+
+export const editMessage = (conversationId: string, messageId: string, content: string): Promise<void> =>
+  api.patch(apiPath`/conversations/${conversationId}/messages/${messageId}`, { content }).then(() => undefined);
+
+export const deleteMessage = (conversationId: string, messageId: string): Promise<void> =>
+  api.delete(apiPath`/conversations/${conversationId}/messages/${messageId}`).then(() => undefined);
 
 export const deleteChatConversation = (id: string): Promise<void> =>
   api.delete(apiPath`/conversations/${id}`).then(() => undefined);

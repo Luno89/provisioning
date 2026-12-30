@@ -365,7 +365,7 @@ export const whereItRuns: BuiltInNode = {
     kind: 'where-it-runs',
     title: 'Where It Runs',
     category: 'control',
-    describe: 'Leaves through machine when this run\'s agent works on the person\'s machine (a machine picked for the run, for its tree, or as where the agent runs in the Studio), and through model when a model of theirs does the work. A procedure branches here so an agent on a machine does the same work its model would, with the steps around it unchanged.',
+    describe: 'Leaves through machine when this run\'s agent works on the person\'s machine (a machine picked for the run, for its tree, or as where the agent runs, set on Agents), and through model when a model of theirs does the work. A procedure branches here so an agent on a machine does the same work its model would, with the steps around it unchanged.',
     role: 'step',
     inputs: [{ name: 'persona', type: 'persona', describe: 'The agent whose own "Runs on" counts when nothing was picked for this run.' }],
     outputs: [{ name: 'machine', type: 'text', describe: 'The machine and agent picked, when it is one.' }],

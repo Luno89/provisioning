@@ -9,6 +9,7 @@ const FIELD_SEEN_WITH: Readonly<Record<Declared<ProjectMetadata>, ProjectAction 
   name: 'see',
   giteaOwner: 'see',
   giteaRepo: 'see',
+  usesPoints: 'see',
   autoDeployOnBuild: PROJECT_ASKS.readBuilds,
   ownerId: 'change',
   targetClusterId: 'change',
@@ -25,7 +26,6 @@ const FIELD_SEEN_WITH: Readonly<Record<Declared<ProjectMetadata>, ProjectAction 
   roles: 'change',
   createdAt: 'change',
   executionTarget: 'change',
-  executionApproval: 'change',
   webhookSecretEnc: 'nobody',
   infisicalReaderEnc: 'nobody',
 };

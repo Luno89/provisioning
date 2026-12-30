@@ -5,6 +5,8 @@ import { useShellStore } from '../../platform';
 import ChatSurface from './ChatSurface.js';
 import type { StoryAddress } from './Chat/ChatNotice.js';
 
+const CHAT_PAGE = { title: 'Chat', about: 'You and Koala, for what is not about one project. Each project has its own chat, where Koala already knows the work.' };
+
 function useSafeChatParams() {
   const router = useRouter({ warn: false });
   const getParams = (pathname = router?.state?.location?.pathname) => {
@@ -37,18 +39,25 @@ export default function ChatPage() {
 
   const handleOpenTree = (treeId: string) => {
     setView('projects');
-    window.location.hash = `#/projects/tree/${treeId}`;
+    window.location.hash = `#/projects/${treeId}/board`;
     if (navigate) {
-      void navigate({ to: '/projects/tree/$treeId', params: { treeId } });
+      void navigate({ to: '/projects/$projectId/$tab', params: { projectId: treeId, tab: 'board' } });
     }
   };
 
   const handleOpenStory = ({ treeId, branchId, leafId }: StoryAddress) => {
     setView('projects');
-    window.location.hash = `#/projects/tree/${treeId}/${branchId}/${leafId}`;
+    window.location.hash = `#/projects/${treeId}/board/${branchId}/${leafId}`;
     if (navigate) {
-      void navigate({ to: '/projects/tree/$treeId/$branchId/$leafId', params: { treeId, branchId, leafId } });
+      void navigate({ to: '/projects/$projectId/board/$branchId/$leafId', params: { projectId: treeId, branchId, leafId } });
     }
+  };
+
+  const handleOpenStoryChat = (address: string) => {
+    const path = address.replace(/^#/, '');
+    setView('projects');
+    window.location.hash = `#${path}`;
+    if (navigate) void navigate({ to: path as NonNullable<NavigateOptions['to']> });
   };
 
   const handleConversationChange = (convId: string | null) => {
@@ -65,6 +74,8 @@ export default function ChatPage() {
 
   return (
     <ChatSurface
+      page={CHAT_PAGE}
+      onOpenStoryChat={handleOpenStoryChat}
       conversationId={conversationId}
       onOpenTree={handleOpenTree}
       onOpenStory={handleOpenStory}

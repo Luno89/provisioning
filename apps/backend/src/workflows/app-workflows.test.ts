@@ -206,7 +206,7 @@ describe('removing an app', () => {
   });
 
   it('still removes the app when root will not remove its sign-in, and fails saying the app is gone and only its sign-in at root is left, and why', async () => {
-    const why = 'root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: run the command from My Machines again on the machine that holds your Koala';
+    const why = 'root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: run the command from Machines again on the machine that holds your Koala';
     temporal.answers.RevokeAppClientsActivity = () => { throw activityFailed(why); };
     await expect(executeDestroyAppWorkflow(DESTROY)).rejects.toThrow(`shop is gone from desk; only its sign-in at root is left, since root could not remove it: ${why}. Remove the app again once that is fixed`);
     expect(ran()).toEqual(['RevokeAppClientsActivity', 'DestroyAppActivity']);

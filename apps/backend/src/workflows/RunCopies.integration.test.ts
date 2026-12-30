@@ -184,6 +184,9 @@ describe('a run works from the copy it took when it started', () => {
     expect(new Set(ofHelper.map((one) => one.procedureId))).toEqual(new Set(['tool-rounds']));
     expect(new Set(ofHelper.map((one) => one.agentContentName)).size).toBe(1);
     expect(new Set(made.traces.map((one) => one.copyContentName))).toEqual(new Set([made.inputs[0]!.ticket.copy]));
+    for (const id of new Set(ofHelper.map((one) => one.runId))) {
+      expect(await made.process().copies.procedureOfRun(OWNER, id)).toMatchObject({ id: 'tool-rounds' });
+    }
   });
 
   it('keeps its copy across a new history and a worker that was restarted, and carries only the copy\'s name', async () => {

@@ -58,6 +58,8 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccess>> = {
   propose_work: project('propose'),
   propose_leaf_plan: project('propose'),
   propose_plan: project('propose', ['tree']),
+  propose_points: project(PROJECT_ASKS.workBoard),
+  show_design: project('ask'),
   propose_stories: project('propose'),
   propose_story_cancel: project('propose'),
   propose_story_change: project('propose'),
@@ -108,6 +110,21 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccess>> = {
   check_procedure: self('see', 'procedure'),
   save_procedure: self('change', 'procedure'),
 };
+
+const TELLS_WHAT_IS_LIVE: ReadonlySet<string> = new Set(['app_drift']);
+
+export const tellsOfBuilds = (tool: string): boolean => {
+  const access = TOOL_ACCESS[tool];
+  return TELLS_WHAT_IS_LIVE.has(tool) || (access?.on === 'project' && access.action === PROJECT_ASKS.readBuilds);
+};
+
+const THROUGH_KOALAS_SERVER = /^(?:mcp__koala__|koala[_./])(\w+)$/;
+
+export function callTellsOfBuilds({ name, args }: { name: string; args: string }): boolean {
+  if (tellsOfBuilds(name)) return true;
+  const served = name in TOOL_ACCESS ? undefined : THROUGH_KOALAS_SERVER.exec(args.trim().split(/\s/)[0] ?? '')?.[1];
+  return served !== undefined && tellsOfBuilds(served);
+}
 
 export const OWN_TOOL_ACCESS: ToolAccess = self('change', 'tool');
 
@@ -240,6 +257,8 @@ export const TOOL_SOURCES: Readonly<Record<string, SourceClass>> = {
   propose_work: NONE,
   propose_leaf_plan: NONE,
   propose_plan: NONE,
+  propose_points: NONE,
+  show_design: NONE,
   propose_stories: NONE,
   propose_story_cancel: NONE,
   propose_story_change: NONE,

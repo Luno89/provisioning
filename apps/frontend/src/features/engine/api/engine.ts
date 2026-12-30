@@ -192,6 +192,11 @@ export async function startRun(input: {
   return data
 }
 
+export const DEFAULT_CHAT_AGENT = 'koala'
+
+export const askKoalaIn = (conversationId: string, message: string): Promise<StartedRun> =>
+  startRun({ agent: DEFAULT_CHAT_AGENT, message, inputs: { conversationId }, conversationId, messageId: crypto.randomUUID() })
+
 export type ChatModel = { modelId: string } | { problem: string }
 
 export const chatModelKeys = {

@@ -104,7 +104,7 @@ describe('the models a tree works with', () => {
     renderIt()
 
     expect(await screen.findAllByText('Its own: [TabbyAPI] Qwen3.8-27B · Tabbyapi-Production')).toHaveLength(2)
-    expect(screen.getByText('Always runs on its machine (set in the Studio)')).toBeInTheDocument()
+    expect(screen.getByText('Always runs on its machine (set on Agents)')).toBeInTheDocument()
     expect(screen.getAllByText('Change')).toHaveLength(2)
 
     fireEvent.click(screen.getAllByText('Change')[1]!)

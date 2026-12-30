@@ -1,4 +1,4 @@
-import { refusedSaid, waitingSaid, type AskRefused, type DependencyWait } from '../../infrastructure';
+import { refusedSaid, waitingSaid, type AskRefused, type DependencyWait } from '../../apps';
 import { Clock, Loader2, CheckCircle2, XCircle, Terminal, Rocket, type LucideIcon } from 'lucide-react';
 
 export interface PipelineRun {

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { io } from 'socket.io-client'
-import { disconnectShared, getSocket, onRefused, pauseShared, reconnectSocket } from './socket'
+import { disconnectShared, followConnection, getSocket, onRefused, pauseShared, reconnectSocket, sayNow } from './socket'
 
 beforeEach(() => { disconnectShared() })
 
@@ -33,6 +33,42 @@ describe('the shared socket after signing in', () => {
     reconnectSocket()
 
     expect(socket.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe('what a page says of itself on the shared socket', () => {
+  it('is said only while connected, since what is true now would be old by the time a lost connection is back', () => {
+    const socket = { connected: false, connect: vi.fn(), on: vi.fn(), off: vi.fn(), disconnect: vi.fn(), emit: vi.fn() }
+    vi.mocked(io).mockReturnValueOnce(socket as never)
+
+    sayNow('say-typing', { typing: true })
+    expect(socket.emit).not.toHaveBeenCalled()
+    socket.connected = true
+    sayNow('say-typing', { typing: false })
+
+    expect(socket.emit.mock.calls).toEqual([['say-typing', { typing: false }]])
+  })
+
+  it('can be said again each time the connection comes back, until the page stops following it', () => {
+    const listening = new Map<string, Set<() => void>>()
+    const of = (event: string) => listening.get(event) ?? new Set<() => void>()
+    const socket = {
+      connected: true, connect: vi.fn(), disconnect: vi.fn(),
+      on: (event: string, listener: () => void) => { listening.set(event, of(event).add(listener)) },
+      off: (event: string, listener: () => void) => { of(event).delete(listener) },
+    }
+    vi.mocked(io).mockReturnValueOnce(socket as never)
+    const heard: string[] = []
+    const happens = (event: string) => { for (const listener of of(event)) listener() }
+
+    const stop = followConnection({ connected: () => heard.push('connected'), dropped: () => heard.push('dropped') })
+    happens('disconnect')
+    happens('connect')
+    stop()
+    happens('disconnect')
+    happens('connect')
+
+    expect(heard).toEqual(['dropped', 'connected'])
   })
 })
 

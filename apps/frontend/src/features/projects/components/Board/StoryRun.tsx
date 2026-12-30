@@ -8,8 +8,8 @@ import { groupPathIn } from '../../../engine'
 import { roundsFrom, shownArgs, type Round } from '../../../engine'
 import { ProcedureCanvas } from '../../../engine'
 import { useQuery } from '@tanstack/react-query'
-import { canvasContextFor } from '../../../engine'
-import { procedureKeys } from '../../../engine'
+import { canvasContextFor, type CanvasContext } from '../../../engine'
+import { storyReadKeys, type RunDrawing } from '../../api/story-reads'
 import { engineKeys } from '../../../engine'
 import { RunControls, StopRun } from '../../../engine'
 import { RunEnded, RunSignals, endingOf } from '../../../engine'
@@ -32,7 +32,7 @@ export function StoryRun({ run, turnId, events }: { run: RunInstance; turnId: st
   return (
     <section className="space-y-2" data-testid="story-run">
       <RunEnded ending={endingOf(endings.data, run.runId)} />
-      <RunSignals runId={run.runId} />
+      {source.can('see-owners-records') && <RunSignals runId={run.runId} />}
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <span className="font-mono rounded bg-[var(--bark-800)] px-2 py-0.5 text-slate-300">{run.agentId ?? 'run'} · {run.loopId ?? 'procedure'}</span>
         {run.currentNode && !run.finished && (
@@ -48,26 +48,30 @@ export function StoryRun({ run, turnId, events }: { run: RunInstance; turnId: st
         {runs && <StopRun run={run} />}
       </div>
       {runs && <RunControls run={run} inTree />}
-      {run.loopId && <RunProcedure procedureId={run.loopId} turnId={turnId} current={run.finished ? undefined : run.currentNode} events={events} />}
+      {run.loopId && <RunProcedure procedureId={run.loopId} runId={run.runId} turnId={turnId}current={run.finished ? undefined : run.currentNode} events={events} />}
       <Rounds events={events} live={!run.finished} />
     </section>
   )
 }
 
-function RunProcedure({ procedureId, turnId, current, events }: { procedureId: string; turnId: string; current: string | undefined; events: readonly EngineEvent[] }) {
+const contextOf = ({ operations, groups, withheld }: RunDrawing): CanvasContext =>
+  ({ ...canvasContextFor([{ id: 'run', title: '', describe: '', version: '', operations, groups }]), withheld })
+
+function RunProcedure({ procedureId, runId, turnId, current, events }: { procedureId: string; runId: string; turnId: string; current: string | undefined; events: readonly EngineEvent[] }) {
   const source = useWorkSource()
-  const stored = useQuery({ queryKey: keyedBy(source, procedureKeys.one(procedureId)), queryFn: () => source.getProcedure(procedureId, turnId) })
-  const context = useQuery({ queryKey: keyedBy(source, engineKeys.extensions()), queryFn: async () => canvasContextFor(await source.listExtensions()), staleTime: Infinity })
+  const drawing = useQuery({ queryKey: keyedBy(source, storyReadKeys.drawing(turnId, runId)), queryFn: () => source.getRunDrawing(turnId, runId), staleTime: Infinity })
   const [chosen, setChosen] = useState<string[]>([])
   const [follow, setFollow] = useState(true)
-  const procedure = stored.data?.procedure
-  const unread = unreadOf({ ...(stored.isError && isMissing(stored.error) ? {} : { [`procedure ${procedureId}`]: stored }), 'platform\'s operations': context })
+  const procedure = drawing.data?.procedure
+  const context = useMemo(() => drawing.data && contextOf(drawing.data), [drawing.data])
+  const gone = drawing.isError && isMissing(drawing.error)
+  const unread = gone ? undefined : unreadOf({ [`procedure ${procedureId}`]: drawing })
 
   const followed = useMemo(() => {
-    if (!current || !procedure || !context.data) return []
-    const at = groupPathIn(procedure, current, context.data)
+    if (!current || !procedure || !context) return []
+    const at = groupPathIn(procedure, current, context)
     return at && nodeAtDepth(current, at) ? at : []
-  }, [current, procedure, context.data])
+  }, [current, procedure, context])
   const path = follow ? followed : chosen
   const key = statesKey(statesFromEvents(events, path))
   const states = useMemo(() => statesFromKey(key), [key])
@@ -93,19 +97,20 @@ function RunProcedure({ procedureId, turnId, current, events }: { procedureId: s
         </label>
       </div>
       <div className="flex h-[26rem] flex-col overflow-hidden rounded border border-[var(--bark-700)]" data-testid="story-run-procedure">
-        {(stored.isPending || context.isPending) && (
+        {drawing.isPending && (
           <p className="flex h-full items-center justify-center gap-2 text-xs text-slate-500">
             <Loader2 size={14} className="animate-spin" aria-hidden="true" /> Opening {procedureId}…
           </p>
         )}
-        {stored.isError && isMissing(stored.error) && (
-          <p className="flex h-full items-center justify-center text-xs text-rose-400">The procedure "{procedureId}" is not here any more, so it cannot be drawn.</p>
+        {gone && (
+          <p className="flex h-full items-center justify-center px-3 text-center text-xs text-slate-400">Koala no longer keeps the copy of "{procedureId}" this run worked by, so it cannot be drawn.</p>
         )}
         {unread && <ReadFailed unread={unread} className={nothingRead(unread) ? 'h-full justify-center' : 'p-2'} />}
-        {procedure && context.data && (
+        {procedure && context && (
           <div className="min-h-0 flex-1">
           <ReactFlowProvider>
             <ProcedureCanvas
+              context={context}
               procedure={procedure}
               path={path}
               problems={[]}
@@ -122,6 +127,7 @@ function RunProcedure({ procedureId, turnId, current, events }: { procedureId: s
           </div>
         )}
       </div>
+      {drawing.data?.withheld && <p className="text-[11px] text-slate-500">What each step is told and set to is kept to their owner.</p>}
     </div>
   )
 }

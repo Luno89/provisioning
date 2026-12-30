@@ -53,7 +53,7 @@ describe('setting up the agents on a machine as it joins', () => {
       '- Claude Code is installed, but it speaks ACP through @agentclientprotocol/claude-agent-acp, which is not installed',
       '- Codex is installed, but it speaks ACP through @agentclientprotocol/codex-acp, which is not installed',
       '- Goose is not installed here, and Koala can install it',
-      '- Install Codex, Goose later with Install adapter on My Machines.',
+      '- Install Codex, Goose later with Install adapter on Machines.',
       'ok Claude Code (claude-agent-acp) 1.0.0, through @agentclientprotocol/claude-agent-acp',
     ]);
   });
@@ -62,7 +62,7 @@ describe('setting up the agents on a machine as it joins', () => {
     const { installs, asked, lines } = await run('none', ['claude']);
     expect(installs).toEqual([]);
     expect(asked).toEqual([]);
-    expect(lines.at(-1)).toBe('- Install Claude Code, Goose later with Install adapter on My Machines.');
+    expect(lines.at(-1)).toBe('- Install Claude Code, Goose later with Install adapter on Machines.');
   });
 
   it('installs every adapter when told all, and says which one failed and why', async () => {

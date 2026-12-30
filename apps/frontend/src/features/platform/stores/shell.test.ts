@@ -18,15 +18,15 @@ afterEach(() => { vi.restoreAllMocks() })
 
 describe('changing the view', () => {
   it('writes the hash, without anything having to remember to', () => {
-    useShellStore.getState().setView('infrastructure')
-    expect(useShellStore.getState().view).toBe('infrastructure')
-    expect(window.location.hash).toContain('infrastructure')
+    useShellStore.getState().setView('machines')
+    expect(useShellStore.getState().view).toBe('machines')
+    expect(window.location.hash).toContain('machines')
   })
 
   it('does nothing when the view is already current', () => {
-    useShellStore.getState().setView('infrastructure')
+    useShellStore.getState().setView('machines')
     const before = window.history.length
-    useShellStore.getState().setView('infrastructure')
+    useShellStore.getState().setView('machines')
     expect(window.history.length).toBe(before)
   })
 
@@ -38,10 +38,10 @@ describe('changing the view', () => {
   })
 
   it('goes to a path within a view, even from that view', () => {
-    setHash('#/studio/agents')
-    useShellStore.setState({ view: 'studio' })
-    useShellStore.getState().setView('studio', ['models'])
-    expect(window.location.hash).toBe('#/studio/models')
+    setHash('#/agents')
+    useShellStore.setState({ view: 'agents' })
+    useShellStore.getState().setView('agents', ['tools'])
+    expect(window.location.hash).toBe('#/agents/tools')
   })
 
   it('accepts every view the shell knows about', () => {
@@ -62,10 +62,24 @@ describe('back and forward', () => {
   it('follows the URL without pushing a new entry for a move the user already made', () => {
     const stop = startHistorySync()
     try {
-      useShellStore.getState().setView('infrastructure')
-      setHash('#/temporal')
+      useShellStore.getState().setView('machines')
+      setHash('#/activity')
       window.dispatchEvent(new PopStateEvent('popstate'))
-      expect(useShellStore.getState().view).toBe('temporal')
+      expect(useShellStore.getState().view).toBe('activity')
+    } finally {
+      stop()
+    }
+  })
+
+  it('is on Home at an address that names no view Koala has, Infrastructure\'s among them', () => {
+    const stop = startHistorySync()
+    try {
+      for (const gone of ['#/infrastructure', '#/temporal', '#/nonsense']) {
+        useShellStore.getState().setView('machines')
+        setHash(gone)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+        expect(useShellStore.getState().view, gone).toBe('home')
+      }
     } finally {
       stop()
     }
@@ -74,9 +88,9 @@ describe('back and forward', () => {
   it('stops listening when told to', () => {
     const stop = startHistorySync()
     stop()
-    setHash('#/mesh')
+    setHash('#/machines')
     window.dispatchEvent(new PopStateEvent('popstate'))
-    expect(useShellStore.getState().view).not.toBe('mesh')
+    expect(useShellStore.getState().view).not.toBe('machines')
   })
 })
 
@@ -125,5 +139,30 @@ describe('who is signed in when the page opens', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+})
+
+describe('the phone\'s More list', () => {
+  beforeEach(() => { useShellStore.getState().closeMore() })
+
+  it('starts closed', async () => {
+    vi.resetModules()
+    const fresh = await import('./shell')
+    expect(fresh.useShellStore.getState().moreOpen).toBe(false)
+  })
+
+  it('opens when More is pressed and closes when it is pressed again', () => {
+    useShellStore.getState().toggleMore()
+    expect(useShellStore.getState().moreOpen).toBe(true)
+    useShellStore.getState().toggleMore()
+    expect(useShellStore.getState().moreOpen).toBe(false)
+  })
+
+  it('closes when told to, and stays closed when it already was', () => {
+    useShellStore.getState().toggleMore()
+    useShellStore.getState().closeMore()
+    expect(useShellStore.getState().moreOpen).toBe(false)
+    useShellStore.getState().closeMore()
+    expect(useShellStore.getState().moreOpen).toBe(false)
   })
 })

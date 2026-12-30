@@ -9,7 +9,6 @@ export type DeployRequest = RequestedAppSettings & {
   clusterId?: string;
   strategy?: Field<'strategy'>;
   appType?: string;
-  modules?: string[];
   storage?: Record<string, string>;
   webRepo?: string;
   webTag?: string;
@@ -26,7 +25,7 @@ export type DeployRequest = RequestedAppSettings & {
   gitappImageTag?: string;
 };
 
-type Kind = 'text' | 'number' | 'flag' | 'texts' | 'textRecord' | readonly string[];
+type Kind = 'text' | 'number' | 'flag' | 'textRecord' | readonly string[];
 
 const STRATEGIES = ['helm', 'native'] as const satisfies readonly Field<'strategy'>[];
 const GPU_VENDORS = ['nvidia', 'amd'] as const satisfies readonly Field<'vllmGpuVendor'>[];
@@ -62,7 +61,7 @@ export const APP_SETTINGS: { [K in keyof Required<AppSettings>]: Kind } = {
 const KINDS: { [K in keyof Required<DeployRequest>]: Kind } = {
   ...REQUESTED_SETTINGS,
   id: 'text', name: 'text', namespace: 'text', clusterId: 'text', strategy: STRATEGIES, appType: 'text',
-  modules: 'texts', storage: 'textRecord',
+  storage: 'textRecord',
   webRepo: 'text', webTag: 'text', odooRepo: 'text', odooTag: 'text', dbRepo: 'text', dbTag: 'text', pgRepo: 'text', pgTag: 'text', url: 'text',
   openWebuiTargetId: 'text', hermesTargetId: 'text', gitappProjectId: 'text', gitappImageTag: 'text',
 };
@@ -98,14 +97,12 @@ function valueOf(key: string, kind: Kind, value: unknown): unknown {
   } else if (kind === 'flag') {
     if (typeof value === 'boolean') return value;
     if (value === 'true' || value === 'false') return value === 'true';
-  } else if (kind === 'texts') {
-    if (Array.isArray(value) && value.every((entry) => typeof entry === 'string')) return value;
   } else if (kind === 'textRecord') {
     if (typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((entry) => typeof entry === 'string')) return value;
   } else if (typeof value === 'string' && kind.includes(value)) {
     return value;
   }
-  const wanted = typeof kind === 'string' ? { text: 'text', number: 'a number', flag: 'true or false', texts: 'a list of text', textRecord: 'names with text values' }[kind] : `one of ${kind.join(', ')}`;
+  const wanted = typeof kind === 'string' ? { text: 'text', number: 'a number', flag: 'true or false', textRecord: 'names with text values' }[kind] : `one of ${kind.join(', ')}`;
   throw new DeployRequestProblem(`${key} should be ${wanted}, not ${JSON.stringify(value)}`);
 }
 
@@ -166,6 +163,9 @@ export function deployRequestOf(fields: Record<string, unknown>): DeployRequest 
   }
   const pinned = pinnedBuildRefusal(fields.appType, fields);
   if (pinned) throw new DeployRequestProblem(pinned);
+  if (sentAny(fields, ['modules']) && !(Array.isArray(fields.modules) && fields.modules.length === 0)) {
+    throw new DeployRequestProblem('Koala builds no modules into an app\'s image, which no cluster it reaches could pull; release the modules through the project\'s repository instead');
+  }
   const request: Record<string, unknown> = {};
   for (const [key, kind] of Object.entries(KINDS) as [keyof DeployRequest, Kind][]) {
     const value = valueOf(key, kind, fields[key]);

@@ -132,7 +132,7 @@ async function main(): Promise<void> {
   madeCookie = sessionFrom(exchange.setCookies) ?? '';
   });
 
-  steps.dependent('second-machine-joins', 'a second machine of the owner\'s, with no Node.js, a coding agent that speaks ACP (gemini), and Claude Code and Codex without their adapters, runs the command from their Koala\'s My Machines: it joins the mesh, brings Koala\'s own Node.js, lists the agents it found without installing an adapter (--adapters none), and runs as a service that starts with the machine', async () => {
+  steps.dependent('second-machine-joins', 'a second machine of the owner\'s, with no Node.js, a coding agent that speaks ACP (gemini), and Claude Code and Codex without their adapters, runs the command from their Koala\'s Machines: it joins the mesh, brings Koala\'s own Node.js, lists the agents it found without installing an adapter (--adapters none), and runs as a service that starts with the machine', async () => {
   const machineVm = await labMachineVm(`mesh-mach-${STAMP}`, root, { memoryMB: 6144, diskGB: 20, address: MACHINE_LAN, keep, reboots: true });
   madeMachineVm = machineVm;
   await login(machineVm, 'mkdir -p ~/.aws && echo made-up-cloud-key > ~/.aws/credentials && echo made-up-note > ~/notes.txt');
@@ -151,7 +151,7 @@ async function main(): Promise<void> {
   assert.match(installed, /it starts when this machine starts, without you logging in/);
   assert.doesNotMatch(installed, /KOALA_DEVICE_TOKEN|"token"/);
   assert.match(installed, /✓ Gemini CLI \(Stub Agent\) 1\.2\.3/);
-  assert.match(installed, /Install Claude Code, Codex, Goose later with Install adapter on My Machines\./);
+  assert.match(installed, /Install Claude Code, Codex, Goose later with Install adapter on Machines\./);
   assert.equal((await login(machineVm, 'stat -c %a ~/.config/koala/machine.json')).trim(), '600');
   const settings = JSON.parse(await login(machineVm, 'cat ~/.config/koala/machine.json')) as { deviceId: string };
   madeInstalled = installed;
@@ -168,20 +168,20 @@ async function main(): Promise<void> {
   assert.equal(joined.agents.find((agent) => agent.id === 'gemini')?.version, '1.2.3');
   const first = await served();
   assert.equal((await agentOnMachine()).bundle, first, 'the join did not record the bundle it installed');
-  assert.deepEqual((await until('My Machines saying its agent is up to date', updateIs('current'), goneOr(updateFailed))).agentUpdate, { state: 'current', current: first, running: first });
+  assert.deepEqual((await until('Machines saying its agent is up to date', updateIs('current'), goneOr(updateFailed))).agentUpdate, { state: 'current', current: first, running: first });
   note(`its agent is ${first.slice(0, 12)}, the bundle its Koala serves`);
   madeJoined = joined;
   madeFirst = first;
   });
 
-  steps.independent('agents-in-bubblewrap', 'the machine\'s agent, started by Koala, sees its own sign-in folder and an ordinary file of the home, which it cannot change, and neither the cluster\'s settings, sudo\'s rules, the machine\'s sockets, a cloud key in the home nor Koala\'s own settings, and can gain no privileges; My Machines says it runs in bubblewrap and what is hidden', async () => {
+  steps.independent('agents-in-bubblewrap', 'the machine\'s agent, started by Koala, sees its own sign-in folder and an ordinary file of the home, which it cannot change, and neither the cluster\'s settings, sudo\'s rules, the machine\'s sockets, a cloud key in the home nor Koala\'s own settings, and can gain no privileges; Machines says it runs in bubblewrap and what is hidden', async () => {
   const joined = made(madeJoined, 'the machine as it first connected');
   assert.equal(joined.agentsRefused, undefined);
   assert.equal(joined.agentsConfined, true, 'the machine did not say it confines its agents');
   assert.equal(await onMachine('ls -d /etc/rancher /etc/sudoers /run ~/.aws/credentials ~/.config/koala/machine.json | wc -l'), '5', 'the machine lacks a place the agent must not see, so its not seeing it would prove nothing');
   assert.deepEqual(JSON.parse(await onMachine('cat ~/.gemini/reached.json')), { places: ['notes.txt', '.gemini'], wroteNotes: 'EROFS', noNewPrivs: true });
   assert.equal(await onMachine('cat ~/notes.txt'), 'made-up-note');
-  for (const hidden of ['~/.aws', '~/.config/koala']) assert.ok(joined.agentsReach?.hidden.includes(hidden), `My Machines does not say ${hidden} is hidden: ${joined.agentsReach?.hidden.join(', ')}`);
+  for (const hidden of ['~/.aws', '~/.config/koala']) assert.ok(joined.agentsReach?.hidden.includes(hidden), `Machines does not say ${hidden} is hidden: ${joined.agentsReach?.hidden.join(', ')}`);
   });
 
   steps.dependent('restart', 'after the machine restarts, nobody logs in, and it connects again on its own', async () => {
@@ -208,16 +208,16 @@ async function main(): Promise<void> {
   assert.equal(claude.state, 'ready', `the adapter installed but ${claude.state}: ${claude.reason ?? ''}`);
   });
 
-  steps.dependent('old-agent-refused', `an agent from before machines joined through root (${BEFORE_SELF_UPDATE.slice(0, 9)}) cannot reach the Koala: it says to run the command again, and My Machines shows the machine offline`, async () => {
+  steps.dependent('old-agent-refused', `an agent from before machines joined through root (${BEFORE_SELF_UPDATE.slice(0, 9)}) cannot reach the Koala: it says to run the command again, and Machines shows the machine offline`, async () => {
   await inVm(machineVmOf(), 'cat > /tmp/old-agent.tgz', false, agentBefore(BEFORE_SELF_UPDATE).toString('base64'));
   await onMachine(`systemctl --user stop koala-machine && rm -rf ${AGENT_DIR} && mkdir -p ${AGENT_DIR} && base64 -d /tmp/old-agent.tgz | tar -xz -C ${AGENT_DIR} && cd ${AGENT_DIR} && PATH="$(dirname ${NODE_ON_VM}):$PATH" npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null && systemctl --user start koala-machine`);
-  const tooOld = await until('My Machines showing the machine offline', async () => { const found = await mine(); return found?.online === false ? found : waiting(found ? 'it is still online' : 'it is not listed'); }, gone);
+  const tooOld = await until('Machines showing the machine offline', async () => { const found = await mine(); return found?.online === false ? found : waiting(found ? 'it is still online' : 'it is not listed'); }, gone);
   const oldSaid = await until('the old agent saying what to do', async () => {
     const log = await onMachine('journalctl --user -u koala-machine --no-pager -o cat -n 40 2>/dev/null || true');
-    return /run the command from My Machines/.test(log) ? log : waiting(`the last journal line is '${(log.trim().split('\n').pop() ?? '').slice(0, 200)}'`);
+    return /run the command from Machines/.test(log) ? log : waiting(`the last journal line is '${(log.trim().split('\n').pop() ?? '').slice(0, 200)}'`);
   }, gone);
   assert.equal((await agentOnMachine()).bundle, 'none');
-  note(`offline; it said: ${oldSaid.split('\n').find((line) => /run the command from My Machines/.test(line))?.trim()}`);
+  note(`offline; it said: ${oldSaid.split('\n').find((line) => /run the command from Machines/.test(line))?.trim()}`);
   madeTooOld = tooOld;
   });
 
@@ -240,13 +240,13 @@ async function main(): Promise<void> {
   madeMachine = machine;
   });
 
-  steps.dependent('mismatched-bundle-refused', 'Koala names a bundle its download does not match: the agent refuses it, keeps running as it is, and My Machines says why', async () => {
+  steps.dependent('mismatched-bundle-refused', 'Koala names a bundle its download does not match: the agent refuses it, keeps running as it is, and Machines says why', async () => {
   const first = made(madeFirst, 'the bundle the machine first ran');
   const before = await agentOnMachine();
   const named = 'f'.repeat(64);
   await backend(`printf '%s  machine-agent.tgz\\n' ${named} > "$DATA_DIR/machine-agent/machine-agent.tgz.sha256"`);
   await onMachine('systemctl --user restart koala-machine');
-  const refused = await until('My Machines saying the update failed', updateIs('failed'), gone);
+  const refused = await until('Machines saying the update failed', updateIs('failed'), gone);
   assert.equal(refused.agentUpdate?.current, named);
   assert.equal(refused.agentUpdate?.running, first);
   assert.match(refused.agentUpdate?.reason ?? '', /the agent Koala sent is not the one it named \(its sha256 is [0-9a-f]{12}, Koala named f{12}\)/);
@@ -262,7 +262,7 @@ async function main(): Promise<void> {
   madeKept = kept;
   });
 
-  steps.dependent('session-holds-update', 'a chat turn holds a session open on the machine\'s gemini when its Koala comes to serve a newer agent, which it names to the machine when the machine connects again: the agent keeps the session and waits, and My Machines says what it waits for', async () => {
+  steps.dependent('session-holds-update', 'a chat turn holds a session open on the machine\'s gemini when its Koala comes to serve a newer agent, which it names to the machine when the machine connects again: the agent keeps the session and waits, and Machines says what it waits for', async () => {
   const machine = made(madeMachine, 'the machine as it joined again');
   const first = made(madeFirst, 'the bundle the machine first ran');
   const held = await onKoala('/api/conversations', { method: 'POST', body: { title: 'A session held through an update' } });
@@ -284,7 +284,7 @@ async function main(): Promise<void> {
   await until('the Koala seeing the machine\'s connection gone', async () => ((await mine())?.online ? waiting('it is still online') : true), gone);
   await onMachine(`sudo iptables -D OUTPUT ${cut}`);
   const seen = new Set<string>();
-  const holdingUp = await until('My Machines saying the newer agent waits for the session', updateIs('waiting', seen), goneOr(updateFailed));
+  const holdingUp = await until('Machines saying the newer agent waits for the session', updateIs('waiting', seen), goneOr(updateFailed));
   assert.equal(holdingUp.agentUpdate?.current, newer);
   assert.ok(holdingUp.agentUpdate?.busyWith?.includes('a session of gemini'), JSON.stringify(holdingUp.agentUpdate));
   await sleep(10_000);
@@ -405,7 +405,7 @@ async function main(): Promise<void> {
   note(`books read on the Koala as ${health.state} (${JSON.stringify(health.numbers)}); stopped, ${fired.map((alert) => alert.name).join(', ')} fired for it and resolved once it answered`);
   });
 
-  steps.dependent('offline-deploy-waits', 'with the machine offline, a deploy waits and Needs attention says so; when it connects again the app deploys', async () => {
+  steps.dependent('offline-deploy-waits', 'with the machine offline, a deploy waits and Home says so under Needs you; when it connects again the app deploys', async () => {
   const machine = made(madeMachine, 'the machine as it joined again');
   await login(machineVmOf(), 'systemctl --user stop koala-machine');
   await until('the Koala seeing the machine offline', async () => {
@@ -414,9 +414,13 @@ async function main(): Promise<void> {
   }, gone);
   const notes = await deployOn('notes');
   madeNotes = notes;
-  const attention = await until('Needs attention naming the offline machine', async () => {
-    const overview = json<{ attention: Array<{ subject: { id: string }; state: string; reasons: string[] }> }>(await onKoala('/api/monitoring'));
-    return overview.attention.find((entry) => entry.subject.id === notes && entry.reasons.some((reason) => reason.includes('offline'))) ?? waiting(`attention names ${overview.attention.map((entry) => `${entry.subject.id}: ${entry.reasons.join('; ')}`).join(' | ').slice(0, 200) || 'nothing'}`);
+  const attention = await until('Home\'s Needs you naming the offline machine', async () => {
+    const home = json<{ needsYou: { lines: Array<{ kind: string; opens?: { kind: string; id?: string }; item?: { subject: { id: string }; state: string; reasons: string[] } }>; unread: Array<{ what: string; why: string }> } }>(await onKoala('/api/home'));
+    const health = home.needsYou.lines.flatMap((line) => (line.kind === 'health' && line.item ? [{ ...line.item, opens: line.opens }] : []));
+    const found = health.find((entry) => entry.subject.id === notes && entry.reasons.some((reason) => reason.includes('offline')));
+    if (!found) return waiting(`Needs you names ${health.map((entry) => `${entry.subject.id}: ${entry.reasons.join('; ')}`).join(' | ').slice(0, 200) || 'nothing'}${home.needsYou.unread.length ? `, and could not read ${home.needsYou.unread.map((unread) => `${unread.what} (${unread.why})`).join('; ')}` : ''}`);
+    assert.deepEqual(found.opens, { kind: 'app', id: notes }, 'the line does not lead to the app that waits');
+    return found;
   }, gone);
   note(`${attention.state}: ${attention.reasons.join('; ')}`);
   await login(machineVmOf(), 'systemctl --user start koala-machine');
@@ -477,6 +481,8 @@ async function main(): Promise<void> {
   const machineMeshIp = made(madeMachineMeshIp, 'the machine\'s mesh address');
   const projectsBefore = json<{ id: string; executionTarget?: { deviceId?: string } }[]>(await onKoala('/api/projects'));
   assert.ok(projectsBefore.some((project) => project.executionTarget?.deviceId === machine.id), 'the machine was added without a project');
+  const going = json<{ projects: { id: string }[] }>(await onKoala(`/api/mesh/local-agents/${machine.id}/removal`));
+  assert.deepEqual(going.projects.map((project) => project.id).sort(), projectsBefore.filter((project) => project.executionTarget?.deviceId === machine.id).map((project) => project.id).sort(), 'the warning before the removal does not name every project that goes with the machine');
   const removed = await onKoala(`/api/mesh/local-agents/${machine.id}`, { method: 'DELETE' });
   assert.equal(removed.status, 200, removed.body);
   await until('the machine\'s node leaving the mesh', async () => {

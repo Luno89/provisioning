@@ -76,7 +76,7 @@ const insteadOf = (appType: string | undefined, gpus: Parameters<typeof gpuCount
   return sentences.length ? sentences.join('; ') : undefined;
 };
 
-export const GPU_CDI_HINT = 'Run the command from My Machines again on it, which offers to install it (the NVIDIA Container Toolkit).';
+export const GPU_CDI_HINT = 'Run the command from Machines again on it, which offers to install it (the NVIDIA Container Toolkit).';
 
 const plural = (count: number, label?: string) => `${count} ${label ? `${label} ` : ''}GPU${count === 1 ? '' : 's'}`;
 
@@ -153,7 +153,7 @@ export function advertisedGpus(nodes: unknown, resource: string): number {
 export type GpuPluginState = { state: 'ready' } | { state: 'waiting'; reason: string } | { state: 'failed'; reason: string };
 
 const DRIVER_ADVICE: Record<GpuVendor, { missing: RegExp; advice: (again: string) => string }> = {
-  nvidia: { missing: /no runtime for "nvidia"|\/dev\/nvidia|NVML|libnvidia/, advice: (again) => `Run the command from My Machines again on it, which offers to install NVIDIA's CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then ${again}.` },
+  nvidia: { missing: /no runtime for "nvidia"|\/dev\/nvidia|NVML|libnvidia/, advice: (again) => `Run the command from Machines again on it, which offers to install NVIDIA's CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then ${again}.` },
   amd: { missing: /\/dev\/kfd|\/dev\/dri|\/sys\/class\/kfd/, advice: () => 'Restart k3s on it once the AMD kernel driver is loaded.' },
 };
 

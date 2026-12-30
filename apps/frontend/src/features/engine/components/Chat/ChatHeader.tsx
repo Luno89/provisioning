@@ -3,6 +3,8 @@ import {
   History, ChevronDown, Plus
 } from 'lucide-react';
 import type { ChatConversation } from '../../api/chat-pack.js';
+import { Button } from '../../../../shared/components/Button';
+import { PageHeader } from '../../../../shared/components/PageHeader';
 
 export interface ChatHeaderProps {
   hideSidebar?: boolean | undefined;
@@ -15,7 +17,10 @@ export interface ChatHeaderProps {
   onNewChat?: () => void;
   isCreatingChat?: boolean;
   actions?: ReactNode;
+  page?: ChatPageHeading | undefined;
 }
+
+export interface ChatPageHeading { title: string; about: string }
 
 export function ChatHeader({
   hideSidebar = false,
@@ -28,13 +33,29 @@ export function ChatHeader({
   onNewChat,
   isCreatingChat = false,
   actions,
+  page,
 }: ChatHeaderProps) {
   const [showDropdown, setShowDropdown] = useState(false);
 
   return (
+    <>
+    {page && (
+      <div className="flex-none px-6 pt-5 max-[760px]:px-4">
+        <PageHeader
+          title={page.title}
+          about={page.about}
+          action={(
+            <>
+              {onToggleHistory && <Button onClick={onToggleHistory}>History</Button>}
+              {onNewChat && <Button look="primary" onClick={onNewChat} disabled={isCreatingChat}>New chat</Button>}
+            </>
+          )}
+        />
+      </div>
+    )}
     <div className="flex-none flex items-center justify-between gap-3 px-4 py-2.5 bg-[var(--bark-900,#111814)] border-b border-[var(--bark-800,#1b2620)] select-none font-sans">
       <div className="flex items-center gap-2">
-        {!hideSidebar && onToggleHistory && (
+        {!page && !hideSidebar && onToggleHistory && (
           <button
             type="button"
             aria-label="Toggle history"
@@ -98,7 +119,7 @@ export function ChatHeader({
       </div>
 
       <div className="flex items-center gap-2">
-        {onNewChat && (
+        {!page && onNewChat && (
           <button
             type="button"
             onClick={onNewChat}
@@ -111,5 +132,6 @@ export function ChatHeader({
         )}
       </div>
     </div>
+    </>
   );
 }

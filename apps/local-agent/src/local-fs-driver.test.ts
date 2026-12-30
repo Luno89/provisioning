@@ -49,7 +49,7 @@ describe('an agent working on files in one project of a machine', () => {
     await fs.writeFile(path.join(root, 'project/src/private/plan.md'), 'PRIVATE');
     await fs.symlink('src/private', path.join(root, 'project/way-in'));
     const driver = createLocalFsDriver({ rootDir: root, deviceId: 'tallgeese', scope: { path: 'project' }, hides: async () => [path.join(root, 'project/src/private')] });
-    const refused = 'which you hid on this machine in My Machines';
+    const refused = 'which you hid on this machine under Machines';
     await expect(driver.readFile('src/private/plan.md')).rejects.toThrow(refused);
     await expect(driver.readFile('way-in/plan.md')).rejects.toThrow(refused);
     await expect(driver.writeFile('src/private/new.md', 'x')).rejects.toThrow(refused);

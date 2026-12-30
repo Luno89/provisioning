@@ -56,6 +56,25 @@ export const attachmentName = (name: string): string => {
   return clean === '' || clean === '.' || clean === '..' ? 'file' : clean
 }
 
+const readableName = (part: string): string => {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part
+  }
+}
+
+export function gifLink(text: string): { url: string; name: string } | undefined {
+  const url = text.trim()
+  if (/\s/.test(url) || !/^https?:\/\//i.test(url) || !URL.canParse(url)) return undefined
+  const last = new URL(url).pathname.split('/').pop() ?? ''
+  return /.\.gif$/i.test(last) ? { url, name: readableName(last) } : undefined
+}
+
+const SHOWN_PICTURE = /^image\/(png|jpeg|gif|webp|avif|bmp)$/
+
+export const isShownPicture = (attachment: Pick<MessageAttachment, 'type'>): boolean => SHOWN_PICTURE.test(attachment.type ?? '')
+
 export interface AttachmentPlace {
   scope: Exclude<FileScope, { kind: 'mine' }>
   path: string

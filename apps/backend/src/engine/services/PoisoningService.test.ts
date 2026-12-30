@@ -13,7 +13,7 @@ describe('a sandbox the egress proxy kept refusing', () => {
     await poisoning.refused(refusals('run-1'));
     await poisoning.refused(refusals('conversation-c1'));
     expect(await poisoning.tellNew()).toBe(2);
-    expect(push).toHaveBeenCalledWith('owner', expect.objectContaining({ title: 'Koala: A sandbox kept asking for places it may not reach', body: 'the sandbox of run run-1 (executor) was refused 10 times by the egress proxy: evil.example:443 (10)', path: '/infrastructure' }));
+    expect(push).toHaveBeenCalledWith('owner', expect.objectContaining({ title: 'Koala: A sandbox kept asking for places it may not reach', body: 'the sandbox of run run-1 (executor) was refused 10 times by the egress proxy: evil.example:443 (10)', path: '/home' }));
     expect(push).toHaveBeenCalledWith('owner', expect.objectContaining({ path: '/chat/c1' }));
     expect(mail).toHaveBeenCalledTimes(2);
     const open = await poisoning.list('owner', { open: true, runIds: ['run-1'] });

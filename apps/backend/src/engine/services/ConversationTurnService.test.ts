@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { ConversationTurnService, ENDED_UNSAVED } from './ConversationTurnService.js';
-import type { Conversation } from '../lib/conversations.js';
+import { closeTurn, type Conversation, openTurn } from '../lib/conversations.js';
 import type { TurnLogEntry } from '../lib/turn-log.js';
 
 const at = '2026-10-05T00:00:00.000Z';
@@ -10,10 +10,11 @@ const world = (running: boolean | Error, log: TurnLogEntry[] = [], held?: Conver
   const saved: Conversation[] = [];
   const told: string[] = [];
   let current: Conversation | undefined = held;
+  const keep = (conversation: Conversation): Conversation => { current = conversation; saved.push(conversation); return conversation; };
   const service = new ConversationTurnService({
     store: {
-      getConversation: async () => current,
-      saveConversation: async (conversation) => { current = conversation; saved.push(conversation); },
+      openTurn: async (turn) => keep(openTurn(current, turn)),
+      closeTurn: async ({ runId, reply, now, ...kept }) => current && keep(closeTurn(current, runId, reply, now, kept)),
     },
     log: { getTurnLog: async (_ownerId, turnId) => log.filter((entry) => entry.turnId === turnId) },
     running: async () => { if (running instanceof Error) throw running; return running; },
@@ -96,11 +97,18 @@ describe('a conversation turn on the server', () => {
     const { service, saved } = world(false, log);
     await service.open({ ownerId: 'u1', conversationId: 'c1', runId: 'r1', message: 'hi' });
 
-    const settled = await service.settle(saved[0]!);
+    const settled = (await service.settle(saved[0]!))!;
 
     expect(settled.liveTurn).toBeUndefined();
     expect(settled.messages.at(-1)).toMatchObject({ role: 'assistant', runId: 'r1', content: 'Half an answer', interruptedReason: ENDED_UNSAVED, toolCalls: [{ id: 'c1', name: 'get_logs', ok: false }] });
     expect(saved.at(-1)).toEqual(settled);
+  });
+
+  it('is settled as nothing, and nobody is told, when its conversation was deleted in the meantime', async () => {
+    const { service, told } = world(false);
+    expect(await service.settle({ ...channel, liveTurn: { runId: 'r1', startedAt: at } })).toBeUndefined();
+    await service.fail({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'r1' }, 'the run could not start');
+    expect(told).toEqual([]);
   });
 
   it('is closed with why when its run could not start', async () => {

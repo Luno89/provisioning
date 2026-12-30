@@ -7,7 +7,7 @@ import { indexerFrom, indexingFrom, indexOnRecovery, indexPendingMemories, searc
 import { startOnceQuiet } from './engine-host/grove-launcher.js';
 import { SHIPPED_DEPENDENCIES } from './extensions/workspace-dependencies.js';
 import path from 'path';
-import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHomeService, webhookUrlAt, ProjectPeopleAtRoot, type GroveRunLauncher } from './projects/index.js';
+import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHomeService, webhookUrlAt, ProjectPeopleAtRoot, designBookFor, type GroveRunLauncher } from './projects/index.js';
 import { cancelIfRunning, createDatabase, createWorkerLogger, temporalTlsProblem, principalOf, claimSettingsFrom, getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, carryingTrace, telemetrySettings, AccessRevocations, BrowserSessions, publicAddressProblem, encryptValue, engineWorkerSettingsFrom, connectTemporalAs, keepPayloadsIn, SettingsError, type Database, type EngineWorkerSettings, type DependencyStates } from './platform/index.js';
 import { rootSignInFor, workerAppSignIn } from './instances/wiring/sign-in.js';
 import { createWorkspaceRepoResolver, treeOfWorkspace } from './engine-host/sandboxes/workspace-repos.js';
@@ -17,7 +17,7 @@ import { dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 import { createPlanAdoption } from './engine-host/plan-adoption.js';
-import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, reportHuggingFaceTo, visibleAppSpecs, resolveBindings, serveHealth } from './infrastructure/index.js';
+import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, ClusterService, clusterAccessFrom, ownClusterAnswers, reportHuggingFaceTo, visibleAppSpecs, resolveBindings, serveHealth } from './infrastructure/index.js';
 import { createModelService, createToolCallParsers } from './models/wiring/model-wiring.js';
 import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects } from './activities/RemoveAccountActivities.js';
 import { createProjectRemovalActivities, type AppTeardown } from './activities/RemoveProjectActivities.js';
@@ -54,7 +54,7 @@ import { createHostNodes, hostNodesFor } from './engine-host/nodes/index.js';
 import { buildWebTools } from './engine/wiring/web-tools.js';
 import { createGroveLauncher } from './engine-host/grove-launcher.js';
 import { createRunStarter } from './engine-host/registries/run-starter.js';
-import { conversationBinding } from './engine-host/conversation-binding.js';
+import { conversationBound } from './engine-host/conversation-binding.js';
 import { storedFilesFor } from './files/wiring/files.js';
 import { bindChatWithItsFiles } from './files/index.js';
 import { treeOfGroveRun, workflowOfRun } from './engine-host/temporal/contracts.js';
@@ -98,7 +98,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   resolveOwnersWith(async (owner) => (await db.accounts.getUserById(owner))?.space?.person ?? owner);
   refuseWorkWith(deletingMarksIn(db));
 
-  const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'the engine worker runs no Terraform; the cluster worker does' }, settings.dataDir)), endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab }, dependencies });
+  const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab }, dependencies });
   const clusterAccess = clusterAccessFrom(settings.clusters, { role: settings.role.role, clusters: db.infrastructure, dataKey: keys.data });
   clusterAccess.reportTo(dependencies);
   const toolCalling = createToolCallParsers({
@@ -121,6 +121,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
     projects: () => db.projects.getProjects(),
     createProject: (ownerId, project) => projectRepos.createProject(ownerId, project),
+    registerProject: (ownerId, name, id) => projectRepos.register(ownerId, name, { id }),
     starter: async (type, tree) => renderStarterFiles(type.files, { projectName: tree.name, registryHost: await gitea.getRegistryHost(), ...versionVars(type, tree) }),
     saveTree: (tree) => db.projects.saveTree(tree),
     secrets: projectSecretsFor({ db: db.projects, backend: infisical, readToken: async (ownerId) => (await projectRepos.mintReadToken(ownerId)).token }),
@@ -202,6 +203,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     runGrants: {
       check: (grantId, tool, projectId) => runGrants.check(grantId, tool, projectId),
       grant: (id) => runGrants.grant(id),
+      tellsBuilds: (turnId) => runGrants.tellsBuilds(turnId),
       keepHandover: (ownerId, runId, handover) => runGrants.keepHandover(ownerId, runId, handover),
     },
     files: {
@@ -250,6 +252,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     treeLanguage: treeLanguageFrom(db.projects),
     treeExtras: treeExtrasFrom(db.projects, dependencyNamespaceFrom(db.infrastructure), ownNamespacesFrom(db.infrastructure)),
     artifacts: { keep: (ownerId, runId, files) => instanceFiles.artifacts.put(ownerId, runId, files) },
+    designs: designBookFor(db, instanceFiles.storedFiles),
     checks,
     documents: { push: (request) => projectRepos.pushDocuments(request), pull: (request) => projectRepos.pullDocuments(request), merge: (request) => projectRepos.mergeDocuments(request), pushBranch: (request) => projectRepos.pushBranch(request), pullBranch: (request) => projectRepos.pullBranch(request), deleteBranch: (request) => projectRepos.deleteBranch(request) },
     repoFor: createWorkspaceRepoResolver({ trees: () => db.projects.getTrees(), projects: () => db.projects.getProjects(), accountOf: async (ownerId) => (await db.projects.getGiteaAccount(ownerId))?.username }),
@@ -338,7 +341,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     grants: runGrants,
     registry,
     workflows: () => workflowStarter,
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     machines: ownersMachines.problem,
     models,
   });

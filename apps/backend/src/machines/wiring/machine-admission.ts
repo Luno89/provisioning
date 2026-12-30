@@ -12,7 +12,7 @@ export interface MachineAdmission {
   until: number;
 }
 
-export const NOT_THIS_KOALAS = 'this machine is not one of this Koala\'s: run the command from My Machines again';
+export const NOT_THIS_KOALAS = 'this machine is not one of this Koala\'s: run the command from Machines again';
 
 const admissionBy = (db: Pick<Database, 'machines'>, check: MachineAccessCheck, ownerId: string | undefined) =>
   async (token: string): Promise<MachineAdmission | string> => {

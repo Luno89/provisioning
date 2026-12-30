@@ -62,7 +62,7 @@ describe('a person\'s machines on root\'s own page', () => {
     expect((await site.db.instances.getInstances(TEST_USER.id))[0]).toMatchObject({ name: 'bobby', machine: 'desk' });
   });
 
-  it('removes the Koala at root with the machine that holds it, so My Machines shows neither and the person can put Koala on a machine again', async () => {
+  it('removes the Koala at root with the machine that holds it, so Machines shows neither and the person can put Koala on a machine again', async () => {
     const { site, accounts } = await root();
     const made = (await axios.post(site.url('/api/my-machines/join-code'), { koalaName: 'bobby' })).data as { code: string };
     const joined = await accounts.join(made.code, { hostname: 'desk', rootDir: '/home/me/koala' });

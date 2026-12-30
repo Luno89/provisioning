@@ -12,11 +12,27 @@ const useDocument = (address: DocumentAddress) => useQuery({
   queryFn: () => readDocument(address),
 });
 
-export function DocumentPanel({ file, onClose }: { file: DocumentAddress; onClose: () => void }) {
+export function DocumentBody({ file }: { file: DocumentAddress }) {
   const read = useDocument(file);
   const { data, isPending, isError, error } = read;
   const unread = isError && isMissing(error) ? undefined : unreadOf({ [`file ${file.path}`]: read });
   const markdown = file.path.endsWith('.md');
+  return (
+    <>
+      {isPending && (
+        <div className="flex items-center gap-2 text-slate-400"><Loader2 size={14} className="animate-spin" /> Opening…</div>
+      )}
+      {isError && isMissing(error) && <div className="text-red-300">{errorMessage(error)}</div>}
+      {unread && <ReadFailed unread={unread} />}
+      {data && (markdown
+        ? <Markdown>{data.content}</Markdown>
+        : <pre className="whitespace-pre-wrap font-mono text-[12px] text-slate-300">{data.content}</pre>)}
+    </>
+  );
+}
+
+export function DocumentPanel({ file, onClose }: { file: DocumentAddress; onClose: () => void }) {
+  const { data } = useDocument(file);
 
   return (
     <aside
@@ -41,14 +57,7 @@ export function DocumentPanel({ file, onClose }: { file: DocumentAddress; onClos
         </button>
       </header>
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 text-sm text-slate-200">
-        {isPending && (
-          <div className="flex items-center gap-2 text-slate-400"><Loader2 size={14} className="animate-spin" /> Opening…</div>
-        )}
-        {isError && isMissing(error) && <div className="text-red-300">{errorMessage(error)}</div>}
-        {unread && <ReadFailed unread={unread} />}
-        {data && (markdown
-          ? <Markdown>{data.content}</Markdown>
-          : <pre className="whitespace-pre-wrap font-mono text-[12px] text-slate-300">{data.content}</pre>)}
+        <DocumentBody file={file} />
       </div>
     </aside>
   );

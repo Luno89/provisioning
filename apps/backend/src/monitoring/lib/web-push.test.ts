@@ -50,4 +50,9 @@ describe('what a push carries', () => {
     expect(alertPush({ name: 'shop is down', summary: '' }, 'resolved').title).toBe('Resolved: shop is down');
     expect(askingPush('delete_file').body).toBe('It asks to use delete_file. Open Koala to allow it or not.');
   });
+
+  it('opens Home, where what needs the person is listed, for an alert and for a run that waits', () => {
+    expect(alertPush({ name: 'shop is down', summary: '' }, 'fired').path).toBe('/#/home');
+    expect(askingPush('delete_file').path).toBe('/#/home');
+  });
 });

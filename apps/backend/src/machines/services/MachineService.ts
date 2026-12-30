@@ -43,6 +43,7 @@ export interface MachineDeps {
   accounts: MachineAccountSide;
   projects: {
     register(ownerId: string, name: string, opts: { executionTarget?: ProjectMetadata['executionTarget'] }): Promise<ProjectMetadata>;
+    keptOnlyOn(ownerId: string, deviceId: string): Promise<{ id: string; name: string }[]>;
     removeFor?(ownerId: string, deviceId: string): Promise<void>;
   };
   bundle?: { sha256(): Promise<string> } | undefined;
@@ -311,6 +312,10 @@ export class MachineService {
     if (outcome.ok) return { removed: true };
     if (outcome.status === 404) return { removed: false, kept: `${ref.model} was already absent from ${device.name}` };
     return { removed: false, error: outcome.error };
+  }
+
+  async goesWith(ownerId: string, deviceId: string): Promise<{ projects: { id: string; name: string }[] } | undefined> {
+    return await this.owned(ownerId, deviceId) ? { projects: await this.deps.projects.keptOnlyOn(ownerId, deviceId) } : undefined;
   }
 
   remove(ownerId: string, deviceId: string, from?: SignedFrom): Promise<boolean> {

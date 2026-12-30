@@ -1,8 +1,10 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Send, Square, Sliders, Cpu, Sparkles, Paperclip, X, MessageSquare, Zap } from 'lucide-react';
+import { Send, Square, Sliders, Cpu, Sparkles, Paperclip, X, MessageSquare, Zap, Smile } from 'lucide-react';
+import EmojiPicker from '../../../../shared/components/EmojiPicker';
 import { goesToKoala } from '../../../projects';
-import { pickedFiles, type PickedFile } from '../../../files';
+import { gifLink, pickedFiles, type PickedFile } from '../../../files';
 import { DropTarget } from '../../../files';
+import type { LinkKept } from '../../hooks/useChatAttachments';
 
 export interface PersonaPackOption {
   id: string;
@@ -35,8 +37,11 @@ export interface ChatComposerProps {
   attachmentsHeld?: string | undefined;
   onRemoveAttachment?: ((key: string) => void) | undefined;
   onAttach?: ((picked: PickedFile[]) => void) | undefined;
+  onAttachLink?: ((link: string) => Promise<LinkKept>) | undefined;
   channelAsk?: { on: boolean; onToggle: () => void } | undefined;
   autoMode?: { on: boolean; switching: boolean; onToggle: () => void } | undefined;
+  answering?: boolean | undefined;
+  onTyping?: ((typing: boolean) => void) | undefined;
 }
 
 export function ChatComposer({
@@ -55,10 +60,18 @@ export function ChatComposer({
   attachmentsHeld,
   onRemoveAttachment,
   onAttach,
+  onAttachLink,
   channelAsk,
   autoMode,
+  answering,
+  onTyping,
 }: ChatComposerProps) {
   const [input, setInput] = useState('');
+  const [focused, setFocused] = useState(false);
+  const typing = focused && input.trim() !== '';
+  useEffect(() => { onTyping?.(typing); }, [typing, onTyping]);
+  const [pickingEmoji, setPickingEmoji] = useState(false);
+  const caretAfterEmoji = useRef<number | undefined>(undefined);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
   const readyCount = (attachments ?? []).filter((attachment) => attachment.state === 'ready').length;
@@ -76,6 +89,24 @@ export function ChatComposer({
     if (!input && textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
+  }, [input]);
+
+  const putEmoji = (emoji: string) => {
+    const box = textareaRef.current;
+    const from = box ? box.selectionStart : input.length;
+    const to = box ? box.selectionEnd : input.length;
+    setInput(`${input.slice(0, from)}${emoji}${input.slice(to)}`);
+    setPickingEmoji(false);
+    caretAfterEmoji.current = from + emoji.length;
+  };
+
+  useEffect(() => {
+    const at = caretAfterEmoji.current;
+    const box = textareaRef.current;
+    if (at === undefined || !box) return;
+    caretAfterEmoji.current = undefined;
+    box.focus();
+    box.setSelectionRange(at, at);
   }, [input]);
 
   const send = () => {
@@ -97,9 +128,15 @@ export function ChatComposer({
     <div
       className={`w-full bg-[var(--bark-900,#111814)] border border-[var(--bark-700,#24332b)] focus-within:border-emerald-500/70 rounded-lg p-2.5 shadow-sm transition-colors flex flex-col gap-2 font-sans ${className}`}
       onPaste={(event) => {
-        if (!onAttach || !event.clipboardData.files.length) return;
+        if (onAttach && event.clipboardData.files.length) {
+          event.preventDefault();
+          onAttach(pickedFiles(event.clipboardData.files));
+          return;
+        }
+        const gif = onAttachLink ? gifLink(event.clipboardData.getData('text/plain')) : undefined;
+        if (!onAttachLink || !gif) return;
         event.preventDefault();
-        onAttach(pickedFiles(event.clipboardData.files));
+        void onAttachLink(gif.url).then((link) => { if (!link.kept) setInput((written) => `${written}${gif.url}`); });
       }}
     >
       {attachments && attachments.length > 0 && (
@@ -136,6 +173,8 @@ export function ChatComposer({
         value={input}
         onChange={handleTextareaChange}
         onKeyDown={handleKeyDown}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         placeholder={placeholder ?? (activePack ? `Message ${activePack.name}...` : 'Message…')}
         className="w-full bg-transparent border-0 resize-none px-1.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:outline-none max-h-52 overflow-y-auto leading-relaxed font-sans"
       />
@@ -200,7 +239,7 @@ export function ChatComposer({
             </button>
           )}
 
-          {onOpenModelDrawer && (
+          {onOpenModelDrawer && !answering && (
             <button
               type="button"
               onClick={onOpenModelDrawer}
@@ -213,7 +252,22 @@ export function ChatComposer({
           )}
         </div>
 
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="relative flex items-center gap-2 ml-auto">
+          <button
+            type="button"
+            onClick={() => setPickingEmoji((open) => !open)}
+            aria-label="Add an emoji"
+            aria-expanded={pickingEmoji}
+            title="Add an emoji"
+            className="p-1 rounded text-slate-400 hover:text-white hover:bg-[var(--bark-800,#1b2620)] cursor-pointer"
+          >
+            <Smile size={12} />
+          </button>
+          {pickingEmoji && (
+            <div className="absolute bottom-full right-0 z-20 mb-2">
+              <EmojiPicker label="Pick an emoji" onPick={putEmoji} />
+            </div>
+          )}
           {onAttach && (
             <>
               <button
@@ -264,6 +318,12 @@ export function ChatComposer({
           )}
         </div>
       </div>
+      {answering && onOpenModelDrawer && (
+        <p className="px-1.5 pt-1 text-[11px] text-slate-500">
+          Answering: <span className="text-slate-300">{activePack?.name ?? '…'}</span>{modelLabel ? <> · on <span className="text-slate-300">{modelLabel}</span></> : null}{' '}
+          <button type="button" onClick={onOpenModelDrawer} aria-label="Change the model that answers" className="cursor-pointer underline underline-offset-2 hover:text-slate-200">change</button>
+        </p>
+      )}
     </div>
   );
 

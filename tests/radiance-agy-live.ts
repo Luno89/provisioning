@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import axios, { type AxiosInstance } from 'axios';
 import { machineChoiceId } from '@koala/agent-engine/procedure';
 import type { MachineAgent } from '@koala/engine-core/external-agent';
-import { EMPTY_WIZARD_DATA, type WizardData } from '../apps/frontend/src/features/infrastructure/lib/wizard-defaults';
-import { deployPayloadOf } from '../apps/frontend/src/features/infrastructure/lib/deploy-payload';
+import { EMPTY_WIZARD_DATA, type WizardData } from '../apps/frontend/src/features/apps/lib/wizard-defaults';
+import { deployPayloadOf } from '../apps/frontend/src/features/apps/lib/deploy-payload';
 import { devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaTemporal, devOwner } from './lib/dev-stack.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { Hopeless, until, waiting } from './lib/until.js';
@@ -121,7 +121,7 @@ async function main(): Promise<void> {
     const answer = await chatTurn(api, runIds, radianceChatId, 'In one short sentence, what are you?', deployment, RADIANCE.name);
     console.log(`    it answered ${JSON.stringify(answer.slice(0, 160))}`);
 
-    console.log(`[4] Antigravity on this machine signs in the way the person chose on My Machines: "${ANTIGRAVITY.signIn}"`);
+    console.log(`[4] Antigravity on this machine signs in the way the person chose on Machines: "${ANTIGRAVITY.signIn}"`);
     const here = (await devices(api)).find((device) => device.id === machineId);
     assert.ok(here?.online, `this machine (${machineId}) is not online at the Koala`);
     const agent = here.agents.find((entry) => entry.id === ANTIGRAVITY.id);

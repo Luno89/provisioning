@@ -71,7 +71,7 @@ export function faultSaid(fault: ConfinementFault, family: PackageFamily): strin
     case 'no-linux': return 'coding agents run only inside bubblewrap, which only Linux has, so Koala runs none on this computer';
     case 'missing': return `bubblewrap is not installed here, and coding agents run only inside it. ${install ? `Install it with: ${install}` : 'Install your system\'s bubblewrap package'}`;
     case 'too-old': return `bubblewrap ${fault.version} is installed here, and coding agents need ${BUBBLEWRAP_VERSION} or newer. ${install ? `Update it with: ${install}` : 'Update your system\'s bubblewrap package'}`;
-    case 'app-armor': return `AppArmor keeps bubblewrap from making a sandbox here (${fault.said}), and coding agents run only inside it: run the command from My Machines again, which lets bubblewrap through`;
+    case 'app-armor': return `AppArmor keeps bubblewrap from making a sandbox here (${fault.said}), and coding agents run only inside it: run the command from Machines again, which lets bubblewrap through`;
     case 'namespaces-off': return `user namespaces are turned off here (${fault.said}), and coding agents run only inside bubblewrap, which needs them. Turn them on with: sudo sysctl -w user.max_user_namespaces=15000`;
     case 'clone-off': return `user namespaces are turned off here (${fault.said}), and coding agents run only inside bubblewrap, which needs them. Turn them on with: sudo sysctl -w kernel.unprivileged_userns_clone=1`;
     case 'refused': return `bubblewrap cannot make a sandbox here, and coding agents run only inside it: ${fault.said}`;

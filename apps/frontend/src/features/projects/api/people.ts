@@ -9,7 +9,22 @@ import { apiPath } from '@koala/engine-core/url-path'
  */
 export interface PeopleOnProject {
   members: ({ personId: string; email: string; joinedAt: string } & ProjectShare)[]
-  invites: { id: string; email: string; createdAt: string; expiresAt: string }[]
+  invites: { id: string; email: string; createdAt: string; expiresAt: string; as?: string }[]
+}
+
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `ProjectMembers` in apps/backend/src/projects/lib/project-roles.ts, which GET /api/projects/:id/members
+ * answers to anyone on the project; people.integration.test.ts holds them equal.
+ */
+export interface PersonPresence {
+  here?: true
+  lastHereAt?: string
+}
+
+export interface ProjectMembers {
+  owner: { personId: string; email: string } & PersonPresence
+  members: ({ personId: string; email: string; joinedAt: string; role?: string } & PersonPresence)[]
 }
 
 /**
@@ -75,7 +90,7 @@ export interface AppRoleHeld {
  * Authority: `GRANTABLE_PROJECT_ACTIONS`, `ProjectRole` and `ProjectShare` in apps/backend/src/platform/lib/permissions.ts;
  * people.integration.test.ts holds them equal.
  */
-export const GRANTABLE_PROJECT_ACTIONS = ['message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env'] as const
+export const GRANTABLE_PROJECT_ACTIONS = ['message', 'ask', 'propose', 'work', 'see-builds', 'approve-designs', 'build', 'promote', 'see-secrets', 'see-env'] as const
 
 export type GrantableAction = typeof GRANTABLE_PROJECT_ACTIONS[number]
 
@@ -104,6 +119,7 @@ export const PROJECT_PEOPLE_CHANGED = 'project-people:changed'
 export const peopleKeys = {
   of: (projectId: string) => ['project-people', projectId] as const,
   roles: (projectId: string) => ['project-roles', projectId] as const,
+  members: (projectId: string) => ['project-members', projectId] as const,
   everyone: () => ['koala-people'] as const,
   signIns: () => ['koala-sign-ins'] as const,
 }
@@ -141,8 +157,11 @@ export const setPersonRole = (projectId: string, personId: string, share: Projec
 export const listProjectPeople = (projectId: string): Promise<PeopleOnProject> =>
   api.get<PeopleOnProject>(apiPath`/projects/${projectId}/people`).then((r) => r.data)
 
-export const inviteToProject = (projectId: string, email: string): Promise<InviteSent> =>
-  api.post<InviteSent>(apiPath`/projects/${projectId}/people`, { email }).then((r) => r.data)
+export const listProjectMembers = (projectId: string): Promise<ProjectMembers> =>
+  api.get<ProjectMembers>(apiPath`/projects/${projectId}/members`).then((r) => r.data)
+
+export const inviteToProject = (projectId: string, email: string, as?: string): Promise<InviteSent> =>
+  api.post<InviteSent>(apiPath`/projects/${projectId}/people`, { email, ...(as ? { as } : {}) }).then((r) => r.data)
 
 export const withdrawInvite = (projectId: string, inviteId: string): Promise<void> =>
   api.delete(apiPath`/projects/${projectId}/invites/${inviteId}`).then(() => undefined)

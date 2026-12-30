@@ -25,6 +25,8 @@ paths:
   their tools' contracts, MCP tool lists and models. The copy is kept by content name and the run carries only that name. A step
   reads definitions through `registryFor`, never the live registry. What is taken away applies at once; what is given waits for the
   next run; a tool that no longer takes what the copy says is refused with why. Secrets are looked up when used, never copied.
+  Which copy a run works from is written down as the run starts, and what it used and the steps a project's people see are read
+  from that record alone.
 - **Every run works with a grant** that ends with the run or on revocation; every tool call is checked against it.
 - **Asking before a call** is separate from what is allowed: on a person's own machine every call asks, elsewhere a destructive
   tool asks, and auto mode (per agent, tree or chat) turns asking off.
