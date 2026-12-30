@@ -1813,4 +1813,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'The owner must be able to tell that someone broke in or tried to. First: a person is emailed on a sign-in from a browser not seen before, a password or two-factor change, and a new machine on their account; root emails its operator on every SSH sign-in and sudo and checks every few minutes for new keys, users, sudo rules, listening ports and changed release files; the egress proxy keeps its log and repeated refusals are told; root keeps a web access log with tokens in addresses masked. Still to decide: where records go off the server, a security history a person can read, releases verified by signature on every Koala and machine, what a deployed app may reach, and the outside alarm.',
   },
+  {
+    id: 'gif-search-and-own-gifs',
+    subject: 'Which gif service, and people\'s own gifs',
+    terms: ['gif', 'KLIPY', 'upload'],
+    words: [
+      { at: '2026-12-30T01:31', answering: 'Tenor is closed and GIPHY forbids routing searches through our server and storing copies. I recommend KLIPY, as one switch for the whole Koala under Settings, Connections, off until you add a key. Shall I build gif search on KLIPY, after reading its terms on storing?', text: 'Yeah that sounds about right to me, people should be able to upload there own gifs as well' },
+    ],
+    reading: 'Gif search uses KLIPY, one switch for the whole Koala under Settings then Connections, off until the owner adds a key, and only once its terms on storing gifs have been read. People can also upload their own gifs into the talk.',
+  },
 ];
