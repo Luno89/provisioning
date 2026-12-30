@@ -1,12 +1,12 @@
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
-import { BlockList } from 'node:net';
 import { basename } from 'node:path';
 import { RUN_PARENT_VARIABLE } from '@koala/environments';
+import { isOutside } from './outside-address.js';
 import { readTree } from './process-tree.js';
 
 export interface OpenSocket { ip: string; port: number; uid: number; inode: string; local: string }
 export interface OutsideCall { ip: string; port: number; pid: number; command: string; test?: string | undefined }
-export interface AllowedCall { test: string; program: string; host: string; why: string }
+export type AllowedCall = ({ test: string } | { setupOf: string }) & { program: string; host: string; why: string };
 export interface OutsideVerdict { allowed: string[]; refused: string[] }
 
 const LISTENS = '0A';
@@ -14,15 +14,6 @@ const NO_INODE = '0';
 const TABLES = ['/proc/net/tcp', '/proc/net/tcp6'];
 const LOOK_EVERY_MS = 25;
 const LONGEST_COMMAND = 160;
-
-const INSIDE = new BlockList();
-for (const [net, bits] of [
-  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.2.0', 24],
-  ['192.168.0.0', 16], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3],
-] as const) INSIDE.addSubnet(net, bits, 'ipv4');
-for (const [net, bits] of [['::', 127], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8], ['2001:db8::', 32]] as const) INSIDE.addSubnet(net, bits, 'ipv6');
-
-export const isOutside = (ip: string): boolean => !INSIDE.check(ip, ip.includes(':') ? 'ipv6' : 'ipv4');
 
 export function addressOf(hex: string): string {
   if (!/^([0-9A-F]{8}|[0-9A-F]{32})$/.test(hex)) throw new Error(`${hex} is no address of /proc/net/tcp`);
@@ -118,7 +109,7 @@ export function verdictOn(layer: string, calls: readonly OutsideCall[], list: re
   const refused = new Map<string, number>();
   for (const call of calls) {
     const said = callSaid(call, call.test ?? `the ${layer} layer's setup`);
-    const entry = list.find((one) => one.test === call.test && one.program === programOf(call.command));
+    const entry = list.find((one) => ('test' in one ? one.test === call.test : call.test === undefined && one.setupOf === layer) && one.program === programOf(call.command));
     if (entry) allowed.add(`${said}, allowed for ${entry.host}: ${entry.why}`);
     else refused.set(said, (refused.get(said) ?? 0) + 1);
   }

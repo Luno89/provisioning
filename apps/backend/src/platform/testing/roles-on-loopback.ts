@@ -12,6 +12,7 @@ import { testAppSigningKey, testIdentityKey, testKeyEnv } from './keys.js';
 
 const BACKEND = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TSX = import.meta.resolve('tsx');
+const NOTHING_OUTSIDE = new URL('./nothing-outside.ts', import.meta.url).href;
 
 export interface LoopbackProcess {
   name: string;
@@ -79,7 +80,7 @@ export async function startProcess(name: string, entry: string, env: Record<stri
   };
   const start = async (): Promise<void> => {
     const keep = (chunk: string) => { lines.push(...chunk.split('\n').filter(Boolean)); if (lines.length > 2000) lines.splice(0, lines.length - 2000); };
-    const started: { followed: Followed; ended?: string } = { followed: startKept({ command: process.execPath, args: ['--import', TSX, join(BACKEND, entry)], cwd: home, env: settings }, { heard: { stdout: keep, stderr: keep } }) };
+    const started: { followed: Followed; ended?: string } = { followed: startKept({ command: process.execPath, args: ['--import', TSX, '--import', NOTHING_OUTSIDE, join(BACKEND, entry)], cwd: home, env: settings }, { heard: { stdout: keep, stderr: keep } }) };
     child = started;
     void started.followed.exited.then((end) => { started.ended = `${name} exited (${end.signal ?? end.code})`; });
     while (!await ready()) {

@@ -7,6 +7,7 @@ import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { testMinioEnv } from './files/testing/real-minio.js';
 import { testKeyEnv, testIdentityKey } from './platform/testing/keys.js';
+import './platform/testing/nothing-outside.js';
 import { unreachedPlatformServices } from './platform/testing/platform-services.js';
 import { testDatabaseAt } from './platform/lib/test-database.js';
 import { realTemporalEnvironment } from './workflows/testing/temporal-test-env.js';

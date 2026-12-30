@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { inject } from 'vitest';
 import { argvOf, commandOutput, shown, type CommandRunner, type Step } from '@koala/provision';
 import { createDisposableVm, type DisposableVm } from './disposable-vm.js';
+import { dockerDaemonForVm, hostFromVm, registriesYamlForVm } from './image-cache.js';
 import { until, waiting } from './until.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -147,11 +148,24 @@ export async function rootBase(): Promise<RootBase> {
   };
 }
 
-export async function stepVm(name: string, options: { reboots?: boolean } = {}): Promise<DisposableVm> {
+async function pullThroughThisComputer(vm: DisposableVm): Promise<void> {
+  const host = hostFromVm();
+  const files = [
+    { path: '/etc/rancher/k3s/registries.yaml', text: registriesYamlForVm(host), then: 'true' },
+    { path: '/etc/docker/daemon.json', text: JSON.stringify(dockerDaemonForVm(host)), then: 'sudo systemctl reload docker' },
+  ];
+  for (const { path, text, then } of files) {
+    const put = await inStepVm(vm, `sudo install -D -m 600 /dev/stdin ${path} && ${then}`, Buffer.from(text));
+    if (put.code !== 0) throw new Error(`${vm.state.name} could not be told in ${path} to pull images through this computer: ${put.out}`);
+  }
+}
+
+export async function stepVm(name: string, options: { reboots?: boolean; pullsImages?: boolean } = {}): Promise<DisposableVm> {
   const baseImage = inject('rootBase');
   if (!baseImage) throw new Error(NO_ROOT_BASE);
   const vm = await createDisposableVm(name, { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, baseImage, imageCaches: false, ...(options.reboots ? { reboots: true } : {}) });
   await pushScripts(vm);
+  if (options.pullsImages) await pullThroughThisComputer(vm);
   return vm;
 }
 

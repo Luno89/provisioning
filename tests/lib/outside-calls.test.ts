@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addressOf, callSaid, isOutside, socketsIn, verdictOn, type OutsideCall } from './outside-calls.js';
+import { isOutside } from './outside-address.js';
+import { addressOf, callSaid, socketsIn, verdictOn, type OutsideCall } from './outside-calls.js';
 
 const TABLE = [
   '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
@@ -58,6 +59,14 @@ describe('what a layer is told of the calls its tests made outside', () => {
     const verdict = verdictOn('integration', [call(), call({ command: 'curl https://x' }), call({ test: 'apps/a/src/b.integration.test.ts' })], allowed);
     expect(verdict.allowed).toEqual(['apps/a/src/a.integration.test.ts: npm ci reached 104.16.2.34:443, allowed for registry.npmjs.org: it proves npm itself']);
     expect(verdict.refused).toHaveLength(2);
+  });
+
+  it('lets through what one layer\'s setup is named for, and not the same program in another layer\'s setup or in a test', () => {
+    const allowed = [{ setupOf: 'container', program: 'node', host: 'repo.almalinux.org', why: 'it asks what is new' }];
+    const setup = call({ test: undefined, command: 'node vitest run' });
+    expect(verdictOn('container', [setup], allowed).allowed).toEqual(['the container layer\'s setup: node vitest run reached 104.16.2.34:443, allowed for repo.almalinux.org: it asks what is new']);
+    expect(verdictOn('unit', [setup], allowed).refused).toHaveLength(1);
+    expect(verdictOn('container', [{ ...setup, test: 'apps/a/src/a.container.test.ts' }], allowed).refused).toHaveLength(1);
   });
 
   it('knows a program by its name, whatever folder it runs from', () => {

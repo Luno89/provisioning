@@ -40,7 +40,7 @@ describe('root\'s Mongo on AlmaLinux', () => {
   const mongoContainer = async (): Promise<string> => (await inStepVm(vm, `sudo docker ps -aq --filter label=com.docker.compose.service=mongodb`)).out.trim();
 
   beforeAll(async () => {
-    vm = await stepVm('step-mongo');
+    vm = await stepVm('step-mongo', { pullsImages: true });
     const hardened = await runStep(vm, 'scripts/root-node/harden-host.sh', { LAB: '1' }, ['--fresh']);
     if (hardened.code !== 0) throw new Error(`root's hardening, which bootstrap.sh runs before Mongo, did not apply:\n${hardened.out}`);
     const placed = await inStepVm(vm, `sudo install -D -m 644 /dev/stdin ${STEP_REPO}/${START} && echo MONGO_ROOT_PASSWORD=step-mongo | sudo tee ${STEP_REPO}/.env >/dev/null`, readFileSync(resolve(CHECKOUT, START)));

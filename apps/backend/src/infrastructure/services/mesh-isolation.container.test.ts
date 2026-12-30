@@ -64,7 +64,7 @@ const hostOf = (run: string, name: NodeName): string => `${name.toLowerCase()}-$
 function tailscaled(prefix: string, name: string): { socket: string; daemon: ProcessProvider } {
   const folder = mkdtempSync(join(tmpdir(), prefix));
   const socket = join(folder, 'tailscaled.sock');
-  const daemon = processProvider({ name, command: mesh.tailscaled, args: ['--tun=userspace-networking', `--socket=${socket}`, `--statedir=${join(folder, 'state')}`, '--port=0'] });
+  const daemon = processProvider({ name, command: mesh.tailscaled, args: ['--no-logs-no-support', '--tun=userspace-networking',`--socket=${socket}`, `--statedir=${join(folder, 'state')}`, '--port=0'] });
   made.push(async () => {
     await daemon.remove?.({}, quiet);
     rmSync(folder, { recursive: true, force: true });

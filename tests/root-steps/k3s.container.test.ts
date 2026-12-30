@@ -8,6 +8,8 @@ import { inStepVm, rebootStepVm, runStep, stepVm, stepVmCommands, STEP_REPO } fr
 import { rootK3sIn, rootK3sStep } from '../../apps/backend/src/scripts/root-k3s.js';
 import { answeringIn, nodePortsOf, probeCommand } from '../lib/node-ports.js';
 import { Hopeless, until, waiting } from '../lib/until.js';
+import { k3sMirror, type K3sMirror } from '../lib/k3s-mirror.js';
+import { keptCharts, type KeptCharts } from '../../apps/backend/src/infrastructure/testing/kept-charts.js';
 import { PROMTAIL_VALUES } from '../../packages/cdktf-infra/lib/logging-values.js';
 import { COLLECTOR_NAME, COLLECTOR_VALUES } from '../../packages/cdktf-infra/constructs/telemetry-values.js';
 
@@ -17,8 +19,18 @@ const quiet = { line: () => undefined };
 
 const rootK3sOnVm = (commands: CommandRunner) => rootK3sStep(rootK3sIn(STEP_REPO), (root) => async (args) => (await commands.run({ command: `${STEP_REPO}/bin/kubectl`, args: ['--kubeconfig', root.kubeconfig, ...args] }, quiet)).stdout);
 
+let k3s: K3sMirror;
+let charts: KeptCharts;
+
+async function chartInVm(vm: DisposableVm, name: string): Promise<string> {
+  const path = `/tmp/${name}.tgz`;
+  const put = await inStepVm(vm, `cat > ${path}`, readFileSync(await charts.file(name)));
+  if (put.code !== 0) throw new Error(`the chart ${name} could not be put on ${vm.state.name}: ${put.out}`);
+  return path;
+}
+
 async function setUpThenStarted(vm: DisposableVm): Promise<CommandRunner> {
-  const ran = await runStep(vm, 'scripts/root-node/k3s.sh');
+  const ran = await runStep(vm, 'scripts/root-node/k3s.sh', { K3S_MIRROR: k3s.url });
   expect(ran.code, ran.out).toBe(0);
   expect((await inStepVm(vm, 'systemctl is-active k3s-provisioning-lunorica')).out.trim()).toBe('inactive');
   const commands = stepVmCommands(vm);
@@ -31,11 +43,17 @@ async function setUpThenStarted(vm: DisposableVm): Promise<CommandRunner> {
 describe('root\'s k3s on AlmaLinux', () => {
   let vm: DisposableVm;
   beforeAll(async () => {
-    vm = await stepVm('step-k3s', { reboots: true });
+    k3s = await k3sMirror();
+    charts = await keptCharts();
+    vm = await stepVm('step-k3s', { reboots: true, pullsImages: true });
     const firewall = await runStep(vm, 'scripts/root-node/firewall.sh');
     if (firewall.code !== 0) throw new Error(`root's firewall, which the install sets up before k3s, did not apply:\n${firewall.out}`);
   });
-  afterAll(async () => { await vm?.destroy(); });
+  afterAll(async () => {
+    await vm?.destroy();
+    await charts?.close();
+    await k3s?.close();
+  });
 
   it('is set up by k3s.sh and started only by root\'s k3s step, through cluster.sh, ready once the description\'s check answers', async () => {
     const commands = await setUpThenStarted(vm);
@@ -75,11 +93,12 @@ describe('root\'s k3s on AlmaLinux', () => {
   });
 
   it('lets root\'s log collector, the one pod SELinux leaves unconfined, read every pod\'s log and keep its place', async () => {
+    const chart = await chartInVm(vm, 'promtail');
     const values = Buffer.from(JSON.stringify(PROMTAIL_VALUES)).toString('base64');
     const kube = `sudo env KUBECONFIG=${DATA}/kubeconfig.yaml ${STEP_REPO}/bin/kubectl -n monitoring`;
     const installed = await inStepVm(vm, [
       `echo ${values} | base64 -d > /tmp/promtail-values.json`,
-      `sudo env KUBECONFIG=${DATA}/kubeconfig.yaml ${STEP_REPO}/bin/helm upgrade --install promtail promtail --repo https://grafana.github.io/helm-charts --version 6.17.1 -n monitoring --create-namespace -f /tmp/promtail-values.json --set 'config.clients[0].url=http://127.0.0.1:3100/loki/api/v1/push'`,
+      `sudo env KUBECONFIG=${DATA}/kubeconfig.yaml ${STEP_REPO}/bin/helm upgrade --install promtail ${chart} -n monitoring --create-namespace -f /tmp/promtail-values.json --set 'config.clients[0].url=http://127.0.0.1:3100/loki/api/v1/push'`,
       `${kube} wait --for=jsonpath='{.status.currentNumberScheduled}'=1 ds/promtail --timeout=-1s`,
       `${kube} wait --for=jsonpath='{.status.containerStatuses[0].started}'=true pod -l app.kubernetes.io/name=promtail --timeout=-1s`,
     ].join(' && '));
@@ -99,12 +118,11 @@ describe('root\'s k3s on AlmaLinux', () => {
   });
 
   it('runs the collector Koala reports to as Koala sets it up, and SELinux denies it nothing', async () => {
-    const chart = (JSON.parse(readFileSync(new URL('../../dependencies.pins.json', import.meta.url), 'utf8')) as { components: { kind: string; name: string; version: string; source: string }[] }).components
-      .find((pin) => pin.kind === 'chart' && pin.name === 'opentelemetry-collector')!;
+    const chart = await chartInVm(vm, 'opentelemetry-collector');
     const kube = `sudo env KUBECONFIG=${DATA}/kubeconfig.yaml`;
     const installed = await inStepVm(vm, [
       'cat > /tmp/collector-values.json',
-      `${kube} ${STEP_REPO}/bin/helm upgrade --install ${COLLECTOR_NAME} ${chart.name} --repo ${chart.source} --version ${chart.version} -n monitoring --create-namespace -f /tmp/collector-values.json`,
+      `${kube} ${STEP_REPO}/bin/helm upgrade --install ${COLLECTOR_NAME} ${chart} -n monitoring --create-namespace -f /tmp/collector-values.json`,
     ].join(' && '), Buffer.from(JSON.stringify(COLLECTOR_VALUES)));
     expect(installed.code, installed.out).toBe(0);
     const crashes: CrashTries = {};

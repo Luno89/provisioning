@@ -26,7 +26,7 @@ const REFUSED_BY_STORE = /InvalidAccessKeyId|SignatureDoesNotMatch|AccessDenied|
 const BEFORE = {
   ...LOKI_VALUES,
   singleBinary: { replicas: LOKI_VALUES.singleBinary.replicas, resources: LOKI_VALUES.singleBinary.resources },
-  minio: { enabled: true },
+  minio: { enabled: true, environment: { MINIO_UPDATE: 'off' } },
 };
 
 let k3s: PrivateCluster;

@@ -4,6 +4,7 @@ import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { defaultServiceType } from "../lib/service-type.js";
 import { HELM_CEILING_SECONDS } from "../lib/helm-ceiling.js";
 import { chartRepository } from "../lib/chart-source.js";
+import { GRAFANA_ASKS_NOBODY } from "../lib/grafana-asks-nobody.js";
 
 export interface PrometheusConfig {
   readonly namespace?: string;
@@ -28,6 +29,7 @@ export class PrometheusApp extends Construct {
 
     const helmValues: ReleaseSet[] = [
       { name: "grafana.enabled", value: "true" },
+      ...GRAFANA_ASKS_NOBODY,
       { name: "prometheus.prometheusSpec.service.type", value: serviceType }
     ];
 

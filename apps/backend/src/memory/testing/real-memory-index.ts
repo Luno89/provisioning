@@ -47,7 +47,7 @@ export async function startMemoryIndex(): Promise<RealMemoryIndex> {
   const pinned = { quickwit: pinnedContainer('quickwit'), qdrant: pinnedContainer('qdrant'), tei: pinnedContainer('tei') };
   const quickwit = containerProvider({ name: `koala-quickwit-test-${run}`, image: pinned.quickwit.image, run: [...throwawayLabel(), '-p', '127.0.0.1::7280', ...envArgs(pinned.quickwit.env)], command: pinned.quickwit.args, publish: [7280] });
   const qdrant = containerProvider({ name: `koala-qdrant-test-${run}`, image: pinned.qdrant.image, run: [...throwawayLabel(), '-p', '127.0.0.1::6333', ...envArgs({ ...pinned.qdrant.env, QDRANT__SERVICE__API_KEY: apiKey })], publish: [6333] });
-  const tei = containerProvider({ name: `koala-tei-test-${run}`, image: pinned.tei.image, run: [...throwawayLabel(), '-p', '127.0.0.1::80', ...envArgs(pinned.tei.env)], command: pinned.tei.args, publish: [80] });
+  const tei = containerProvider({ name: `koala-tei-test-${run}`, image: pinned.tei.image, run: [...throwawayLabel(), '-p', '127.0.0.1::80', '-v', `koala-tei-models:${pinned.tei.env.HUGGINGFACE_HUB_CACHE}`, ...envArgs(pinned.tei.env)], command: pinned.tei.args, publish: [80] });
   const at = (provider: typeof quickwit, port: number): string => `http://127.0.0.1:${provider.published(port)}`;
   const steps: Step<ContainerContext>[] = [
     serviceStep({ id: 'quickwit', title: 'Quickwit, the memory index\'s words,', provider: quickwit, answers: () => httpAnswers(`${at(quickwit, 7280)}/health/readyz`)() }),

@@ -1,5 +1,6 @@
 import { relative, resolve } from 'node:path';
-import { isOutside, verdictOn, watchOutside, type AllowedCall } from '../lib/outside-calls.js';
+import { isOutside } from '../lib/outside-address.js';
+import { verdictOn, watchOutside, type AllowedCall } from '../lib/outside-calls.js';
 import { workersRunning } from '../lib/test-runs.js';
 import { layerWhat, type Tier } from '../lib/timings.js';
 import { ALLOWED_OUTSIDE, REFUSED_IN } from './outside-list.js';

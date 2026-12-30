@@ -20,6 +20,7 @@ export const LOKI_VALUES = {
   deploymentMode: "SingleBinary",
   loki: {
     auth_enabled: false,
+    analytics: { reporting_enabled: false },
     commonConfig: {
       replication_factor: 1,
     },
