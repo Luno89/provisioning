@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Followed, ProcessResult } from '../../platform/index.js';
 import { REFUSED_OFTEN, sandboxNotes, type Refusals } from '../lib/egress-refusals.js';
-import { EgressRefusals } from './EgressRefusals.js';
+import { EgressRefusals, followingRefusals } from './EgressRefusals.js';
 
 const line = (at: number, from = '10.42.0.7'): string =>
   `2026-12-29T10:00:00.${String(at).padStart(9, '0')}Z ${JSON.stringify({ time: 't', from, as: '-', method: 'CONNECT', host: 'evil.example', port: '443', verdict: 'TCP_DENIED', status: 403 })}\n`;
@@ -10,7 +10,7 @@ const lines = (from: number, count: number, address?: string): string => Array.f
 
 const POD = JSON.stringify({ items: [{ metadata: { uid: 'pod-1', creationTimestamp: '2026-12-29T09:00:00Z', annotations: sandboxNotes({ runId: 'run-1', ownerId: 'ann', agent: 'executor' }) } }] });
 
-function proxy(answers: () => Promise<string> = async () => POD) {
+function proxy(answers: () => Promise<string> = async () => POD, recording: () => Promise<void> = async () => undefined) {
   const opened: { args: readonly string[]; say: (chunk: string) => void; end: (result: ProcessResult) => void }[] = [];
   const noted: Refusals[] = [];
   const logged: string[] = [];
@@ -27,7 +27,7 @@ function proxy(answers: () => Promise<string> = async () => POD) {
     }),
   };
   const again = { seconds: 0, take: () => 0, atLeast: () => undefined, later: vi.fn(), after: async () => undefined, reset: vi.fn() };
-  const service = new EgressRefusals({ kube, note: async (refusals) => { noted.push(refusals); }, again: () => again, log: (message) => logged.push(message) });
+  const service = new EgressRefusals({ kube, poisoning: { refused: async (refusals) => { await recording(); noted.push(refusals); } }, again: () => again, log: (message) => logged.push(message) });
   const untilOpened = async (count: number): Promise<void> => {
     while (opened.length < count) await new Promise<void>((done) => { openedOne = done; });
   };
@@ -85,6 +85,36 @@ describe('following what the egress proxy refuses', () => {
     opened[0]!.say(lines(3, REFUSED_OFTEN));
     await service.settled();
     expect(noted).toHaveLength(1);
+    service.stop();
+  });
+
+  it('says which run was refused when that cannot be recorded, and still notes the next run', async () => {
+    const other = POD.replace('pod-1', 'pod-2').replaceAll('run-1', 'run-2');
+    let pod = POD;
+    let away = true;
+    const { opened, noted, logged, service, untilOpened } = proxy(async () => pod, async () => { if (away) throw new Error('the database is away'); });
+    void service.follow();
+    await untilOpened(1);
+    opened[0]!.say(lines(1, REFUSED_OFTEN));
+    await service.settled();
+    expect(logged).toEqual([`[egress] run run-1 was refused ${REFUSED_OFTEN} times, and that could not be recorded: the database is away`]);
+    [pod, away] = [other, false];
+    opened[0]!.say(lines(REFUSED_OFTEN + 1, REFUSED_OFTEN));
+    await service.settled();
+    expect(noted.map((one) => one.sandbox.runId)).toEqual(['run-2']);
+    service.stop();
+  });
+
+  it('begins only when it is called for, once the proxy is up', async () => {
+    const { opened, noted, kube, untilOpened } = proxy();
+    const poisoning = { refused: async (refusals: Refusals) => { noted.push(refusals); } };
+    const begin = followingRefusals({ kube, poisoning });
+    expect(kube.follow).not.toHaveBeenCalled();
+    const service = begin();
+    await untilOpened(1);
+    opened[0]!.say(lines(1, REFUSED_OFTEN));
+    await service.settled();
+    expect(noted.map((one) => one.sandbox.runId)).toEqual(['run-1']);
     service.stop();
   });
 

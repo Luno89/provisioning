@@ -2,14 +2,21 @@ import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import type { Followed } from '../../platform/index.js';
 import type { ClusterAccess } from '../../infrastructure/index.js';
 import { workspaceOwnerOf } from '../../engine-host/sandboxes/workspace-repos.js';
-import { proxyLineOf, RefusalCount, sandboxAt, type ProxyLine, type Refusals, type Sandbox } from '../lib/egress-refusals.js';
+import { proxyLineOf, RefusalCount, sandboxAt, type ProxyLine, type Sandbox } from '../lib/egress-refusals.js';
+import type { PoisoningService } from './PoisoningService.js';
 
 export interface EgressRefusalsDeps {
   kube: Pick<ClusterAccess, 'own' | 'follow' | 'kubectl'>;
-  note(refusals: Refusals): Promise<void>;
+  poisoning: Pick<PoisoningService, 'refused'>;
   again?: (() => Reopening) | undefined;
   log?: ((message: string) => void) | undefined;
 }
+
+export const followingRefusals = (deps: EgressRefusalsDeps) => (): EgressRefusals => {
+  const refusals = new EgressRefusals(deps);
+  void refusals.follow();
+  return refusals;
+};
 
 const FOLLOW = ['logs', '-n', 'koala-egress', 'deployment/egress-proxy', '-c', 'squid', '--timestamps', '-f'] as const;
 
@@ -85,7 +92,7 @@ export class EgressRefusals {
       const sandbox = this.sandboxOf(line, await pods);
       if (!sandbox) continue;
       const found = this.count.heard(sandbox, line, workspaceOwnerOf(sandbox.runId) !== undefined);
-      if (found) await this.deps.note(found).catch((err: Error) => this.say(`run ${sandbox.runId} was refused ${found.times} times, and that could not be recorded: ${err.message}`));
+      if (found) await this.deps.poisoning.refused(found).catch((err: Error) => this.say(`run ${sandbox.runId} was refused ${found.times} times, and that could not be recorded: ${err.message}`));
     }
   }
 

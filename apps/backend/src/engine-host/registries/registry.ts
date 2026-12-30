@@ -47,7 +47,9 @@ export interface AgentRegistry {
   ofRun(ownerId: string, copy: string): Promise<RunRegistry>;
 }
 
-export type RunRegistry = Omit<AgentRegistry, 'ofRun' | 'shelf' | 'accountDefault'> & CopiedReads;
+export type LiveOnly = 'ofRun' | 'shelf' | 'accountDefault' | 'procedures';
+
+export type RunRegistry = Omit<AgentRegistry, LiveOnly> & CopiedReads;
 
 export interface RegistryOptions {
   agentStore?: AgentStore | undefined;
@@ -107,19 +109,15 @@ export function createStoredAgentRegistry(options: {
 async function readsOfRun(copies: CopySource | undefined, live: AgentRegistry, ownerId: string, copy: string): Promise<RunRegistry> {
   if (!copies) throw new Error('this registry reads no copies that runs took');
   const opened = await openRunCopy(copies, live, ownerId, copy);
-  const { agents, callable, procedure, procedures, runnable, tools } = createAgentRegistry({
+  const { runnable, ...reads } = readsOver({
     agentStore: opened.agents,
     procedureStore: opened.procedures,
     toolCatalogue: { list: opened.tools },
     accountDefault: opened.account,
   });
   return {
-    agents,
+    ...reads,
     agent: (_ownerId, slug) => opened.agents.one(slug),
-    callable,
-    procedure,
-    procedures,
-    tools,
     async runnable(...asked) {
       const found = await runnable(...asked);
       return found && { ...found, procedure: await opened.withGroups(found.procedure) };
@@ -144,9 +142,26 @@ const seededAgentStore: AgentStore = { list: async () => seededAgents() };
 const seededToolCatalogue: ToolCatalogue = { list: async () => contractsFor(BUILDER_TOOLS) };
 
 export function createAgentRegistry(options: RegistryOptions = {}): AgentRegistry {
-  const agentStore = options.agentStore ?? seededAgentStore;
   const procedureStore = options.procedureStore ?? createProcedureStore({ sources: { list: async () => [] } });
-  const toolCatalogue = options.toolCatalogue ?? seededToolCatalogue;
+  const registry: AgentRegistry = {
+    ...readsOver({ agentStore: options.agentStore ?? seededAgentStore, procedureStore, toolCatalogue: options.toolCatalogue ?? seededToolCatalogue, accountDefault: options.accountDefault }),
+    shelf: async () => platformGroups(),
+    accountDefault: async (ownerId) => options.accountDefault?.(ownerId),
+    ofRun: (ownerId, copy) => readsOfRun(options.copies, registry, ownerId, copy),
+    procedures: (ownerId) => procedureStore.list(ownerId),
+  };
+  return registry;
+}
+
+interface ReadsFrom {
+  agentStore: AgentStore;
+  procedureStore: Pick<ProcedureStore, 'get'>;
+  toolCatalogue: ToolCatalogue;
+  accountDefault?: ((ownerId: string) => Promise<AccountDefault | undefined>) | undefined;
+}
+
+function readsOver(options: ReadsFrom): Omit<AgentRegistry, LiveOnly> {
+  const { agentStore, procedureStore, toolCatalogue } = options;
 
   const agents = async (ownerId: string): Promise<AgentDefinition[]> =>
     visibleAgents(await agentStore.list(ownerId), ownerId);
@@ -154,14 +169,10 @@ export function createAgentRegistry(options: RegistryOptions = {}): AgentRegistr
   const agent = async (ownerId: string, slug: string): Promise<AgentDefinition | undefined> =>
     resolveAgent(await agentStore.list(ownerId), ownerId, slug);
 
-  const registry: AgentRegistry = {
+  return {
     agents,
     agent,
-    shelf: async () => platformGroups(),
-    accountDefault: async (ownerId) => options.accountDefault?.(ownerId),
-    ofRun: (ownerId, copy) => readsOfRun(options.copies, registry, ownerId, copy),
     procedure: (ownerId, id) => procedureStore.get(ownerId, id),
-    procedures: (ownerId) => procedureStore.list(ownerId),
 
     async runnable(ownerId: string, slug: string, procedureId?: string, on?: RunOn): Promise<Runnable | undefined> {
       const found = await agent(ownerId, slug);
@@ -188,5 +199,4 @@ export function createAgentRegistry(options: RegistryOptions = {}): AgentRegistr
       return (await agents(ownerId)).filter((candidate) => allowed.has(candidate.slug));
     },
   };
-  return registry;
 }

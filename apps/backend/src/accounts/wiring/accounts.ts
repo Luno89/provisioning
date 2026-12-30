@@ -7,7 +7,7 @@ import { ProjectInviteLimitsService } from '../services/ProjectInviteLimitsServi
 import type { SecurityEvents } from '../services/SecurityEvents.js';
 import type { SecurityHappenings } from '../services/SecurityHappenings.js';
 import type { SecurityMailer } from '../services/SecurityMailer.js';
-import { OWNER_REMOVING, ROOT_REMOVAL_STEPS, ROOT_REMOVAL_WORKFLOW } from '../lib/account-removal.js';
+import { ROOT_REMOVAL_STEPS, ROOT_REMOVAL_WORKFLOW } from '../lib/account-removal.js';
 import { accountRouter } from '../routes/account.js';
 import type { Devices } from '../routes/device.js';
 import { adminRouter } from '../routes/admin.js';
@@ -23,7 +23,7 @@ export interface AccountsWiringDeps {
   devices: Pick<Devices, 'confirmed'>;
   revocations?: AccessRevocations | undefined;
   currentRelease?: string | undefined;
-  tellInstance: (instanceId: string, event: string) => void;
+  tellInstance: ((instanceId: string, event: string) => void) | undefined;
   sessionKey: SecretKey;
   security: SecurityEvents;
   mailer: SecurityMailer;
@@ -31,8 +31,9 @@ export interface AccountsWiringDeps {
 }
 
 export function wireAccounts(deps: AccountsWiringDeps): AccountRemovalService | undefined {
-  const { app, role, db } = deps;
+  const { app, role, db, tellInstance } = deps;
   if (!holdsAccounts(role)) return undefined;
+  if (!tellInstance) throw new Error('root removes accounts with their Koalas, and nothing here tells a Koala its owner is being removed');
   const principalFor = (user: Pick<UserMetadata, 'id' | 'roles'>) => principalOf(user, claimSettingsFrom(role));
   const removal = new AccountRemovalService({
     store: db,
@@ -47,7 +48,7 @@ export function wireAccounts(deps: AccountsWiringDeps): AccountRemovalService | 
     principalFor,
     revocations: deps.revocations,
     machines: () => db.machines.getLocalAgentDevices(),
-    koalas: temporalKoalaRemovals(deps.temporal, (instanceId) => deps.tellInstance(instanceId, OWNER_REMOVING)),
+    koalas: temporalKoalaRemovals(deps.temporal, tellInstance),
   });
   app.use('/api/account', accountRouter({ removal, clearSession: deps.clearSession, progressKey: deps.sessionKey, confirmed: deps.devices.confirmed, security: deps.security }));
   app.use('/api/admin', adminRouter({ db, operatorOnly: deps.operatorOnly, mailer: deps.mailer, happenings: deps.happenings, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }), removal }));

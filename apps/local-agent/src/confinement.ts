@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ignore } from '@koala/engine-core/failures';
 import { nodeRunner } from '@koala/engine-core/node-processes';
-import { ProcessNotStarted, SIGNALLED, type Followed, type Io, type Named, type ProcessResult, type ProcessRun, type Processes, type Streams } from '@koala/engine-core/processes';
+import { ProcessNotStarted, SIGNALLED, type Followed, type Io, type Named, type ProcessResult, type ProcessRun, type Processes, type Starts } from '@koala/engine-core/processes';
 import { CACHE_SETTINGS } from './home-places.js';
 import { hiddenByPerson, hiddenPlaces, hiddenSaid, personHides, searchedFolders, writablePlaces } from './home-reach.js';
 import { homeView, maskedIn, programsIn } from './home-view.js';
@@ -28,7 +28,7 @@ export interface Place {
   signal(pid: number, signal: NodeJS.Signals): void;
 }
 
-export type Confined = (reach: Reach) => Processes & Streams;
+export type Confined = (reach: Reach) => Processes & Starts;
 
 const ETC = [
   'alternatives', 'bash.bashrc', 'bashrc', 'ca-certificates', 'ca-certificates.conf', 'crypto-policies', 'fonts', 'gai.conf', 'gitconfig', 'group', 'host.conf', 'hosts',
@@ -141,7 +141,7 @@ function neverStarted(why: unknown): Followed {
   return { pid: undefined, stop: () => undefined, exited: refused, ended: refused };
 }
 
-function startConfined(base: Streams, run: ProcessRun, reach: Reach, place: Place, io: Io | undefined): Followed {
+function startConfined(base: Starts, run: ProcessRun, reach: Reach, place: Place, io: Io | undefined): Followed {
   let inside: ProcessRun;
   try {
     inside = confinedRun(run, reach, place);
@@ -193,13 +193,11 @@ export const thisPlace = (): Place => ({
   },
 });
 
-export const confinedOver = (base: Streams, place?: Place): Confined => (reach) => {
+export const confinedOver = (base: Starts, place?: Place): Confined => (reach) => {
   const start = (run: ProcessRun, io?: Io): Followed => startConfined(base, run, reach, place ?? thisPlace(), io);
   return {
     start,
     run: (run, heard) => start(run, { heard }).ended,
-    pipe: (run, input) => start(run, { input }).ended,
-    follow: (run, onOutput) => start({ ...run, input: undefined }, { heard: { stdout: onOutput } }),
   };
 };
 

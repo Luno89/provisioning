@@ -7,7 +7,7 @@ import { indexerFrom, indexingFrom, indexOnRecovery, indexPendingMemories, searc
 import { startOnceQuiet } from './engine-host/grove-launcher.js';
 import { SHIPPED_DEPENDENCIES } from './extensions/workspace-dependencies.js';
 import path from 'path';
-import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHomeService, webhookUrlAt, ProjectPeopleAtRoot, designBookFor, type GroveRunLauncher } from './projects/index.js';
+import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHome, webhookUrlAt, ProjectPeopleAtRoot, designBookFor, type GroveRunLauncher } from './projects/index.js';
 import { cancelIfRunning, createDatabase, createWorkerLogger, temporalTlsProblem, principalOf, claimSettingsFrom, getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, carryingTrace, telemetrySettings, AccessRevocations, BrowserSessions, publicAddressProblem, encryptValue, engineWorkerSettingsFrom, connectTemporalAs, keepPayloadsIn, SettingsError, type Database, type EngineWorkerSettings, type DependencyStates } from './platform/index.js';
 import { rootSignInFor, workerAppSignIn } from './instances/wiring/sign-in.js';
 import { createWorkspaceRepoResolver, treeOfWorkspace } from './engine-host/sandboxes/workspace-repos.js';
@@ -117,11 +117,10 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   const infisical = new InfisicalService(keys.data, tenant.infisical, settings.dataDir, dependencies);
   if (isOff(settings.pod)) throw new Error(`the engine worker makes Gitea tokens, which carry the pod that made them: ${settings.pod.off}`);
   const projectRepos = new ProjectRepoService(db, gitea, keys.data, async (projectId) => webhookUrlAt(giteaAt.reachesKoalaAt, projectId), { defaultCluster: koalasClusterFor(settings.clusters.here), process: settings.pod, refusals: dependencies });
-  const treeHome = new TreeHomeService({
+  const treeHome = new TreeHome({
     treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
     projects: () => db.projects.getProjects(),
     createProject: (ownerId, project) => projectRepos.createProject(ownerId, project),
-    registerProject: (ownerId, name, id) => projectRepos.register(ownerId, name, { id }),
     starter: async (type, tree) => renderStarterFiles(type.files, { projectName: tree.name, registryHost: await gitea.getRegistryHost(), ...versionVars(type, tree) }),
     saveTree: (tree) => db.projects.saveTree(tree),
     secrets: projectSecretsFor({ db: db.projects, backend: infisical, readToken: async (ownerId) => (await projectRepos.mintReadToken(ownerId)).token }),

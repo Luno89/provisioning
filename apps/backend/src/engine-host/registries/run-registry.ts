@@ -7,7 +7,7 @@ import { HANDOVER_TOOL } from '../../engine/lib/run-grants.js';
 import { asCopied, withGroupsUsed, type CopiedServer, type CopiedServers, type RunCopy } from '../../engine/lib/run-copy.js';
 import type { AccountDefault } from '../../machines/index.js';
 import { builtToolShapes } from '../../extensions/seeds.js';
-import type { AgentRegistry } from './registry.js';
+import type { AgentRegistry, LiveOnly } from './registry.js';
 
 export interface CopySource {
   contents: Pick<EngineStore, 'getDefinitionContentsNamed'>;
@@ -30,7 +30,7 @@ export interface CopiedReads {
 export interface OpenedCopy {
   copied: Copied;
   agents: { list(): Promise<AgentDefinition[]>; one(slug: string): Promise<AgentDefinition | undefined> };
-  procedures: { list(): Promise<Procedure[]>; get(ownerId: string, id: string): Promise<Procedure | undefined> };
+  procedures: { get(ownerId: string, id: string): Promise<Procedure | undefined> };
   tools(): Promise<ToolContract[]>;
   account(): Promise<AccountDefault | undefined>;
   withGroups(procedure: Procedure): Promise<Procedure>;
@@ -56,9 +56,11 @@ export async function openRunCopy(source: CopySource, live: Pick<AgentRegistry, 
     const [was] = await read<Omit<AgentDefinition, 'version'>>([held.name]);
     return { was: was!, version: held.version };
   };
-  const procedures = async (ids: readonly string[]): Promise<Procedure[]> => {
-    const held = ids.flatMap((id) => run.procedures[id] ?? []);
-    return (await read<Omit<Procedure, 'version'>>(held.map((one) => one.name))).map((procedure, at) => ({ ...procedure, version: held[at]!.version }));
+  const procedureWas = async (id: string): Promise<Procedure | undefined> => {
+    const held = run.procedures[id];
+    if (!held) return undefined;
+    const [was] = await read<Omit<Procedure, 'version'>>([held.name]);
+    return { ...was!, version: held.version };
   };
 
   return {
@@ -77,10 +79,7 @@ export async function openRunCopy(source: CopySource, live: Pick<AgentRegistry, 
         });
       },
     },
-    procedures: {
-      list: () => procedures(Object.keys(run.procedures)),
-      get: async (_ownerId, id) => (await procedures([id]))[0],
-    },
+    procedures: { get: (_ownerId, id) => procedureWas(id) },
     async tools() {
       const there = new Set((await live.tools(ownerId)).map((tool) => tool.name));
       return read<ToolContract>(Object.entries(run.tools).filter(([name]) => there.has(name)).map(([, tool]) => tool.name));
@@ -125,6 +124,6 @@ export async function openRunCopy(source: CopySource, live: Pick<AgentRegistry, 
   };
 }
 
-export async function registryFor<R extends Pick<AgentRegistry, 'ofRun'>>(registry: R, run: { ownerId: string; copy?: string | undefined }): Promise<Omit<R, 'ofRun'> & CopiedReads> {
-  return run.copy ? registry.ofRun(run.ownerId, run.copy) as unknown as Promise<Omit<R, 'ofRun'> & CopiedReads> : registry;
+export async function registryFor<R extends Pick<AgentRegistry, 'ofRun'>>(registry: R, run: { ownerId: string; copy?: string | undefined }): Promise<Omit<R, LiveOnly> & CopiedReads> {
+  return run.copy ? registry.ofRun(run.ownerId, run.copy) as unknown as Promise<Omit<R, LiveOnly> & CopiedReads> : registry;
 }

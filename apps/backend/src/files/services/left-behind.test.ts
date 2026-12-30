@@ -13,7 +13,7 @@ async function koalaOf(owner: string, signedIn: string[] = []) {
   const twin = storedFilesTwin();
   const files = new FileService({ files: twin.files, shares: twin.records });
   const revocations = new AccessRevocations();
-  removeWhatTheyLeft({ files: twin.files, revocations, ownerId: owner, sessionsOf: async (person) => signedIn.filter((one) => one === person) });
+  removeWhatTheyLeft({ files: twin.files, revocations, ownerId: owner, sessions: { browserSessionsOf: async (person) => signedIn.filter((one) => one === person) } });
   const room = { kind: 'project' as const, project: { id: 'p1' } };
   for (const person of ['ann', 'bo', 'cy']) {
     const gif = gifOf({ frames: person.length });
