@@ -25,7 +25,7 @@ const remember = (list: string[], line: string): void => {
 };
 
 const GIVEN_UP = 'net::ERR_ABORTED';
-const ASKED_BY_THE_PAGE = new Set(['fetch', 'xhr', 'script', 'document']);
+const PAGE_MAY_ASK_AGAIN = new Set(['fetch', 'xhr']);
 
 const standsOpen = (request: Request): boolean =>
   request.resourceType() === 'eventsource' || (request.method() === 'GET' && new URL(request.url()).searchParams.get('transport') === 'polling');
@@ -42,7 +42,7 @@ function unansweredOn(page: Page): Set<Request> {
   });
   page.on('requestfinished', forget);
   page.on('requestfailed', (request) => {
-    if (request.failure()!.errorText === GIVEN_UP || !ASKED_BY_THE_PAGE.has(request.resourceType())) forget(request);
+    if (request.failure()!.errorText === GIVEN_UP || !PAGE_MAY_ASK_AGAIN.has(request.resourceType())) forget(request);
     else lost.add(request);
   });
   return unanswered;
@@ -71,8 +71,11 @@ export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = 
     const { pathname } = new URL(request.url());
     const why = request.failure()!.errorText;
     remember(recent.responses, `failed ${request.method()} ${pathname}: ${why}`);
-    if (request.resourceType() === 'script' && why === NETWORK_CHANGED) scriptsLost.push(pathname);
+    if (request.resourceType() !== 'script' || why !== NETWORK_CHANGED) return;
+    scriptsLost.push(pathname);
+    void loadedAgainIfBlanked(watching);
   });
+  page.on('load', () => { void loadedAgainIfBlanked(watching); });
   const evidence = env[EVIDENCE_VARIABLE];
   const watching: Watched = { page, problems, unanswered: unansweredOn(page), reader: await context.newCDPSession(page), navigations: 0, recent, scriptsLost, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page, LIVE, ROOT, apps) } : {}) };
   page.on('framenavigated', (frame) => {
@@ -129,9 +132,9 @@ const endedFor = (watching: Watched, ended?: Ended) => async (): Promise<string 
   return ended?.();
 };
 
-interface PageRead { readyState: string; text: string }
+interface PageRead { readyState: string; text: string; unloaded?: boolean; couldNotLoad?: boolean }
 
-const READ = '({ readyState: document.readyState, text: document.body ? document.body.innerText : "" })';
+const READ = '({ readyState: document.readyState, text: document.body ? document.body.innerText : "", unloaded: document.getElementById("unloaded") !== null, couldNotLoad: document.querySelector("#unloaded button") !== null })';
 
 async function readPage(reader: PageReader): Promise<PageRead> {
   const answer = await reader.send('Runtime.evaluate', { expression: READ, returnByValue: true });
@@ -160,6 +163,7 @@ const NOT_KEPT = 'its page is not kept: this run was not started through tests/l
 const NOT_ANSWERED = 'the page has not answered yet';
 
 const named = (what: string): string => what.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const unansweredBy = (watching: Watched): string[] => [...watching.unanswered].filter((request) => request.failure() === null).map((request) => urlsHidden(`${request.method()} ${new URL(request.url()).pathname}`));
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, reason: string): string {
@@ -168,7 +172,7 @@ function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, rea
   const picture = join(folder, 'page.png');
   const text = join(folder, 'text.txt');
   const state = join(folder, 'state.json');
-  const facts = { waitingFor, reason, at: new Date().toISOString(), url: shownUrl(watching.page.url()), console: (watching.recent?.console ?? []).map(urlsHidden), responses: (watching.recent?.responses ?? []).map(urlsHidden) };
+  const facts = { waitingFor, reason, at: new Date().toISOString(), url: shownUrl(watching.page.url()), console: (watching.recent?.console ?? []).map(urlsHidden), responses: (watching.recent?.responses ?? []).map(urlsHidden), unanswered: unansweredBy(watching) };
   let readyState = NOT_ANSWERED;
   let pictured = NOT_ANSWERED;
   const keepState = (): void => { writeFileSync(state, `${JSON.stringify({ ...facts, readyState, picture: pictured }, null, 1)}\n`); };
@@ -194,17 +198,36 @@ function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, rea
 
 async function loadedAgainIfBlanked(watching: Watched): Promise<void> {
   const lost = watching.scriptsLost ?? [];
-  if (lost.length === 0 || watching.page.isClosed()) return;
-  const { readyState, text } = await readPage(watching.reader);
-  if (readyState !== 'complete' || text.trim() !== '') return;
-  console.log(`    the page at ${shownUrl(watching.page.url())} is blank, so loading it again: this computer's network changed while it loaded, and the browser lost ${lost.join(', ')}`);
-  lost.length = 0;
-  await watching.page.reload();
+  if (lost.length === 0) return;
+  try {
+    const { readyState, text, unloaded } = await readPage(watching.reader);
+    if (lost.length === 0 || readyState !== 'complete' || !(unloaded || text.trim() === '')) return;
+    console.log(`    the page at ${shownUrl(watching.page.url())} drew nothing, so loading it again: this computer's network changed while it loaded, and the browser lost ${lost.join(', ')}`);
+    lost.length = 0;
+    await watching.reader.send('Runtime.evaluate', { expression: 'location.reload()' });
+  } catch (err) {
+    console.log(`    the page at ${shownUrl(watching.page.url())} moved on or closed before it was known to be blank: ${messageOf(err)}`);
+  }
 }
 
-const AT_REST = 'the page is at rest without it: every request it made is answered, and it reads the same twice running';
+const listed = (lines: readonly string[]): string => (lines.length > 0 ? lines.map(urlsHidden).join('\n') : 'nothing');
 
-function restsWithoutIt(watching: Watched, why: () => string | undefined): Ended {
+export async function whatPageLeft(watching: Watched, who: string, shot: string): Promise<string> {
+  const pictured = await watching.page.screenshot({ path: shot, fullPage: true }).then(() => `screenshot ${shot}`, (err: unknown) => `no screenshot: ${messageOf(err)}`);
+  const text = await readPage(watching.reader).then((read) => read.text.slice(0, 2000) || 'it shows no text', (err: unknown) => `its text could not be read: ${messageOf(err)}`);
+  return [
+    `── ${who} at ${shownUrl(watching.page.url())} (${pictured}) ──`, text,
+    '── what it reported ──', listed(watching.problems),
+    '── its console, latest last ──', listed(watching.recent?.console ?? []),
+    '── requests refused or lost ──', listed(watching.recent?.responses ?? []),
+    '── requests still unanswered ──', listed(unansweredBy(watching)),
+  ].join('\n');
+}
+
+const AT_REST = 'the page is at rest without it: nothing it asked for is still on its way, and it reads the same twice running';
+const COULD_NOT_LOAD = 'the page could not load, and nothing loads it again: nothing it asked for is still on its way, and it reads the same twice running';
+
+function restsWithoutIt(watching: Watched, why: () => string | undefined, drawnBy?: 'drawn by the page'): Ended {
   let before: string | undefined;
   let same = 0;
   return async () => {
@@ -213,7 +236,9 @@ function restsWithoutIt(watching: Watched, why: () => string | undefined): Ended
     const now = read?.readyState !== 'complete' || watching.unanswered.size > 0 ? undefined : JSON.stringify([watching.page.url(), watching.navigations, reason, read.text]);
     same = now !== undefined && now === before ? same + 1 : 0;
     before = now;
-    return same === 2 ? AT_REST : undefined;
+    if (same < 2) return undefined;
+    if (read?.couldNotLoad) return COULD_NOT_LOAD;
+    return drawnBy ? AT_REST : undefined;
   };
 }
 
@@ -230,8 +255,8 @@ function keptWait<T extends Found>(watching: Watched, what: string, look: (waits
     return waiting(reason);
   };
   const callers = endedFor(watching, ended);
-  const rests = drawnBy ? restsWithoutIt(watching, () => stays) : undefined;
-  return until(what, async () => { stays = undefined; await loadedAgainIfBlanked(watching); return look(waits); }, async () => (await callers()) ?? rests?.(), () => kept);
+  const rests = restsWithoutIt(watching, () => stays, drawnBy);
+  return until(what, async () => { stays = undefined; return look(waits); }, async () => (await callers()) ?? rests(), () => kept);
 }
 
 const shownIn = (watching: Watched, target: Locator) => async (waits: Waits): Promise<Locator | Waiting> =>

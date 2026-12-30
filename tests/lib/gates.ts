@@ -616,8 +616,6 @@ export function bookingHooks(book: StepBook, scopes: Readonly<Record<string, Ste
   };
 }
 
-export const suitesBeside = (freeBytes: number, eachNeeds: number): number => Math.max(1, Math.floor(freeBytes / eachNeeds));
-
 export function roundsOf<T extends { memoryMB?: number | undefined; alone?: true | undefined }>(items: readonly T[], availableMB: number, beside = Infinity): T[][] {
   const rounds: T[][] = items.filter((item) => item.alone).map((item) => [item]);
   const waiting = items.filter((item) => !item.alone).sort((a, b) => (b.memoryMB ?? 0) - (a.memoryMB ?? 0));

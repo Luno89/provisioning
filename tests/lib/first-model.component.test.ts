@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { builtFrontend, koalaServing } from './built-frontend.js';
 import { firstModelAsked } from './first-model.js';
 import { visiting } from './visited-page.js';
-import type { Watched } from './watched-page.js';
+import { drawn, type Watched } from './watched-page.js';
 
 const built = mkdtempSync(join(tmpdir(), 'koala-frontend-'));
 beforeAll(async () => { await builtFrontend(built); });
@@ -29,6 +29,7 @@ const koalaOf = (defaultModelId: string | null): Record<string, unknown> => ({
   '/api/talk': { projects: [] },
   '/api/trees': [],
   '/api/projects': [],
+  '/api/projects/deleted': [{ id: 'p1', name: 'Old shop', deletedAt: '2026-12-29T09:00:00.000Z', keptUntil: '2027-01-28T09:00:00.000Z' }],
 });
 
 const signedIn = (defaultModelId: string | null, look: (watching: Watched) => Promise<void>): Promise<void> =>
@@ -41,6 +42,7 @@ describe('an owner asked for a first model, on the frontend as it is built today
     await signedIn(null, async (watching) => {
       expect(await firstModelAsked(watching, null)).toBe('the owner has no default model: Home asks for one among its first steps, and they went on to Projects without answering');
       expect(at(watching)).toBe('#/projects');
+      await drawn(watching, 'the project they deleted, on Projects', watching.page.getByRole('listitem', { name: 'Old shop' }));
       expect(watching.problems).toEqual([]);
     });
   });

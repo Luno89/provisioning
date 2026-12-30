@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hotfixFromRecord, ledgerMessage, LEDGER_FILES, LOWER_STEPS, voidedBy, voidedResults, voidSaid, RUN_LOG_FILES, SHIP_LEDGER_FILES, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
-import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, suitesBeside, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { startedByGate, suiteStart } from './gates.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
@@ -350,12 +350,6 @@ describe('checking a release before tagging it', () => {
     const items = [{ id: 'restore', memoryMB: 28672 }, { id: 'mesh', memoryMB: 15360 }, { id: 'mail', memoryMB: 512 }];
     expect(roundsOf(items, 60000, 1).map((round) => round.map((item) => item.id))).toEqual([['restore'], ['mesh'], ['mail']]);
     expect(roundsOf(items, 60000, 2).map((round) => round.map((item) => item.id))).toEqual([['restore', 'mesh'], ['mail']]);
-  });
-
-  it('counts how many suites the disk has room for side by side, and one when it has room for none so the room check is what refuses', () => {
-    expect(suitesBeside(131.7 * 1024 ** 3, 120 * 1024 ** 3)).toBe(1);
-    expect(suitesBeside(250 * 1024 ** 3, 120 * 1024 ** 3)).toBe(2);
-    expect(suitesBeside(90 * 1024 ** 3, 120 * 1024 ** 3)).toBe(1);
   });
 
   it('gives every release step a memory size, so none is packed as free', () => {

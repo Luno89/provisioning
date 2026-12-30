@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { bytes, freeAt, localCommands, roomStep, runSteps, StepFailed, terminalReporter, type CommandRunner, type Reporter, type RoomContext, type Step } from '@koala/provision';
 import { IMAGE_BUILD_NEEDS, RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
 import { DISK_TESTS } from '@koala/environments';
-import { suitesBeside } from '../lib/gates.js';
 
 const HERE = fileURLToPath(import.meta.url);
 export const SWEEP_COMMAND = 'npm run images:sweep';
@@ -71,6 +70,8 @@ export async function roomForRuns(runs: number, vms = false): Promise<void> {
   }
   await runSteps(steps, { commands }, reported());
 }
+
+export const suitesBeside = (freeBytes: number, eachNeeds: number): number => Math.max(1, Math.floor(freeBytes / eachNeeds));
 
 export async function vmSuitesBeside(): Promise<number> {
   mkdirSync(DISK_TESTS, { recursive: true });

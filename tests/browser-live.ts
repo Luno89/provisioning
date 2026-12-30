@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, type Browser } from '@playwright/test';
 import { startModelStandIn, type ModelStandIn } from '../apps/backend/src/models/testing/model-stand-in.js';
-import { drawn, filled, nothingWentWrong, pressed, reached, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { drawn, filled, nothingWentWrong, pressed, reached, seen, watched, watchingEnded, whatPageLeft, type Ended, type Watched } from './lib/watched-page.js';
 import { shownUrl } from './lib/shown-url.js';
 import { containerNotRunning } from './lib/dead-states.js';
 import { startSplitStack, type SplitStack } from './lib/split-stack.js';
@@ -108,9 +108,7 @@ async function main(): Promise<void> {
     whenFailed: async () => {
       if (watching) {
         const shot = `${process.env.BROWSER_LIVE_SHOTS ?? '/tmp'}/browser-live-${Date.now()}.png`;
-        await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-        console.error(`\n── the page at ${shownUrl(watching.page.url())} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
-        console.error(`── what the page reported ──\n${watching.problems.join('\n')}`);
+        console.error(`\n${await whatPageLeft(watching, 'the page', shot)}`);
       }
       if (stack) for (const side of ['root', 'instance'] as const) console.error(`\n── ${side}'s last lines ──\n${await stack.logs(side, 40)}`);
     },
