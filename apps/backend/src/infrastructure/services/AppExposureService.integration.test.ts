@@ -15,6 +15,7 @@ import { MONITORING_CHARTS, monitoringStackEnv } from '../../monitoring/index.js
 import { trustedProxiesOf } from '../../platform/index.js';
 import { applyChartCrds } from '../../activities/chart-crds.js';
 import { edgeTrusted } from '../../activities/cluster-monitoring.js';
+import { keptCharts } from '../testing/kept-charts.js';
 import { privateCluster } from '../testing/private-cluster.js';
 import { standInGone } from '../lib/exposed-ingress.js';
 import { AppExposureService } from './AppExposureService.js';
@@ -27,6 +28,7 @@ import { localKube } from '../testing/cluster-access.js';
 
 const KEY = 'test-key' as never;
 const k3s = await privateCluster(import.meta.filename);
+const charts = await keptCharts();
 const REPO = resolve(import.meta.dirname, '../../../../..');
 const NAMESPACE = `shop-${randomUUID().slice(0, 6)}`;
 
@@ -116,6 +118,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (edge) await removeSteps([edge.step], edgeCtx, memoryReporter());
+  await charts.close();
   await k3s.stop();
 });
 
@@ -128,7 +131,7 @@ async function traefikNodePort(access: ClusterAccess): Promise<string> {
 }
 
 async function deskWithShop(db: Awaited<ReturnType<typeof testDatabase>>): Promise<ClusterAccess> {
-  const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-expose-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
+  const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-expose-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY, chartSources: charts.url });
   const machine = { ...MACHINE, kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
   await db.infrastructure.saveCluster(machine);
   shopOnDesk ??= (async () => {

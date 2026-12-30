@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
-import { childScopeEnv, statOf, type TestRun } from '@koala/environments';
+import { childScopeEnv, RUN_PARENT_VARIABLE, statOf, type TestRun } from '@koala/environments';
 import type { PersonsLimit } from '../lib/stuck.js';
 import { stuckSaid, watchStuck, type Ended as WatchEnded } from '../lib/stuck-watch.js';
-import { liveRuns } from '../lib/test-runs.js';
+import { liveRuns, RUNS_DIR, runsDir } from '../lib/test-runs.js';
 import { keepTook, usualOfRun } from '../lib/timing-record.js';
 import { layerFlatAtLeast, layerRunning, layerWhat, type Tier } from '../lib/timings.js';
+import { judgedAs, watchLayerOutside, type OutsideJudged } from './layer-outside.js';
 import { keepStopped } from './stuck-verdicts.js';
 import { sweepUnderLimit, type Leftovers } from './sweep.js';
 
@@ -22,6 +23,7 @@ export interface LayerProcess {
   parent: TestRun;
   leftovers: Leftovers;
   ran?: readonly string[];
+  outside?: OutsideJudged;
 }
 
 const running = new Set<ChildProcess>();
@@ -57,9 +59,12 @@ export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
   endWithThisProcess();
   const record = layerRecordOf(layer.layer, layer.workspace);
   const usual = usualOfRun(layer.env);
+  const runs = layer.env[RUNS_DIR] ?? runsDir();
+  const scope = childScopeEnv(layer.parent);
   return new Promise((done, failed) => {
-    const child = spawn(layer.command, [...layer.args], { cwd: layer.cwd, env: { ...layer.env, ...childScopeEnv(layer.parent) }, stdio: layer.stdio, detached: true });
+    const child = spawn(layer.command, [...layer.args], { cwd: layer.cwd, env: { ...layer.env, [RUNS_DIR]: runs, ...scope }, stdio: layer.stdio, detached: true });
     running.add(child);
+    const reachedOutside = watchLayerOutside({ layer: layer.layer, workspace: layer.workspace, runs, parent: scope[RUN_PARENT_VARIABLE], pid: () => child.pid }, layer.outside ?? judgedAs(layer.layer));
     const started = performance.now();
     let stopped: string | undefined;
     const stop = (ended: WatchEnded): void => {
@@ -79,9 +84,10 @@ export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
       say: (line) => { process.stderr.write(`\n${line}\n`); },
       ended: stop,
     });
-    child.once('error', (err) => { watch.stop(); running.delete(child); failed(err); });
-    child.once('exit', (code) => {
+    child.once('error', (err) => { watch.stop(); reachedOutside(); running.delete(child); failed(err); });
+    child.once('exit', (exited) => {
       watch.stop();
+      const code = reachedOutside() && exited === 0 ? 1 : exited;
       running.delete(child);
       const ended: Ended = stopped === undefined ? { code } : { stopped };
       if (stopped === undefined && code === 0) keepTook(layer.env, 'layer', record, (performance.now() - started) / 1000);

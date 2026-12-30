@@ -96,7 +96,7 @@ export async function prepareBundle(options: PrepareOptions): Promise<void> {
     }
     try {
       await run('tar', ['-xzf', tarball, '-C', place.next], place.next);
-      await run(options.npm ?? 'npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], place.next);
+      await run(options.npm ?? 'npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier', '--prefer-offline', '--loglevel=error'], place.next);
       await writeFile(path.join(place.next, BUNDLE_FILE), `${bundle}\n`);
       const said = await run(options.node, [path.join(place.next, 'agent.mjs'), 'version'], place.next);
       const started = versionSaid(said);

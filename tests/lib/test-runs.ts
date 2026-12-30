@@ -89,6 +89,18 @@ export function workerOf(dir: string, run: number, file: string, path: string): 
   return undefined;
 }
 
+export function workersRunning(dir: string): Map<number, string> {
+  const files = new Map<number, string>();
+  if (!existsSync(dir)) return files;
+  for (const name of readdirSync(dir)) {
+    const pid = Number(WORKER_FILE.exec(name)?.[2]);
+    if (!pid) continue;
+    const path = readJson<WorkerDoing>(join(dir, name))?.path;
+    if (path !== undefined) files.set(pid, path);
+  }
+  return files;
+}
+
 const WAITING_FILE = /^waiting-(\d+)\.json$/;
 
 const waitingFile = (dir: string, pid: number): string => join(dir, `waiting-${pid}.json`);
