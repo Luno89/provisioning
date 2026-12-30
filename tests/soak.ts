@@ -6,7 +6,7 @@ import { vmSuitesBeside } from './tiers/room.js';
 import { soakPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { memoryNow } from './lib/memory.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
-import { sweepBuiltImagesSaid } from './lib/built-images.js';
+import { sweepLeftovers, sweptAfter } from './lib/leftovers-sweep.js';
 import { foldStagedIn } from './coupling/judging.js';
 import { e2eEnv, shipChecks } from './lib/e2e-env.js';
 import { auditsOwed, changedNow, codeCommitOf, commitLedger, DEV_STACK_LOG, devStackProblem, freshDevStack, gateLogsOf, git, pushedGates, readRecord, runRounds, runSteps, timingOf, VM_LOGS, writeRecord } from './lib/gate-runs.js';
@@ -29,8 +29,8 @@ async function main(): Promise<void> {
   const started = Date.now();
   console.log(`soak ${commit.slice(0, 12)}: the merge lane's steps it has not passed, then the live suites against a fresh dev stack from this checkout, then the VM suites in rounds by free memory, carrying on past a failure. Leave the checkout as it is until this ends.`);
 
-  console.log('━━ the images Koala built on this computer that nothing uses any more');
-  for (const line of await sweepBuiltImagesSaid(REPO, false)) console.log(`  ${line}`);
+  console.log('━━ what Koala made on this computer that nothing uses any more');
+  for (const line of (await sweepLeftovers(REPO, false)).lines) console.log(`  ${line}`);
 
   console.log('━━ what the live suites ran on runs before, kept for placing a change');
   const foldedBefore = foldStagedIn(REPO);
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
   if (commitLedger(REPO, ledgerMessage(commit, 'soak', []), RUN_LOG_FILES)) console.log('the live ledger is committed on top');
 }
 
-main().catch((err: Error) => {
+sweptAfter('soak', REPO, main).catch((err: Error) => {
   console.error(`\n✗ soak: ${err.message}`);
   process.exit(1);
 });

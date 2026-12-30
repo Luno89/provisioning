@@ -7,6 +7,7 @@ import { currentDrift } from './alignment/drift-run.js';
 import { gateOf, gateRefusal } from './alignment/gate.js';
 import { minutesSince } from './lib/app-image.js';
 import { FAILURES_FILE } from './lib/audits.js';
+import { sweptAfter } from './lib/leftovers-sweep.js';
 import { summarising, summaryRows, summarySaid, withSummary } from './lib/run-summary.js';
 import { carriedLine, changedNow,codeCommitOf, commitLedger, gateLogsOf, git, ignoredIn, leaksIn, pushedGates, readRecord, runSteps, timingOf, vulnerabilityCheck, writeRecord } from './lib/gate-runs.js';
 
@@ -131,7 +132,7 @@ async function main(): Promise<void> {
   if (pushed.status !== 0) throw new Error('git push failed');
 }
 
-main().catch((err: Error) => {
+sweptAfter('ship', REPO, main).catch((err: Error) => {
   console.error(`\n✗ ship: ${err.message}`);
   process.exit(1);
 });

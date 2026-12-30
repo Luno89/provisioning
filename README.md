@@ -56,6 +56,7 @@ npm run test:unit          # typecheck and every unit test, nothing outside the 
 npm run test:integration   # the real dependencies on this computer: Mongo, Temporal, k3s in Docker
 npm run test:v1-live       # v1 end to end in a browser, on this computer's GPUs
 npm run ship               # a fresh dev stack, every gate, then push main
+npm run images:sweep       # remove what builds and tests left that Koala no longer uses (ship does this at its end)
 npm run release            # the release gates on a shipped commit, then a signed tag
 ```
 

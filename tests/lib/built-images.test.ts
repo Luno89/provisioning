@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_FROM, builtImagesIn, imageInputsKey, reusedSaid, staleBuiltImages, sweptReport, type BuiltImage, type TreeEntry, type Uses } from './built-images.js';
+import { BUILT_FROM, builtImagesIn, imageInputsKey, ofThoseThere, reusedSaid, staleBuiltImages, sweptReport, type BuiltImage, type TreeEntry, type Uses } from './built-images.js';
 
 const IGNORE = ['*', '!package.json', '!apps/', '!packages/', '**/node_modules/', '**/*.log'].join('\n');
 const BOUND = JSON.stringify({ terraformProviders: ['hashicorp/helm@~> 2.0'] });
@@ -78,6 +78,14 @@ describe('the images Docker lists', () => {
       { id: 'sha256:ccc', tags: [], labels: {} },
       { id: 'sha256:ddd', tags: [], labels: { 'koala.dev.image-inputs': 'dev-a' } },
     ]);
+  });
+
+  it('may lose one, or a container, between being listed and being asked of, which then uses nothing, while any other failure is refused', () => {
+    const gone = { code: 1, stdout: 'sha256:aaa\n', stderr: 'Error response from daemon: No such container: 111\nError response from daemon: No such image: sha256:bbb\n' };
+    expect(ofThoseThere(gone, 'the containers')).toBe('sha256:aaa\n');
+    expect(ofThoseThere({ code: 0, stdout: 'sha256:aaa\n', stderr: '' }, 'the containers')).toBe('sha256:aaa\n');
+    expect(() => ofThoseThere({ ...gone, stderr: `${gone.stderr}Cannot connect to the Docker daemon` }, 'the containers')).toThrow('the containers could not be read (exit 1): Error response from daemon: No such container: 111');
+    expect(() => ofThoseThere({ code: 1, stdout: '', stderr: '' }, 'the images')).toThrow('the images could not be read (exit 1)');
   });
 });
 
@@ -163,18 +171,19 @@ describe('what a suite is told about the image it asked for', () => {
 });
 
 describe('what the image sweep says', () => {
-  it('names each image removed and each kept with why, then what Docker says its images take before and after and what its build cache still holds', () => {
+  it('names each image removed and each kept with why and what it alone takes, then what Docker says its images take before and after', () => {
     expect(sweptReport({
+      sizes: { 'nowrinkles/app:555555555555': '3.311GB', 'nowrinkles/app:dev': '33.14kB' },
       removed: [{ id: 'sha256:stale', refs: ['nowrinkles/app:555555555555', 'nowrinkles/app:666666666666'] }],
       refused: [{ refs: ['nowrinkles/app:777777777777'], why: 'conflict: unable to delete, image is being used by running container 1f2' }],
       kept: [{ refs: ['nowrinkles/app:dev'], why: 'it is the dev image' }],
-      before: { images: '38.19GB', cache: '12.41GB', unused: '8.3kB' },
-      after: { images: '34.6GB', cache: '12.41GB', unused: '784MB' },
+      before: '38.19GB',
+      after: '34.6GB',
     }, false)).toEqual([
-      'removed nowrinkles/app:555555555555, nowrinkles/app:666666666666: Koala built it here and nothing uses it',
+      'removed nowrinkles/app:555555555555, nowrinkles/app:666666666666 (3.311GB of its own): Koala built it here and nothing uses it',
       'not removed nowrinkles/app:777777777777: Docker refused: conflict: unable to delete, image is being used by running container 1f2',
-      'kept nowrinkles/app:dev: it is the dev image',
-      'Docker\'s images took 38.19GB and now take 34.6GB. Its build cache is kept, so the next build downloads nothing again: 12.41GB, of which no image uses 784MB (8.3kB before)',
+      'kept nowrinkles/app:dev (33.14kB of its own): it is the dev image',
+      'Docker\'s images took 38.19GB and now take 34.6GB; every image that was downloaded is kept',
     ]);
   });
 
@@ -183,16 +192,17 @@ describe('what the image sweep says', () => {
       removed: [{ id: 'sha256:stale', refs: ['nowrinkles/app:555555555555'] }],
       refused: [],
       kept: [],
-      before: { images: '38.19GB', cache: '12.41GB', unused: '8.3kB' },
-      after: { images: '38.19GB', cache: '12.41GB', unused: '8.3kB' },
+      sizes: {},
+      before: '38.19GB',
+      after: '38.19GB',
     }, true)).toEqual([
       'would remove nowrinkles/app:555555555555: Koala built it here and nothing uses it',
-      'nothing was removed. Docker\'s images take 38.19GB and its build cache 12.41GB, of which no image uses 8.3kB',
+      'no image was removed. Docker\'s images take 38.19GB',
     ]);
   });
 
   it('says so when no image Koala built here is unused', () => {
-    expect(sweptReport({ removed: [], refused: [], kept: [], before: { images: '1GB', cache: '0B', unused: '0B' }, after: { images: '1GB', cache: '0B', unused: '0B' } }, false)).toEqual([
+    expect(sweptReport({ removed: [], refused: [], kept: [], sizes: {}, before: '1GB', after: '1GB' }, false)).toEqual([
       'no image Koala built here is unused',
     ]);
   });

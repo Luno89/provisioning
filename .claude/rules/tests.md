@@ -25,6 +25,9 @@ paths:
   by a rule.
 - **Each test's part of the world is its own**, touching nothing another test can see, though a layer may share one real thing. A
   failure only in a full run is the setup's fault.
+- **A build or a run leaves behind only what Koala still uses or would have to download again**. Whatever new thing it makes and
+  keeps on this computer gets its part in the one sweep (`tests/lib/leftovers-sweep.ts`), and its room is checked before, on the
+  filesystem it really lands on.
 - **A fake is held to the real thing by one contract suite** run against both. A mock only says what was called, never how
   something behaves.
 - **One implementation per dependency, used by production and tests alike**. A test reaches Mongo, Temporal, a cluster, a process

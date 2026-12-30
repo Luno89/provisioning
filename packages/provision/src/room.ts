@@ -12,6 +12,8 @@ export interface RoomOptions {
   path: string;
   needs: number;
   free?: (path: string) => Promise<number>;
+  using?: () => Promise<string>;
+  frees?: string;
 }
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
@@ -54,7 +56,8 @@ export async function roomStep(options: RoomOptions): Promise<Step<RoomContext>>
     async apply(ctx) {
       const left = await free(options.path);
       if (left >= options.needs) return;
-      throw new Error(`${short(left)}; using it: ${await using(ctx, options.path)}`);
+      const uses = await (options.using ?? (() => using(ctx, options.path)))();
+      throw new Error(`${short(left)}; using it: ${uses}${options.frees === undefined ? '' : `; ${options.frees} frees what Koala left there and no longer uses`}`);
     },
   };
 }
