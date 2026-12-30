@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, watch, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
@@ -7,7 +7,7 @@ import type { Step } from '@koala/provision';
 import { containerProvider, type ContainerContext, type ContainerProvider, throwawayLabel } from '@koala/provision/testing';
 import { nodeProcesses, nodeRunner } from '@koala/engine-core/node-processes';
 import { caddyContainer, caddyContainerStep, caddyStep, type CaddyContainer } from '@koala/environments/caddy';
-import { testCaddyPlace } from '@koala/environments/testing';
+import { runCaddyFolder, testCaddyPlace } from '@koala/environments/testing';
 
 const CHART_VALUES = resolve(import.meta.dirname, '../../../../../charts/instance/values.yaml');
 
@@ -65,6 +65,17 @@ const ROOT_GLOBAL_OPTIONS = '\n{\n';
 const ROOT_METRICS_SITE = 'http://127.0.0.1:2019 {';
 
 export const ROOT_CADDY_SOURCE = 'source.Caddyfile';
+
+export function rootCaddyFolder(what: string): string {
+  const folder = runCaddyFolder(`${what}-${randomUUID().slice(0, 6)}`);
+  mkdirSync(folder, { recursive: true });
+  for (const sub of ['tls', 'apps', 'instances', 'instance-sites', 'admin', 'log']) {
+    mkdirSync(join(folder, sub));
+    chmodSync(join(folder, sub), 0o777);
+  }
+  chmodSync(folder, 0o755);
+  return folder;
+}
 
 export function rootCaddy(caddyfile: string, folder: string, env: Record<string, string>, ports: RootCaddyPorts): RootCaddy {
   if (!caddyfile.includes(ROOT_GLOBAL_OPTIONS)) throw new Error('root\'s Caddyfile has no global options block to name this Caddy\'s ports in');

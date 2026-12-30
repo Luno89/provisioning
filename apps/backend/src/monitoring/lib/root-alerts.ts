@@ -19,6 +19,24 @@ const ROOT_DISK = 'node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|ove
 
 export const BACKUP_STALE_HOURS = 36;
 
+export const ROOT_SECURITY_EVENT = 'Root_security_event';
+const ROOT_WATCH_SILENT = 'Root_watch_silent';
+const WATCH_SILENT_MINUTES = 15;
+const SHOWN_FOR_MINUTES = 60;
+const AT = '{{ $value | humanizeTimestamp }}';
+
+const WATCH_PARTS = [
+  { part: 'journal', lost: 'nobody is told who signs in to root or uses sudo there' },
+  { part: 'check', lost: 'nobody is told what changes on root' },
+] as const;
+
+const WATCHED_EVENTS = [
+  { kind: 'ssh', summary: `Someone signed in to root over SSH at ${AT}; the mail root sent says who and from where` },
+  { kind: 'ssh-refused', summary: `Someone kept trying to sign in to root over SSH and was refused, at ${AT}; the mail root sent says from where` },
+  { kind: 'sudo', summary: `Sudo was used on root at ${AT}; the mail root sent says by whom and for what` },
+  { kind: 'change', summary: `Something changed on root at ${AT}; the mail root sent says what` },
+] as const;
+
 export const ROOT_ALERTS: readonly RootAlert[] = [
   ...ROOT_PROCESSES.map((process) => ({
     id: `root-${process.service}-down`,
@@ -39,6 +57,22 @@ export const ROOT_ALERTS: readonly RootAlert[] = [
   { id: 'root-workflow-failures', alert: 'Root_workflow_failures', expr: 'sum(increase(koala_work_failures_total{koala_role="root"}[1h])) > 5', forMinutes: 0, summary: 'More than 5 pieces of root\'s work failed in the last hour' },
   { id: 'root-backup-stale', alert: 'Root_backup_stale', expr: `time() - koala_root_backup_last_success_seconds > ${BACKUP_STALE_HOURS * 3600}`, forMinutes: 0, summary: `Root's last good backup is more than ${BACKUP_STALE_HOURS} hours old` },
   { id: 'root-backup-none', alert: 'Root_backup_none', expr: 'absent(koala_root_backup_last_success_seconds)', forMinutes: BACKUP_STALE_HOURS * 60, summary: `Root has made no good backup in ${BACKUP_STALE_HOURS} hours (is BACKUP_REPOSITORY set?)` },
+  ...WATCH_PARTS.map(({ part, lost }) => ({
+    id: `root-watch-${part}-silent`,
+    alert: ROOT_WATCH_SILENT,
+    expr: `koala_root_watch_last_seen_seconds{part="${part}"} < time() - ${WATCH_SILENT_MINUTES * 60}`,
+    forMinutes: 0,
+    summary: `Root's watch has not reported since ${AT}: ${lost}`,
+  })),
+  { id: 'root-watch-none', alert: ROOT_WATCH_SILENT, expr: 'absent(koala_root_watch_last_seen_seconds)', forMinutes: WATCH_SILENT_MINUTES, summary: 'Root is not watched: nobody is told who signs in to it or what changes on it. Run scripts/root-node/units.sh on root' },
+  { id: 'root-watch-mail', alert: ROOT_WATCH_SILENT, expr: `koala_root_watch_mail_waiting_seconds > ${WATCH_SILENT_MINUTES * 60}`, forMinutes: 0, summary: 'What root\'s watch saw has waited more than 15 minutes to be mailed: journalctl -u koala-watch-mail.service on root says why' },
+  ...WATCHED_EVENTS.map(({ kind, summary }) => ({
+    id: `root-watch-saw-${kind}`,
+    alert: ROOT_SECURITY_EVENT,
+    expr: `koala_root_watch_event_seconds{kind="${kind}"} > time() - ${SHOWN_FOR_MINUTES * 60}`,
+    forMinutes: 0,
+    summary,
+  })),
 ];
 
 export const ROOT_RULE_IDS: ReadonlySet<string> = new Set(ROOT_ALERTS.map((alert) => alert.id));

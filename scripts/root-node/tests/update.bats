@@ -367,6 +367,53 @@ failed_update() {
   assert_output 1
 }
 
+a_watched_root() {
+  WATCH_UNITS="$BATS_TEST_TMPDIR/systemd"
+  UPDATING="$BATS_TEST_TMPDIR/run/updating"
+  mkdir -p "$WATCH_UNITS"
+  touch "$WATCH_UNITS/koala-watch-check.service" "$WATCH_UNITS/koala-watch-record.service"
+  systemctl() { echo "systemctl $* updating=$(cat "$UPDATING" 2>/dev/null)" >> "$CALLS"; }
+}
+
+@test "the watch looks at root once more before an update, knows it runs, and records root as it leaves it" {
+  a_watched_root
+  watch_update_begins
+  run cat "$CALLS"
+  assert_output 'systemctl start koala-watch-check.service updating='
+  run cat "$UPDATING"
+  assert_output "$$"
+  : > "$CALLS"
+  run watch_update_ended
+  assert_success
+  assert_output --partial "root's watch has recorded root as this update leaves it, and tells what changes from here"
+  run cat "$CALLS"
+  assert_output "systemctl start koala-watch-record.service updating=$$"
+  assert [ ! -f "$UPDATING" ]
+}
+
+@test "an update that stops anywhere still has the watch record what it changed, and keeps how it ended" {
+  a_watched_root
+  run bash -c 'source "$1"; ok() { echo "$1"; }; WATCH_UNITS="$2"; UPDATING="$3"; CALLS="$4"; systemctl() { echo "$*" >> "$CALLS"; }; trap update_ends EXIT; BINDINGS=""; VERIFY=""; watch_update_begins; die "stopped here"' _ "$BATS_TEST_DIRNAME/../update.sh" "$WATCH_UNITS" "$UPDATING" "$CALLS"
+  assert_failure 1
+  run cat "$CALLS"
+  assert_output $'start koala-watch-check.service\nstart koala-watch-record.service'
+}
+
+@test "a root from before it was watched updates without one, and one whose watch cannot record says so" {
+  WATCH_UNITS="$BATS_TEST_TMPDIR/none"
+  UPDATING="$BATS_TEST_TMPDIR/run/updating"
+  watch_update_begins
+  watch_update_ended
+  assert [ ! -f "$CALLS" ]
+  a_watched_root
+  mkdir -p "$BATS_TEST_TMPDIR/run"
+  echo "$$" > "$UPDATING"
+  systemctl() { return 1; }
+  run watch_update_ended
+  assert_success
+  assert_output --partial "root's watch did not record root as this update leaves it, so it will tell what the update changed: journalctl -u koala-watch-record.service says why"
+}
+
 @test "only root updates root" {
   id() { echo 1000; }
   run main
