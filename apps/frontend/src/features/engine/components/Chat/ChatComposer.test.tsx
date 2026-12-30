@@ -1,6 +1,12 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi } from 'vitest';
+import type * as filesApi from '../../../files/api/files';
+import { listOwnGifs } from '../../../files/api/files';
 import ChatComposer from './ChatComposer.js';
+
+vi.mock('../../../files/api/files', async (orig) => ({ ...(await orig<typeof filesApi>()), listOwnGifs: vi.fn() }));
 
 const mockPack = { id: 'koala', name: 'Koala', label: 'KOALA', desc: 'General Builder' };
 
@@ -174,6 +180,48 @@ describe('ChatComposer — attachments', () => {
     expect(screen.getByTitle('Not attached: This project has no file server yet.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove big.zip' }));
     expect(onRemoveAttachment).toHaveBeenCalledWith('k1');
+  });
+});
+
+describe('posting a gif', () => {
+  const composer = (more: Partial<ComponentProps<typeof ChatComposer>> = {}) => {
+    const onAttach = vi.fn();
+    const onAttachGif = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}><ChatComposer {...base} onAttach={onAttach} onAttachGif={onAttachGif} {...more} /></QueryClientProvider>);
+    return { onAttach, onAttachGif };
+  };
+
+  it('opens the person\'s gifs from the composer, attaches the one picked and closes', async () => {
+    const party = { id: 'g1', name: 'party.gif', size: 3, addedAt: '2026-12-29T10:00:00Z' };
+    vi.mocked(listOwnGifs).mockResolvedValue([party]);
+    const { onAttachGif } = composer();
+    expect(screen.queryByRole('group', { name: 'Pick a gif' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a gif' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Post party.gif' }));
+    expect(onAttachGif).toHaveBeenCalledWith(party);
+    expect(screen.queryByRole('group', { name: 'Pick a gif' })).toBeNull();
+  });
+
+  it('attaches one uploaded there the way any file is, and shows one picker at a time', () => {
+    vi.mocked(listOwnGifs).mockResolvedValue([]);
+    const { onAttach } = composer();
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a gif' }));
+    expect(screen.queryByRole('group', { name: 'Pick an emoji' })).toBeNull();
+    const file = new File(['GIF89a'], 'new.gif', { type: 'image/gif' });
+    fireEvent.change(screen.getByLabelText('A gif to upload'), { target: { files: [file] } });
+    expect(onAttach).toHaveBeenCalledWith([{ path: 'new.gif', file }]);
+    expect(screen.queryByRole('group', { name: 'Pick a gif' })).toBeNull();
+  });
+
+  it('is not offered where nothing can be attached', () => {
+    render(<ChatComposer {...base} />);
+    expect(screen.queryByRole('button', { name: 'Add a gif' })).toBeNull();
+  });
+
+  it('says in words why a file did not go, where a phone shows it too', () => {
+    composer({ attachments: [{ key: 'k1', name: 'party.gif', state: 'failed', share: 0, why: 'A gif may be 25.0 MB at most, and this one is larger' }] });
+    expect(screen.getByRole('alert')).toHaveTextContent('party.gif: A gif may be 25.0 MB at most, and this one is larger');
   });
 });
 

@@ -94,7 +94,15 @@ export function filesRouter(deps: FilesRouterDeps): Router {
     answer(res, await deps.files.unshare(userOf(req).id, String(req.params.shareId ?? '')));
   }));
 
-  router.get('/stored/:fileId', asyncRoute(async (req, res) => {
+  router.get('/gifs', asyncRoute(async (req, res) => {
+    res.json(await deps.files.ownGifs(userOf(req).id));
+  }));
+
+  router.delete('/gifs/:gifId', asyncRoute(async (req, res) => {
+    answer(res, await deps.files.removeOwnGif(userOf(req).id, String(req.params.gifId ?? '')));
+  }));
+
+  router.get('/stored/:fileId',asyncRoute(async (req, res) => {
     const found = await deps.files.downloadById(userOf(req).id, String(req.params.fileId ?? ''));
     if (!found.ok) return answer(res, found);
     res.set(servingHeaders(found.value.contentType, found.value.name, req.query.inline === '1'));
@@ -130,7 +138,16 @@ export function filesRouter(deps: FilesRouterDeps): Router {
     const spot = await writtenAt(req, res);
     if (!spot) return;
     const type = String(req.headers[FILE_TYPE_HEADER] ?? 'application/octet-stream');
-    answer(res, await deps.files.upload(spot.ownerId, spot.scope, spot.path, req, lengthOf(req), type, { replace: req.query.replace === '1' }), 201);
+    const intoRoom = spot.scope.kind === 'conversation' || (spot.scope.kind === 'project' && chatOfFile(spot.path) !== undefined);
+    answer(res, await deps.files.upload(spot.ownerId, spot.scope, spot.path, req, lengthOf(req), type, { replace: req.query.replace === '1', ...(intoRoom ? { postedBy: userOf(req).id } : {}) }), 201);
+  }));
+
+  router.post('/:scope/:id?/gif', asyncRoute(async (req, res) => {
+    const spot = await writtenAt(req, res);
+    if (!spot) return;
+    const gif = trimmedText(at(req.body, 'gif'));
+    if (!gif) return res.status(400).json({ error: 'which of your gifs is needed' });
+    answer(res, await deps.files.postOwnGif(spot.ownerId, spot.scope, spot.path, userOf(req).id, gif), 201);
   }));
 
   router.post('/:scope/:id?/fetched', asyncRoute(async (req, res) => {

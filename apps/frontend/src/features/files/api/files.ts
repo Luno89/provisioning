@@ -3,7 +3,7 @@ import { api, API_BASE } from '../../../api/client'
 import { apiPath } from '@koala/engine-core/url-path'
 import { DROP_TYPE, dropBody } from '../../../shared/lib/drop-body'
 import type { PickedFile } from '../lib/file-drop'
-import type { FileScope, FileShare, ShareDays, StoredFile } from '../types'
+import type { FileScope, FileShare, OwnGif, ShareDays, StoredFile } from '../types'
 
 export const FILE_TYPE_HEADER = 'X-File-Type'
 
@@ -23,6 +23,7 @@ export const fileKeys = {
   all: ['files'] as const,
   search: (scope: FileScope, query: string) => ['files', 'search', scopeKey(scope), query] as const,
   shares: ['files', 'shares'] as const,
+  gifs: ['files', 'gifs'] as const,
 }
 
 export const listStoredFiles = (scope: FileScope, dir: string): Promise<StoredFile[]> =>
@@ -37,8 +38,26 @@ export const uploadStoredFile = (scope: FileScope, path: string, file: Blob, onP
     onUploadProgress: (event) => onProgress?.(event.total ? event.loaded / event.total : 0),
   }).then((r) => r.data)
 
-export const fetchStoredPicture = (scope: FileScope, path: string, url: string): Promise<{ id: string; path: string; size: number; type: string }> =>
-  api.post<{ id: string; path: string; size: number; type: string }>(`${base(scope)}/fetched`, { path, url }, { timeout: 0 }).then((r) => r.data)
+export interface KeptPicture {
+  id: string
+  path: string
+  size: number
+  type: string
+}
+
+export const fetchStoredPicture = (scope: FileScope, path: string, url: string): Promise<KeptPicture> =>
+  api.post<KeptPicture>(`${base(scope)}/fetched`, { path, url }, { timeout: 0 }).then((r) => r.data)
+
+export const listOwnGifs = (): Promise<OwnGif[]> =>
+  api.get<OwnGif[]>('/files/gifs').then((r) => r.data)
+
+export const postOwnGif = (scope: FileScope, path: string, gif: string): Promise<KeptPicture> =>
+  api.post<KeptPicture>(`${base(scope)}/gif`, { path, gif }, { timeout: 0 }).then((r) => r.data)
+
+export const removeOwnGif = (id: string): Promise<{ id: string }> =>
+  api.delete<{ id: string }>(apiPath`/files/gifs/${id}`).then((r) => r.data)
+
+export const ownGifUrl = (id: string): string => API_BASE + apiPath`/files/stored/${id}?inline=1`
 
 export const dropStoredFiles =(scope: FileScope, dir: string, picked: readonly PickedFile[], replace: boolean, onProgress?: (share: number) => void): Promise<{ files: { path: string; id: string }[] }> =>
   api.post<{ files: { path: string; id: string }[] }>(`${base(scope)}/drop`, dropBody({ dir, replace }, picked), {

@@ -1256,6 +1256,28 @@
     ]
   },
   {
+    "name": "post-own-gif",
+    "title": "Someone uploads a gif into a room's message, posts one of their own again, or takes one off their list; Koala judges it and keeps it",
+    "entries": [
+      "apps/frontend/src/features/files/api/files.ts#uploadStoredFile",
+      "apps/frontend/src/features/files/api/files.ts#postOwnGif",
+      "apps/frontend/src/features/files/api/files.ts#removeOwnGif"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The gif plays in the message for everyone in the room, and is offered again to the person whose it is",
+        "entries": [
+          "apps/frontend/src/features/files/api/files.ts#storedFileUrl",
+          "apps/frontend/src/features/files/api/files.ts#listOwnGifs",
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
     "name": "react-to-message",
     "title": "Someone who may write in a room adds a reaction to a message, or takes theirs away",
     "entries": [

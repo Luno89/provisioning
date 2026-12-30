@@ -37,6 +37,8 @@ paths:
   builds a story to a design only once someone approved it, and to the version approved: a change by hand is a version beside it.
 - A picture from a link is fetched by Koala once, through `publicFetch`, after the room is checked; judged by its own bytes and
   kept with the room's files, so no reader's browser calls the other site. An attached picture is shown in place.
+- Whatever is posted in a room that is a gif, or says it is, is judged whole by `gifProblem` before it is kept. A person's own gifs
+  are theirs alone, kept apart from the rooms', and posting one again gives the room its own copy.
 - A route a collaborator uses is listed in `COLLABORATOR_REACHES`, and its test goes through that guard: without the line they
   are refused before the route is asked.
 - A collaborator reaches a project only through the one check the permissions table answers; only its owner changes its settings,

@@ -508,20 +508,50 @@ async function main(): Promise<void> {
       console.log('  here now on both pages, and typing seen as it started and stopped');
     });
 
-    steps.dependent('gif-plays','they post a gif; both see it in place in the channel, from the owner\'s own Koala', async () => {
-      const GIF = `party-${Date.now()}.gif`;
+    const DOT = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    const postedAndPlaying = async (name: string) => {
       const { owners, theirs } = pages();
       const channel = theirs.page.getByTestId('project-channel');
-      await channel.getByLabel('Files to attach').setInputFiles({ name: GIF, mimeType: 'image/gif', buffer: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') });
-      await seen(theirs, `${GIF} attached`, channel.getByRole('button', { name: `Remove ${GIF}` }), settled(theirs));
+      await seen(theirs, `${name} attached`, channel.getByRole('button', { name: `Remove ${name}`, exact: true }), settled(theirs));
       await pressed(theirs, 'Send message, posting a gif', channel.getByRole('button', { name: 'Send message' }), settled(theirs));
       for (const [who, at] of [['their', theirs], ['the owner\'s', owners]] as const) {
-        const gif = await seen(at, `the gif in the channel on ${who} page`, at.page.getByTestId('project-channel').getByRole('img', { name: GIF }), settled(at));
+        const gif = await seen(at, `the gif in the channel on ${who} page`, at.page.getByTestId('project-channel').getByRole('img', { name, exact: true }), settled(at));
         const shown = await gif.evaluate(async (img) => { const picture = img as unknown as { decode(): Promise<void>; naturalWidth: number; src: string; baseURI: string }; await picture.decode(); return { width: picture.naturalWidth, from: new URL(picture.src).origin, page: new URL(picture.baseURI).origin }; });
         assert.equal(shown.width, 1, `the gif is not drawn on ${who} page`);
         assert.equal(shown.from, shown.page, `the gif on ${who} page comes from ${shown.from}`);
         nothingWentWrong(at, 'seeing the gif');
       }
+    };
+
+    steps.dependent('gif-plays','they post a gif; both see it in place in the channel, from the owner\'s own Koala', async () => {
+      const GIF = `party-${Date.now()}.gif`;
+      await pages().theirs.page.getByTestId('project-channel').getByLabel('Files to attach').setInputFiles({ name: GIF, mimeType: 'image/gif', buffer: DOT });
+      await postedAndPlaying(GIF);
+    });
+
+    steps.dependent('uploads-a-gif', 'they upload a gif of their own from the gif picker and post it, post it again from Your gifs, and take it off that list; both messages keep playing for both', async () => {
+      const at = Date.now();
+      const GIF = `wave-${at}.gif`;
+      const own = Buffer.from(DOT);
+      own.writeUIntBE(at % 2 ** 24, 13, 3);
+      const { theirs } = pages();
+      const channel = theirs.page.getByTestId('project-channel');
+      const picker = channel.getByRole('group', { name: 'Pick a gif' });
+      const openOrClose = () => pressed(theirs, 'Add a gif', channel.getByRole('button', { name: 'Add a gif' }), settled(theirs));
+      await openOrClose();
+      await seen(theirs, 'how large a gif may be', picker.getByText('Up to 25.0 MB'), settled(theirs));
+      await picker.getByLabel('A gif to upload').setInputFiles({ name: GIF, mimeType: 'image/gif', buffer: own });
+      await postedAndPlaying(GIF);
+      await openOrClose();
+      await pressed(theirs, `${GIF} from Your gifs`, picker.getByRole('button', { name: `Post ${GIF}` }), settled(theirs));
+      await postedAndPlaying(`wave-${at} (2).gif`);
+      await openOrClose();
+      await pressed(theirs, `taking ${GIF} off Your gifs`, picker.getByRole('button', { name: `Remove ${GIF} from your gifs` }), settled(theirs));
+      await seen(theirs, 'Your gifs without it', channel.filter({ hasNot: theirs.page.getByRole('button', { name: `Post ${GIF}` }) }), settled(theirs));
+      const kept = await theirs.page.request.get(new URL(await channel.getByRole('img', { name: GIF, exact: true }).getAttribute('src') ?? '', theirs.page.url()).toString());
+      assert.equal(kept.status(), 200, `the gif posted before it left Your gifs answers ${kept.status()}`);
+      await openOrClose();
+      nothingWentWrong(theirs, 'taking a gif off the list');
     });
 
     steps.dependent('sees-builds','their default role lets them see the project\'s builds and what is live, and not build it or put a build live', async () => {

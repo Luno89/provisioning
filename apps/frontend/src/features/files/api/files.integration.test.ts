@@ -1,10 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
-  dropStoredFiles, fetchStoredPicture, listFileShares, listStoredFiles, makeStoredFolder, moveStoredFile, readStoredText,
-  removeStoredFile, revokeFileShare, searchStoredFiles, shareStoredFile, shareUrl, storedRoom, uploadStoredFile,
+  dropStoredFiles, fetchStoredPicture, listFileShares, listOwnGifs, listStoredFiles, makeStoredFolder, moveStoredFile, ownGifUrl, postOwnGif, readStoredText,
+  removeOwnGif, removeStoredFile, revokeFileShare, searchStoredFiles, shareStoredFile, shareUrl, storedRoom, uploadStoredFile,
 } from './files'
+import { api } from '../../../api/client'
 import { attachmentPlace } from '../lib/file-drop'
-import type { FileShare, StoredFile } from '../types'
+import type { FileShare, OwnGif, StoredFile } from '../types'
+import { gifOf } from '../../../../../backend/src/files/testing/gifs'
+import type { OwnGif as BackendOwnGif } from '../../../../../backend/src/files/services/FileService'
 import { startBackend } from '../../../test/backend/site'
 import { storedFilesOnMinio } from '../../../test/backend/files'
 import type { Wire } from '../../../test/backend/wire'
@@ -37,6 +40,7 @@ await backend.db.engine.saveConversation({ id: 'shop-chat', ownerId: owner.id, t
 
 expectTypeOf<Wire<FileEntry>>().toExtend<StoredFile>()
 expectTypeOf<Wire<BackendFileShare>>().toExtend<FileShare>()
+expectTypeOf<Wire<BackendOwnGif>>().toEqualTypeOf<OwnGif>()
 
 const shop = { kind: 'project' as const, projectId: 'shop' }
 
@@ -84,6 +88,22 @@ describe('a person\'s files on their instance, as the file browser asks for them
     expect(linksFetched).toEqual(['https://pictures.example.test/party.gif', 'https://pictures.example.test/party.gif'])
     expect(await readStoredText(shop, 'chats/shop-chat/party.gif')).toBe('GIF89a1234')
     expect(linksFetched).toHaveLength(2)
+  })
+
+  it('keeps an uploaded gif among the person\'s own, posts it again in another room, and takes it off the list', async () => {
+    const party = gifOf({ frames: 2 })
+    const first = attachmentPlace('chat', undefined, 'wave.gif')
+    await uploadStoredFile(first.scope, first.path, new Blob([new Uint8Array(party)], { type: 'image/gif' }))
+    const mine = await listOwnGifs()
+    expect(mine).toEqual([{ id: anyOf(String), name: 'wave.gif', size: party.length, addedAt: anyOf(String) }])
+    const shown = await api.get<ArrayBuffer>(ownGifUrl(mine[0]!.id), { baseURL: '', responseType: 'arraybuffer' })
+    expect([shown.headers['content-type'], Buffer.from(shown.data).equals(party)]).toEqual(['image/gif', true])
+    const again = attachmentPlace('shop-chat', 'shop', 'wave.gif')
+    expect(await postOwnGif(again.scope, again.path, mine[0]!.id)).toEqual({ id: anyOf(String), path: 'chats/shop-chat/wave.gif', size: party.length, type: 'image/gif' })
+    expect(await removeOwnGif(mine[0]!.id)).toEqual({ id: mine[0]!.id })
+    expect(await listOwnGifs()).toEqual([])
+    expect((await listStoredFiles({ kind: 'conversation', conversationId: 'shop-chat' }, '')).map((entry) => entry.name)).toContain('wave.gif')
+    await expect(uploadStoredFile(first.scope, 'page.gif', new Blob(['<html>'], { type: 'image/gif' }))).rejects.toMatchObject({ response: { status: 400, data: { error: 'page.gif was not kept: it is not a gif.' } } })
   })
 
   it('shares a file by a link that opens with no session, follows its new version, stops once it moves, and is revoked', async () => {

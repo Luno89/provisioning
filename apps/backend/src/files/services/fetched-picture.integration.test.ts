@@ -2,9 +2,10 @@ import http from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { publicFetch } from '../../platform/index.js';
 import { MOST_PICTURE_BYTES } from '../lib/pictures.js';
+import { gifOf } from '../testing/gifs.js';
 import { fetchPicture } from './fetched-picture.js';
 
-const GIF = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(40, 7)]);
+const GIF = gifOf();
 
 let server: http.Server;
 let site = '';
@@ -17,6 +18,7 @@ beforeAll(async () => {
     asked.push(req.headers);
     if (req.url === '/party.gif') return res.setHeader('content-type', 'text/html').end(GIF);
     if (req.url === '/page.gif') return res.setHeader('content-type', 'image/gif').end('<!doctype html><script>1</script>');
+    if (req.url === '/bomb.gif') return res.end(gifOf({ width: 65535, height: 65535 }));
     if (req.url === '/declared-big.gif') return res.setHeader('content-length', String(MOST_PICTURE_BYTES + 1)).write(GIF);
     if (req.url === '/endless.gif') {
       res.on('close', () => sawClose());
@@ -52,6 +54,10 @@ describe('a picture fetched from a link', () => {
 
   it('is refused when what is there is not a picture, though the site says it is', async () => {
     expect(await fetchPicture(`${site}/page.gif`, going(), globalThis.fetch)).toEqual({ ok: false, status: 400, why: 'What is at that link is not a picture Koala can show.' });
+  });
+
+  it('is refused when it is a small gif that would open into a huge one', async () => {
+    expect(await fetchPicture(`${site}/bomb.gif`, going(), globalThis.fetch)).toEqual({ ok: false, status: 400, why: 'Koala cannot show that gif: it is more than 4096 pixels across or down.' });
   });
 
   it('is refused when the site does not give it', async () => {

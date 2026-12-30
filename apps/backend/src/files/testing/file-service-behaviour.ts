@@ -6,6 +6,8 @@ import type { StoredFiles } from '../services/StoredFiles.js';
 import type { FilesStore } from '../store.js';
 import { dropBody } from '../lib/drops.js';
 import type { FileScope } from '../lib/file-places.js';
+import { MOST_PICTURE_BYTES } from '../lib/pictures.js';
+import { gifOf } from './gifs.js';
 
 export interface FileServiceWorld {
   files: Pick<StoredFiles, 'at' | 'byId' | 'recordById' | 'room'>;
@@ -198,6 +200,100 @@ export function fileServiceBehaviour(make: () => Promise<FileServiceWorld>): voi
       expect(await service.list(me, project, '')).toEqual({ ok: true, value: [] });
       expect(await service.list(me, { kind: 'person' }, '')).toMatchObject({ value: [{ path: 'mine.txt' }] });
       expect(await service.removeProjectFiles(me, projectId)).toBe(0);
+    });
+  });
+
+  describe('a file posted in a room', () => {
+    const inRoom = async () => {
+      const world = await setUp();
+      const other = `u-${randomUUID().slice(0, 8)}`;
+      const posted = (path: string, bytes: Buffer, type: string, by = world.me, size: number | undefined = bytes.length) =>
+        world.service.upload(world.me, world.project, path, Readable.from([...bytes].map((byte) => Buffer.from([byte]))), size, type, { replace: false, postedBy: by });
+      const read = async (path: string) => {
+        const found = await world.service.download(world.me, world.project, path);
+        return found.ok ? { type: found.value.contentType, bytes: await bytesOf(found.value.stream) } : found.why;
+      };
+      return { ...world, other, posted, read };
+    };
+
+    it('is kept as a gif when that is what it is, whatever it was sent as, and is one of the gifs of whoever posted it', async () => {
+      const { service, me, other, posted, read } = await inRoom();
+      const party = gifOf({ frames: 3 });
+      expect(await posted('chats/c1/party.gif', party, 'text/html', other)).toMatchObject({ ok: true, value: { path: 'chats/c1/party.gif' } });
+      expect(await read('chats/c1/party.gif')).toEqual({ type: 'image/gif', bytes: party });
+      expect(await posted('chats/c1/wave.bin', gifOf({ frames: 2 }), 'application/octet-stream', other)).toMatchObject({ ok: true });
+      const theirs = await service.ownGifs(other);
+      expect(theirs.map((gif) => [gif.name, gif.size]).sort()).toEqual([['party.gif', party.length], ['wave.gif', gifOf({ frames: 2 }).length]]);
+      const shown = await service.downloadById(other, theirs.find((gif) => gif.name === 'party.gif')!.id);
+      expect(shown.ok && [shown.value.contentType, await bytesOf(shown.value.stream)]).toEqual(['image/gif', party]);
+      expect(await service.ownGifs(me)).toEqual([]);
+      expect(await service.list(other, { kind: 'person' }, '')).toEqual({ ok: true, value: [] });
+    });
+
+    it('is refused, keeping nothing, when it says it is a gif and is not one Koala can show', async () => {
+      const { service, me, project, posted } = await inRoom();
+      const page = Buffer.from('<!doctype html><script>1</script>');
+      expect(await posted('chats/c1/page.gif', page, 'application/octet-stream')).toEqual({ ok: false, status: 400, why: 'page.gif was not kept: it is not a gif.' });
+      expect(await posted('chats/c1/page', page, 'image/gif')).toEqual({ ok: false, status: 400, why: 'page was not kept: it is not a gif.' });
+      expect(await posted('chats/c1/none.gif', Buffer.alloc(0), 'image/gif')).toEqual({ ok: false, status: 400, why: 'none.gif was not kept: it is not a gif.' });
+      expect(await posted('chats/c1/bomb.png', gifOf({ width: 65535, height: 65535 }), 'image/png')).toEqual({ ok: false, status: 400, why: 'bomb.png was not kept: it is more than 4096 pixels across or down.' });
+      expect(await service.list(me, project, '')).toEqual({ ok: true, value: [] });
+      expect(await service.ownGifs(me)).toEqual([]);
+    });
+
+    it('is refused when it is a gif larger than one may be, by what it says or by what is sent', async () => {
+      const { service, me, project, posted } = await inRoom();
+      const why = 'big.gif was not kept: it is larger than 25.0 MB, the most a gif may be.';
+      expect(await posted('chats/c1/big.gif', gifOf(), 'image/gif', me, MOST_PICTURE_BYTES + 1)).toEqual({ ok: false, status: 400, why });
+      const sent = Readable.from([gifOf(), Buffer.alloc(MOST_PICTURE_BYTES)]);
+      expect(await service.upload(me, project, 'chats/c1/big.gif', sent, undefined, 'image/gif', { replace: false, postedBy: me })).toEqual({ ok: false, status: 400, why });
+      expect(await service.list(me, project, '')).toEqual({ ok: true, value: [] });
+    });
+
+    it('is kept byte for byte as it was sent when it is no gif, whatever its size', async () => {
+      const { service, me, posted, read } = await inRoom();
+      for (const text of ['', 'abc', 'GIF is how it starts, and it is a letter']) {
+        expect(await posted(`chats/c1/${text.length}.txt`, Buffer.from(text), 'text/plain')).toMatchObject({ ok: true });
+        expect(await read(`chats/c1/${text.length}.txt`)).toEqual({ type: 'text/plain', bytes: Buffer.from(text) });
+      }
+      expect(await service.ownGifs(me)).toEqual([]);
+    });
+  });
+
+  describe('a person\'s own gifs', () => {
+    it('lists the same gif once however often and wherever it was posted', async () => {
+      const { service, me, project } = await setUp();
+      const post = (path: string, bytes: Buffer) => service.upload(me, project, path, Readable.from([bytes]), bytes.length, 'image/gif', { replace: false, postedBy: me });
+      await post('chats/c1/party.gif', gifOf());
+      await post('chats/c2/again.gif', gifOf());
+      expect((await service.ownGifs(me)).map((gif) => gif.name)).toEqual(['party.gif']);
+      expect(await post('chats/c1/party.gif', gifOf())).toMatchObject({ ok: false, status: 409, exists: true });
+    });
+
+    it('posts one again as a copy of the room\'s own, at the next free name, and only for the person whose it is', async () => {
+      const { service, me, project } = await setUp();
+      const other = `u-${randomUUID().slice(0, 8)}`;
+      const party = gifOf({ frames: 2 });
+      await service.upload(me, project, 'chats/c1/party.gif', Readable.from([party]), party.length, 'image/gif', { replace: false, postedBy: other });
+      const gif = (await service.ownGifs(other))[0]!;
+      const again = await service.postOwnGif(me, project, 'chats/c1/party.gif', other, gif.id);
+      expect(again).toMatchObject({ ok: true, value: { path: 'chats/c1/party (2).gif', size: party.length, type: 'image/gif' } });
+      expect(await service.postOwnGif(me, project, 'chats/c1/x.gif', me, gif.id)).toEqual({ ok: false, status: 404, why: 'That gif is not among yours.' });
+      expect(await service.ownGifs(other)).toHaveLength(1);
+    });
+
+    it('takes one off the list for the person whose it is, and what was posted keeps playing', async () => {
+      const { service, me, project } = await setUp();
+      const party = gifOf();
+      await service.upload(me, project, 'chats/c1/party.gif', Readable.from([party]), party.length, 'image/gif', { replace: false, postedBy: me });
+      const gif = (await service.ownGifs(me))[0]!;
+      const none = { ok: false, status: 404, why: 'That gif is not among yours.' };
+      expect(await service.removeOwnGif('someone-else', gif.id)).toEqual(none);
+      expect(await service.removeOwnGif(me, gif.id)).toEqual({ ok: true, value: { id: gif.id } });
+      expect(await service.removeOwnGif(me, gif.id)).toEqual(none);
+      expect(await service.ownGifs(me)).toEqual([]);
+      const posted = await service.download(me, project, 'chats/c1/party.gif');
+      expect(posted.ok && (await bytesOf(posted.value.stream))).toEqual(party);
     });
   });
 

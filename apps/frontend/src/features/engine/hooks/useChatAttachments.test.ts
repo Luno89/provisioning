@@ -8,6 +8,7 @@ vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
   uploadStoredFile: vi.fn(),
   fetchStoredPicture: vi.fn(),
+  postOwnGif: vi.fn(),
 }))
 
 beforeEach(() => { vi.clearAllMocks() })
@@ -106,6 +107,31 @@ describe('files attached in a chat', () => {
     await act(async () => { expect(await result.current.attachLink('https://pictures.example.test/party.gif')).toEqual({ kept: false, why: 'What is at that link is not a picture Koala can show.' }) })
     expect(result.current.attached[0]).toMatchObject({ name: 'party.gif', state: 'failed', why: 'What is at that link is not a picture Koala can show.' })
     expect(result.current.ready).toEqual([])
+  })
+
+  it('take one of the person\'s own gifs into the chat\'s place, named as it was kept, or say why not', async () => {
+    const party = { id: 'g1', name: 'party.gif', size: 12, addedAt: '2026-12-29T10:00:00Z' }
+    vi.mocked(filesApi.postOwnGif).mockResolvedValueOnce({ id: 'file-9', path: 'chats/c8/party (2).gif', size: 12, type: 'image/gif' })
+    const { result } = renderHook(() => useChatAttachments({ id: 'p1', state: 'known', name: 'Shop' }, inChat('c8')))
+    await act(async () => { await result.current.attachGif(party) })
+    expect(filesApi.postOwnGif).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 'chats/c8/party.gif', 'g1')
+    const taken = { fileId: 'file-9', name: 'party (2).gif', size: 12, type: 'image/gif', project: { id: 'p1', name: 'Shop' } }
+    expect(result.current.ready).toEqual([taken])
+    vi.mocked(filesApi.postOwnGif).mockRejectedValueOnce(Object.assign(new Error('404'), { response: { data: { error: 'That gif is not among yours.' } } }))
+    await act(async () => { await result.current.attachGif(party) })
+    expect(result.current.attached[1]).toMatchObject({ name: 'party.gif', state: 'failed', why: 'That gif is not among yours.' })
+    expect(result.current.ready).toEqual([taken])
+  })
+
+  it('send no gif that is too big, and say so at once', () => {
+    const big = new File(['GIF89a'], 'big.gif', { type: 'image/gif' })
+    Object.defineProperty(big, 'size', { value: 25 * 1024 * 1024 + 1 })
+    const conversation = inChat('c9')
+    const { result } = renderHook(() => useChatAttachments(undefined, conversation))
+    act(() => result.current.attach([{ path: 'big.gif', file: big }]))
+    expect(result.current.attached[0]).toMatchObject({ name: 'big.gif', state: 'failed', why: 'A gif may be 25.0 MB at most, and this one is larger' })
+    expect(conversation).not.toHaveBeenCalled()
+    expect(filesApi.uploadStoredFile).not.toHaveBeenCalled()
   })
 
   it('upload nothing and say why when the chat could not be made', async () => {

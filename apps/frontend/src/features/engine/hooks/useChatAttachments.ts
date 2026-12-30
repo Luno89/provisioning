@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
 import { errorMessage } from '../../../api/client'
-import { fetchStoredPicture, uploadStoredFile } from '../../files'
-import { attachmentName, attachmentPlace, gifLink, isNameTaken, numberedName, type PickedFile } from '../../files'
-import type { MessageAttachment } from '../../files'
+import { fetchStoredPicture, postOwnGif, uploadStoredFile } from '../../files'
+import { attachmentName, attachmentPlace, gifLink, isNameTaken, numberedName, tooBigGif, type PickedFile } from '../../files'
+import type { AttachmentPlace, KeptPicture, MessageAttachment, OwnGif } from '../../files'
 import type { ChatProject } from '../lib/chat-composer'
 
 export interface ChatAttachment {
@@ -37,14 +37,11 @@ export function useChatAttachments(project: ChatProject | undefined, conversatio
     return key
   }
 
-  const attachLink = useCallback(async (link: string): Promise<LinkKept> => {
-    const gif = gifLink(link)
-    if (!gif) return { kept: false, why: 'That is not a link to a gif' }
-    const key = added(gif.name, 0)
+  const attachKept = useCallback(async (named: string, size: number, keep: (place: AttachmentPlace) => Promise<KeptPicture>): Promise<LinkKept> => {
+    const key = added(named, size)
     try {
-      const place = attachmentPlace(await conversation(), projectId, gif.name)
-      const kept = await fetchStoredPicture(place.scope, place.path, gif.url)
-      const name = kept.path.split('/').pop() ?? gif.name
+      const kept = await keep(attachmentPlace(await conversation(), projectId, named))
+      const name = kept.path.split('/').pop() ?? named
       change(key, { state: 'ready', share: 1, name, size: kept.size, stored: { fileId: kept.id, name, size: kept.size, type: kept.type } })
       return { kept: true }
     } catch (err) {
@@ -54,9 +51,24 @@ export function useChatAttachments(project: ChatProject | undefined, conversatio
     }
   }, [projectId, conversation])
 
+  const attachLink = useCallback(async (link: string): Promise<LinkKept> => {
+    const gif = gifLink(link)
+    if (!gif) return { kept: false, why: 'That is not a link to a gif' }
+    return attachKept(gif.name, 0, (place) => fetchStoredPicture(place.scope, place.path, gif.url))
+  }, [attachKept])
+
+  const attachGif = useCallback(async (gif: OwnGif): Promise<void> => {
+    await attachKept(gif.name, gif.size, (place) => postOwnGif(place.scope, place.path, gif.id))
+  }, [attachKept])
+
   const attach = useCallback((picked: PickedFile[]) => {
     for (const one of picked) {
       const key = added(one.file.name, one.file.size)
+      const tooBig = tooBigGif(one.file)
+      if (tooBig) {
+        change(key, { state: 'failed', why: tooBig })
+        continue
+      }
       conversation()
         .then(async (conversationId) => {
           for (let n = 1; ; n += 1) {
@@ -86,5 +98,5 @@ export function useChatAttachments(project: ChatProject | undefined, conversatio
   const uploading = attached.some((one) => one.state === 'uploading')
   const clear = useCallback(() => setAttached([]), [])
 
-  return { attached, attach, attachLink, remove, ready, uploading, held, clear }
+  return { attached, attach, attachLink, attachGif, remove, ready, uploading, held, clear }
 }

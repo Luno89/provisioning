@@ -103,7 +103,6 @@
  "src apps/frontend/src/features/engine/components/Studio/SettingsFields.tsx <-> apps/frontend/src/features/engine/components/Studio/SettingsFields.tsx #8bcfb5d0b113": 1,
  "src apps/frontend/src/features/engine/components/Studio/shared.ts <-> apps/frontend/src/features/engine/components/Studio/shared.ts #533749eb6ff5": 1,
  "src apps/frontend/src/features/engine/lib/procedure-canvas.ts <-> apps/frontend/src/features/engine/lib/procedure-canvas.ts #ac33876f7638": 1,
- "src apps/frontend/src/features/files/api/files.ts <-> apps/frontend/src/features/files/api/files.ts #496b67227bae": 1,
  "src apps/frontend/src/features/files/api/files.ts <-> apps/frontend/src/features/projects/api/project-files.ts #2a392b122b08": 1,
  "src apps/frontend/src/features/infrastructure/components/CloudAccounts.tsx <-> apps/frontend/src/features/infrastructure/components/CloudAccounts.tsx #ef595edcbd35": 1,
  "src apps/frontend/src/features/memory/components/Memories.tsx <-> apps/frontend/src/features/memory/components/Memories.tsx #3d3bf9e8c212": 1,

@@ -127,6 +127,54 @@ describe('a picture kept from a link', () => {
 
 const refused = (status: 400 | 404 | 409 | 507, why: string) => ({ ok: false as const, status, why });
 
+describe('a gif a person posts, and their own gifs', () => {
+  const bo = { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p-ann'] };
+  const again = { path: 'chats/channel-ann/party.gif', gif: 'g1' };
+  const kept = { id: 'f1', path: 'chats/channel-ann/party.gif', size: 12, type: 'image/gif' as const };
+
+  it('is kept as posted by whoever sent it when it goes into a room, and by nobody when it goes anywhere else', async () => {
+    const theirs = await setUp(bo);
+    const mineToo = await setUp();
+    for (const { files } of [theirs, mineToo]) files.upload.mockResolvedValue({ ok: true, value: { path: 'x', id: 'f1' } });
+    const sent = (at: typeof theirs, path: string) => at.routes.put(path, undefined, { raw: Buffer.from('x') });
+    await sent(theirs, '/projects/p-ann/content?path=chats/channel-ann/a.gif');
+    await sent(mineToo, '/projects/p1/content?path=chats/channel-p1/a.gif');
+    await sent(mineToo, '/conversations/c1/content?path=a.gif');
+    await sent(mineToo, '/projects/p1/content?path=docs/a.gif');
+    await sent(mineToo, '/mine/content?path=a.gif');
+    expect([theirs, mineToo].flatMap(({ files }) => files.upload.mock.calls.map((call) => call[6].postedBy))).toEqual(['bo', TEST_USER.id, TEST_USER.id, undefined, undefined]);
+  });
+
+  it('are listed, shown, taken off the list and posted again by someone on the project, through the guard of the owner\'s Koala, as their own', async () => {
+    const { files, guarded } = await setUp(bo);
+    const koala = await guarded();
+    const own = { id: 'g1', name: 'party.gif', size: 12, addedAt: 'now' };
+    files.ownGifs.calledWith('bo').mockResolvedValue([own]);
+    files.downloadById.calledWith('bo', 'g1').mockResolvedValue({ ok: true, value: { stream: Readable.from([Buffer.from('gif')]), size: 3, contentType: 'image/gif', name: 'party.gif' } });
+    files.removeOwnGif.calledWith('bo', 'g1').mockResolvedValue({ ok: true, value: { id: 'g1' } });
+    files.removeOwnGif.calledWith('bo', 'g2').mockResolvedValue(refused(404, 'That gif is not among yours.'));
+    files.postOwnGif.calledWith('ann', inAnnsShop, 'chats/channel-ann/party.gif', 'bo', 'g1').mockResolvedValue({ ok: true, value: kept });
+    expect((await koala.get('/files/gifs')).data).toEqual([own]);
+    const shown = await koala.get('/files/stored/g1?inline=1');
+    expect([shown.headers['content-type'], shown.headers['x-content-type-options'], shown.headers['content-disposition']]).toEqual(['image/gif', 'nosniff', "inline; filename*=UTF-8''party.gif"]);
+    expect(await koala.delete('/files/gifs/g1')).toMatchObject({ status: 200, data: { id: 'g1' } });
+    expect(await koala.delete('/files/gifs/g2')).toMatchObject({ status: 404, data: { error: 'That gif is not among yours.' } });
+    expect(await koala.post('/files/projects/p-ann/gif', again)).toMatchObject({ status: 201, data: kept });
+  });
+
+  it('are posted again only where the person may write, and only when one is named', async () => {
+    const outside = await setUp({ id: 'eve', email: 'eve@example.com', collaboratesOn: [] });
+    expect((await outside.routes.post('/projects/p-ann/gif', again)).status).toBe(404);
+    const reader = await setUp({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p-read'] });
+    expect((await reader.routes.post('/projects/p-read/gif', { ...again, path: 'chats/channel-read/party.gif' })).status).toBe(403);
+    const writer = await setUp(bo);
+    expect((await writer.routes.post('/projects/p-ann/gif', { ...again, path: 'docs/party.gif' })).status).toBe(403);
+    expect((await writer.routes.post('/conversations/theirs/gif', { ...again, path: 'party.gif' })).status).toBe(404);
+    expect(await writer.routes.post('/projects/p-ann/gif', { path: again.path })).toMatchObject({ status: 400, data: { error: 'which of your gifs is needed' } });
+    for (const { files } of [outside, reader, writer]) expect(files.postOwnGif).not.toHaveBeenCalled();
+  });
+});
+
 describe('/api/files', () => {
   it('lists the person\'s share links and revokes one', async () => {
     const { files, routes } = await setUp();

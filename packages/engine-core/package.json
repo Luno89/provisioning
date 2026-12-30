@@ -67,6 +67,10 @@
       "types": "./src/url-path.ts",
       "default": "./src/url-path.ts"
     },
+    "./picture-limits": {
+      "types": "./src/picture-limits.ts",
+      "default": "./src/picture-limits.ts"
+    },
     "./web-pages": {
       "types": "./src/web-pages.ts",
       "default": "./src/web-pages.ts"
