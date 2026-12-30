@@ -1,5 +1,5 @@
 import type { Component, Editor } from 'grapesjs'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openForEditing, type OpenedPage } from './design-editing'
 import { bodyOf, startPageEditor, styleOfRule } from './page-editor'
 
@@ -33,6 +33,22 @@ describe('a page Koala wrote, in the editor', () => {
     const again = opened(saved)
     expect(the('button', again.editor.getWrapper()!).getStyle()).toMatchObject({ color: '#cc0000', padding: '20px' })
     expect(again.page.saved(bodyOf(again.editor))).toBe(saved)
+  })
+
+  it('is drawn in its frame in its own styles, and words being typed are taken as the person leaves them', () => {
+    const { editor: page } = opened(KOALAS)
+    const heading = the('h1', page.getWrapper()!)
+    const taken = vi.fn(async () => undefined)
+    const frame = document.body.appendChild(document.createElement('iframe')).contentWindow!
+    page.trigger('canvas:frame:load:body', { window: frame } as never)
+    expect(frame.document.head.innerHTML).toContain('.card{margin:var(--gap) auto')
+    frame.document.body.dispatchEvent(new Event('focusout', { bubbles: true }))
+    expect(taken).not.toHaveBeenCalled()
+    page.getModel().setEditing({ model: heading, getChildrenContainer: () => frame.document.body, disableEditing: taken } as never)
+    vi.spyOn(heading, 'getView').mockReturnValue({ disableEditing: taken } as never)
+    frame.document.body.dispatchEvent(new Event('focusout', { bubbles: true }))
+    expect(taken).toHaveBeenCalledOnce()
+    frame.frameElement!.remove()
   })
 
   it('calls no other address, with no telemetry, no icons and nothing stored, and leaves the browser\'s warning to the viewer', () => {

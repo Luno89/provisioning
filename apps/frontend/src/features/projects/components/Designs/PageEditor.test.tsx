@@ -59,4 +59,14 @@ describe('changing a page by hand', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Redo' }))
     await waitFor(() => expect(onChange.mock.lastCall?.[0]).toContain('<p>Two</p><p>One</p>'))
   })
+
+  it('moves a block down, until it is the last', async () => {
+    act(() => { main().components().add('<p>Three</p>') })
+    pick(main().components().at(0))
+    fireEvent.click(screen.getByRole('button', { name: 'Move down' }))
+    await waitFor(() => expect(onChange.mock.lastCall?.[0]).toContain('<p>Two</p><p>One</p><p>Three</p>'))
+    fireEvent.click(screen.getByRole('button', { name: 'Move down' }))
+    await waitFor(() => expect(onChange.mock.lastCall?.[0]).toContain('<p>Two</p><p>Three</p><p>One</p>'))
+    expect(screen.getByRole('button', { name: 'Move down' })).toBeDisabled()
+  })
 })

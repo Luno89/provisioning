@@ -75,6 +75,8 @@ vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
   listStoredFiles: vi.fn().mockResolvedValue([{ name: 'notes.txt', path: 'notes.txt', type: 'file', size: 4 }]),
   uploadStoredFile: vi.fn(),
+  listOwnGifs: vi.fn(),
+  postOwnGif: vi.fn(),
 }));
 
 vi.mock('../api/auto-mode', async (orig) => ({
@@ -434,6 +436,9 @@ describe('ChatSurface in a channel', () => {
       expect(await screen.findByText('Green, version 2')).toBeInTheDocument();
       expect(within(screen.getByRole('dialog', { name: 'Portal colours' })).getByText('page 2 of 2: Orders')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Portal colours' })).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog', { name: 'Portal colours' })).toBeNull();
+      expect(screen.getByTestId('design-card')).toBeInTheDocument();
     });
 
     it('says so when the designs could not be read', async () => {
@@ -581,6 +586,20 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
 
     await waitForRunStarted();
     expect(within(await screen.findByTestId('message-attachments')).getByRole('link', { name: /menu\.txt/ })).toHaveAttribute('title', 'chats/c1/menu.txt in Shop\'s files');
+  });
+
+  it('posts one of the person\'s own gifs again: picked from the message box, kept with the chat, and on the message sent', async () => {
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop' }] as never);
+    vi.mocked(filesApi.listOwnGifs).mockResolvedValue([{ id: 'g1', name: 'party.gif', size: 2048, addedAt: '2026-12-29T10:00:00Z' }]);
+    vi.mocked(filesApi.postOwnGif).mockResolvedValue({ id: 'f-2', path: 'chats/c1/party.gif', size: 2048, type: 'image/gif' });
+    renderWithProviders(<ChatSurface conversationId="c1" binding={{ projectId: 'p1' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a gif' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Post party.gif' }));
+    await waitFor(() => expect(filesApi.postOwnGif).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 'chats/c1/party.gif', 'g1'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /send/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /send/i }));
+    await waitForRunStarted();
+    expect(within(await screen.findByTestId('message-attachments')).getByRole('img', { name: 'party.gif' })).toBeInTheDocument();
   });
 
   it('says why a file attached in a project\'s chat cannot be sent when the project cannot be read', async () => {

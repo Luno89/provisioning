@@ -141,4 +141,16 @@ describe('the models a tree works with', () => {
     expect(screen.queryByLabelText('Expand desk')).toBeNull()
     expect(screen.getByText(/Leaf judge's procedure has no way to hand its work to a machine/)).toBeInTheDocument()
   })
+
+  it.each([['one agent', 'Change'], ['every agent', 'Choose']])('leads from choosing for %s to Connections for a provider with no key yet, and to Machines', async (_, open) => {
+    vi.mocked(credentialsApi.listLlmProviders).mockResolvedValue([{ provider: 'groq', key: 'groq', label: 'Groq', needs: 'an API key', modelCount: 0, hasKey: false }] as never)
+    vi.mocked(groveApi.getTreeModels).mockResolvedValue([executor, judge])
+    window.history.replaceState(null, '', '#/projects')
+    renderIt()
+    fireEvent.click((await screen.findAllByRole('button', { name: open }))[0]!)
+    fireEvent.click(await screen.findByTitle(/^Set up Groq/))
+    expect(window.location.hash).toBe('#/settings/connections')
+    fireEvent.click(screen.getByRole('button', { name: 'manage' }))
+    expect(window.location.hash).toBe('#/machines')
+  })
 })
