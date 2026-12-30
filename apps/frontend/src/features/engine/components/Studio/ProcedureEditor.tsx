@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { procedureErrors, type NodeTrace, type Procedure, type ProcedureProblem } from '@koala/agent-engine/procedure'
-import { useSocketEvent } from '../../../platform'
+import { useSocketEvent, useUnsaved } from '../../../platform'
 import { readTurn, TURN_LOG_CHANNEL } from '../../api/turns'
 import { createTurnFollower } from '../../lib/turn-follower'
 import type { TurnLogEntry } from '../../types/turns'
@@ -35,7 +35,6 @@ import { reduceEngineEvents } from '../../lib/engine-run-state'
 import { nodeAtDepth, statesFromEvents, statesFromTraces, tracesFromEvents, withStoredTraces } from '../../lib/procedure-run'
 import type { OpenProcedure } from '../../api/procedures'
 import { useEditedVersion } from '../../hooks/useEditedVersion'
-import { useUnsaved } from '../../hooks/useUnsaved'
 import DefinitionHistory from './DefinitionHistory'
 import LeaveGuard from './LeaveGuard'
 import SavedElsewhere from './SavedElsewhere'
@@ -123,7 +122,7 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
   const { dirty, base, newest, savedAs, refused } = edited
   const { procedure: saved, mine } = base
   const readOnly = !mine && !dirty
-  const unsaved = useUnsaved(dirty)
+  const unsaved = useUnsaved(dirty, draft.name || draft.id)
   const [usedByRun, setUsedByRun] = useState<string>()
   const [openPath, setPath] = useState<string[]>([])
   const [selection, setSelection] = useState<string[]>([])
@@ -408,7 +407,7 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
         </div>
       </header>
 
-      <LeaveGuard unsaved={unsaved} what={draft.name || draft.id} />
+      <LeaveGuard unsaved={unsaved} />
       {(newest || edited.gone) && (
         <SavedElsewhere
           kind="procedure"

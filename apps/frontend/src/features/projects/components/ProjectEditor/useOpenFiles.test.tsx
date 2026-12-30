@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { AxiosError } from 'axios'
 import { useOpenFiles } from './useOpenFiles.js'
+import { unsavedNow } from '../../../platform'
 import * as projectFilesApi from '../../api/project-files.js'
 
 vi.mock('../../api/project-files.js', async (importOriginal) => ({
@@ -113,6 +114,18 @@ describe('useOpenFiles', () => {
 
     expect(confirmSpy).toHaveBeenCalled()
     expect(result.current.openFiles).toHaveLength(1)
+  })
+
+  it('is asked about before it is left while a file holds edits that were not saved, and no more once they are', async () => {
+    vi.mocked(projectFilesApi.getProjectFileContent).mockResolvedValue({ path: 'src/a.ts', content: 'x', sha: 's1' })
+    vi.mocked(projectFilesApi.saveProjectFileContent).mockResolvedValue({ sha: 's2' } as never)
+    const { result } = renderHook(() => useOpenFiles('proj-1'), { wrapper })
+    await act(async () => { await result.current.openFile('src/a.ts') })
+    expect(unsavedNow()).toEqual([])
+    act(() => { result.current.changeContent('src/a.ts', 'y') })
+    expect(unsavedNow()).toEqual(['src/a.ts'])
+    await act(async () => { await result.current.saveFile('src/a.ts') })
+    expect(unsavedNow()).toEqual([])
   })
 
   it('deletes a file after confirming, and closes its tab', async () => {

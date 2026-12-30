@@ -8,6 +8,7 @@ import { ToolCallTrail, type FileArtifact, type ToolCallData } from './ChatToolC
 import { ChatParser } from '../../../../shared/chat-parser/chat-parser.js';
 import MessageAttachments from './MessageAttachments.js';
 import type { ChannelAddress } from '../../../projects';
+import { useTypedText } from '../../../platform';
 
 export interface ChatMessageData {
   id?: string | undefined;
@@ -110,6 +111,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 }) {
   const isUser = message.role === 'user';
   const [draft, setDraft] = useState<string | undefined>(undefined);
+  useTypedText(draft === undefined || draft === message.content ? undefined : 'a message you sent');
   const [deleting, setDeleting] = useState(false);
   const messageId = message.id;
   const deleted = Boolean(message.deletedAt);

@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hotfixFromRecord, ledgerMessage, LEDGER_FILES, LOWER_STEPS, voidedBy, voidedResults, voidSaid, RUN_LOG_FILES, SHIP_LEDGER_FILES, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
-import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, suitesBeside, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
-import { startedByGate, suiteStart } from './gates.js';
-import { KOALA_MACHINE_MB } from './lab-root.js';
+import { memoryForSuite, memoryOfRound, startedByGate, suiteStart } from './gates.js';
+import { KOALA_MACHINE_MB, LAB_ROOT_MB, MESH_MACHINE_MB, OTHER_MACHINE_MB } from './vm-memory.js';
 
 const shipped = { at: '2026-10-24T01:00:00.000Z', steps: [] };
 const released = (version: string) => ({ ...shipped, version, previous: 'v2026.10.23' });
@@ -352,14 +352,36 @@ describe('checking a release before tagging it', () => {
     expect(roundsOf(items, 60000, 2).map((round) => round.map((item) => item.id))).toEqual([['restore', 'mesh'], ['mail']]);
   });
 
-  it('counts how many suites the disk has room for side by side, and one when it has room for none so the room check is what refuses', () => {
-    expect(suitesBeside(131.7 * 1024 ** 3, 120 * 1024 ** 3)).toBe(1);
-    expect(suitesBeside(250 * 1024 ** 3, 120 * 1024 ** 3)).toBe(2);
-    expect(suitesBeside(90 * 1024 ** 3, 120 * 1024 ** 3)).toBe(1);
-  });
-
   it('gives every release step a memory size, so none is packed as free', () => {
     expect(RELEASE_STEPS.filter((step) => !step.memoryMB).map((step) => step.script)).toEqual([]);
+  });
+
+  it('asks for each VM suite what the VMs it has running at once are given: instance-live lets the owner\'s machine go before it boots the leaving person\'s', () => {
+    const asked = Object.fromEntries(RELEASE_STEPS.map((step) => [shortName(step.script), step.memoryMB]));
+    expect(asked).toEqual({
+      'mesh-live': LAB_ROOT_MB + KOALA_MACHINE_MB + MESH_MACHINE_MB + OTHER_MACHINE_MB,
+      'routing-live': LAB_ROOT_MB + KOALA_MACHINE_MB,
+      'root-metrics-live': LAB_ROOT_MB + KOALA_MACHINE_MB,
+      'instance-live': LAB_ROOT_MB + KOALA_MACHINE_MB,
+      'hardening-live': 2048,
+      'restore-live': LAB_ROOT_MB * 2,
+      'release-live': LAB_ROOT_MB + KOALA_MACHINE_MB,
+    });
+    expect([LAB_ROOT_MB, KOALA_MACHINE_MB, MESH_MACHINE_MB, OTHER_MACHINE_MB]).toEqual([12288, 20480, 6144, 2048]);
+  });
+
+  it('asks for a round what every suite beside another in it takes', () => {
+    const [round] = roundsOf(roundEntriesOf(RELEASE_STEPS), 40960 + 2048);
+    expect(memoryOfRound(round!)).toBe(40960 + 2048);
+    expect(memoryOfRound([{ steps: [] }])).toBe(0);
+  });
+
+  it('asks for a suite started on its own what its VMs take, and nothing where it boots no world: one handed world A, a rehearsal going on from its candidate, or a suite with no VM', () => {
+    expect(memoryForSuite('mesh-live', {}, [])).toBe(40960);
+    expect(memoryForSuite('mesh-live', { KOALA_WORLD_A: '/tmp/world-a.json' }, [])).toBe(0);
+    expect(memoryForSuite('release-live', {}, ['--keep'])).toBe(32768);
+    expect(memoryForSuite('release-live', {}, ['--keep', '--from-candidate'])).toBe(0);
+    expect(memoryForSuite('browser-live', {}, [])).toBe(0);
   });
 
   it('runs root-metrics-live among the VM suites, packed with the memory of world A it stands up when run alone: the lab root and the owner\'s machine VM', () => {

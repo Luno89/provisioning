@@ -7,6 +7,7 @@ import type { Scope } from '../lib/check-subjects'
 import type { Level2Run, Scenario, ScenarioResult } from '../api'
 import { useChecksStore } from '../stores/checks'
 import { refused } from '../../../test/refused'
+import { unsavedNow } from '../../platform'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
@@ -200,6 +201,18 @@ describe('the checks of one thing', () => {
       procedure: { id: 'do-one-task' },
       expect: { outcome: 'ok' },
     })))
+  })
+
+  it('is named among what signing out would lose while a check is written and not saved, and only then', async () => {
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: 'New check' }))
+    expect(unsavedNow()).toEqual([])
+    await userEvent.type(screen.getByPlaceholderText(/It should claim the task/), 'Checks a thing.')
+    expect(unsavedNow()).toEqual(['a new check'])
+    await userEvent.type(screen.getByPlaceholderText(/The executor finishes/), 'My scenario')
+    expect(unsavedNow()).toEqual(['My scenario'])
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(unsavedNow()).toEqual([])
   })
 
   it('says what is wrong instead of saving a scenario that cannot be read', async () => {

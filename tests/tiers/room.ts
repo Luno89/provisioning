@@ -2,11 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bytes, freeAt, localCommands, roomStep, runSteps, StepFailed, terminalReporter, type CommandRunner, type Reporter, type RoomContext, type Step } from '@koala/provision';
 import { IMAGE_BUILD_NEEDS, RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
 import { DISK_TESTS } from '@koala/environments';
-import { suitesBeside } from '../lib/gates.js';
+import { locked } from '../lib/file-lock.js';
+import { computerNow, largestUsers, type Computer } from '../lib/memory.js';
 
 const HERE = fileURLToPath(import.meta.url);
 export const SWEEP_COMMAND = 'npm run images:sweep';
@@ -71,6 +73,35 @@ export async function roomForRuns(runs: number, vms = false): Promise<void> {
   }
   await runSteps(steps, { commands }, reported());
 }
+
+const MB = 1024 ** 2;
+const MEMORY = 'this computer\'s memory (swap not counted)';
+
+export class MemoryShortError extends Error {
+  override name = 'MemoryShortError';
+}
+
+export async function roomInMemory(purpose: string, needsMB: number, now: () => Computer = computerNow, reporter: Reporter = reported()): Promise<void> {
+  const { memory, programs } = now();
+  const step = await roomStep({ id: 'memory-room', for: purpose, path: MEMORY, needs: needsMB * MB, free: async () => memory.availableMB * MB, using: async () => largestUsers(programs) });
+  try {
+    await runSteps([step], { commands: localCommands(process.env) }, reporter);
+  } catch (err) {
+    throw err instanceof StepFailed ? new MemoryShortError(err.why, { cause: err }) : err;
+  }
+}
+
+export interface MemoryAsked { lock: string; purpose: string; needsMB: number; now?: () => Computer; reporter?: Reporter }
+
+export async function startedWithMemory<T>({ lock, purpose, needsMB, now, reporter }: MemoryAsked, start: () => T): Promise<T> {
+  mkdirSync(dirname(lock), { recursive: true });
+  return locked(lock, 'the start of another VM', async () => {
+    await roomInMemory(purpose, needsMB, now, reporter);
+    return start();
+  });
+}
+
+export const suitesBeside = (freeBytes: number, eachNeeds: number): number => Math.max(1, Math.floor(freeBytes / eachNeeds));
 
 export async function vmSuitesBeside(): Promise<number> {
   mkdirSync(DISK_TESTS, { recursive: true });

@@ -7,6 +7,7 @@ Description=Koala: the soak, every live and VM suite on the head of main
 
 [Service]
 Type=oneshot
+ManagedOOMMemoryPressure=kill
 Environment=PATH=${path}
 ExecStart=/bin/bash ${repo}/scripts/soak-schedule.sh run ${repo} ${soaking}
 UNIT

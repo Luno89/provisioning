@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { renderHook } from '@testing-library/react'
 import { io } from 'socket.io-client'
-import { disconnectShared, followConnection, getSocket, onRefused, pauseShared, reconnectSocket, sayNow } from './socket'
+import { disconnectShared, followConnection, getSocket, onRefused, pauseShared, reconnectSocket, sayNow, useLogSocket } from './socket'
 
 beforeEach(() => { disconnectShared() })
 
@@ -85,6 +86,36 @@ describe('the shared socket while its person signs out', () => {
     expect(getSocket()).toBe(before)
     reconnectSocket()
     expect(socket.connect).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a log followed while its person signs out', () => {
+  const aLog = () => ({ connected: true, connect: vi.fn(), on: vi.fn(), off: vi.fn(), disconnect: vi.fn(), emit: vi.fn(), io: { on: vi.fn(), off: vi.fn() } })
+
+  it('is let go, and is joined again and read afresh once they are still signed in, but not after it was closed', () => {
+    const log = aLog()
+    vi.mocked(io).mockReturnValueOnce(log as never)
+    const reloaded = vi.fn()
+    const hook = renderHook(() => useLogSocket({ room: 'app-1', onChunk: () => undefined, onReconnect: reloaded }))
+    const joins = () => log.emit.mock.calls.filter(([event]) => event === 'join-room')
+    expect(joins()).toEqual([['join-room', 'app-1']])
+
+    vi.mocked(io).mockReturnValueOnce(aLog() as never)
+    reconnectSocket()
+    expect(joins()).toHaveLength(1)
+    expect(reloaded).not.toHaveBeenCalled()
+
+    pauseShared()
+    expect(log.disconnect).toHaveBeenCalledOnce()
+    reconnectSocket()
+    expect(log.connect).toHaveBeenCalledTimes(2)
+    expect(joins()).toHaveLength(2)
+    expect(reloaded).toHaveBeenCalledOnce()
+
+    hook.unmount()
+    pauseShared()
+    reconnectSocket()
+    expect(joins()).toHaveLength(2)
   })
 })
 

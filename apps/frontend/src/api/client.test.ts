@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { api, errorMessage, everythingWrong, API_BASE, backendAddress, noneWhenMissing } from './client'
+import { describe, it, expect, vi } from 'vitest'
+import { CanceledError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
+import { api, errorMessage, everythingWrong, API_BASE, backendAddress, holdReads, noneWhenMissing } from './client'
 
 describe('the shared api client', () => {
   it('carries credentials, so no call site has to remember to', () => {
@@ -8,6 +9,54 @@ describe('the shared api client', () => {
 
   it('has one base URL', () => {
     expect(api.defaults.baseURL).toBe(API_BASE)
+  })
+
+})
+
+describe('reads held while a session ends', () => {
+  const server = () => {
+    const reached: string[] = []
+    const answers = new Map<string, () => void>()
+    const adapter = (config: InternalAxiosRequestConfig) => new Promise<AxiosResponse>((resolve, reject) => {
+      reached.push(config.url!)
+      const signal = config.signal as AbortSignal | undefined
+      signal?.addEventListener('abort', () => { reached.push(`${config.url!} dropped`); reject(new CanceledError(undefined, config)) })
+      answers.set(config.url!, () => { resolve({ data: config.url, status: 200, statusText: 'OK', headers: {}, config }) })
+    })
+    return { reached, adapter, answer: (url: string) => { answers.get(url)!() } }
+  }
+
+  it('drops the reads under way and lets a change go on, sends no new read, and asks for all of them again when the session lives on', async () => {
+    const { reached, adapter, answer } = server()
+    const under = api.get<string>('/read', { adapter })
+    const change = api.post<string>('/change', {}, { adapter })
+    await vi.waitFor(() => { expect(reached).toHaveLength(2) })
+    const held = holdReads()
+    const later = api.get<string>('/read-later', { adapter })
+    answer('/change')
+    expect((await change).data).toBe('/change')
+    expect(reached.splice(0)).toEqual(['/read', '/change', '/read dropped'])
+
+    held.askAgain()
+    await vi.waitFor(() => { expect(reached.toSorted()).toEqual(['/read', '/read-later']) })
+    answer('/read')
+    answer('/read-later')
+    expect([(await under).data, (await later).data]).toEqual(['/read', '/read-later'])
+  })
+
+  it('never sends what was held once the session ended, and sends what is asked after that', async () => {
+    const { reached, adapter, answer } = server()
+    const under = api.get('/read', { adapter })
+    await vi.waitFor(() => { expect(reached).toHaveLength(1) })
+    const held = holdReads()
+    const later = api.get('/read-later', { adapter })
+    await vi.waitFor(() => { expect(reached).toEqual(['/read', '/read dropped']) })
+    held.drop()
+    expect((await Promise.allSettled([under, later])).map(({ status }) => status)).toEqual(['rejected', 'rejected'])
+    const signedOut = api.get<string>('/sign-in', { adapter })
+    await vi.waitFor(() => { expect(reached).toEqual(['/read', '/read dropped', '/sign-in']) })
+    answer('/sign-in')
+    expect((await signedOut).data).toBe('/sign-in')
   })
 })
 

@@ -8,7 +8,7 @@ import { gpuCountOf, type GpuVendor, type MachineGpu } from '@koala/engine-core/
 import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devOwnerSignIn, devPortForward, devRootPage, type DevPortForward } from './lib/dev-stack.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { drawn, nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, whatPageLeft, type Ended, type Watched } from './lib/watched-page.js';
 import { shownUrl } from './lib/shown-url.js';
 import { noAppHoldsAGpu } from './lib/gpus-free.js';
 import { forwardedServer, generationTokensOf, servedMetrics, sharedModelGenerated } from './lib/served-tokens.js';
@@ -21,6 +21,20 @@ const BEGAN = Date.now();
 const LOCAL_PORT = 19124;
 const ASKED = 'In one short sentence, what are you?';
 const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+
+const onPage = async (watching: Watched, what: string, target: Locator): Promise<Locator> => {
+  await drawn(watching, what, target);
+  return target;
+};
+const next = (watching: Watched): Promise<Locator> => onPage(watching, 'the wizard\'s Next', watching.page.getByRole('button', { name: /^Next/ }));
+const placed = async (watching: Watched, name: string, clusterId: string): Promise<void> => {
+  const { page } = watching;
+  await (await onPage(watching, 'Instance Name', page.getByLabel('Instance Name'))).fill(name);
+  await (await onPage(watching, 'Target Cluster', page.getByLabel('Target Cluster'))).selectOption(clusterId);
+  await (await next(watching)).click();
+  await (await onPage(watching, 'Native K8s', page.getByRole('button', { name: /Native K8s/ }))).click();
+  await (await next(watching)).click();
+};
 
 interface Deployment { id: string; name: string; appType?: string; clusterId: string; namespace?: string; status: string; failure?: string; asked?: { refused?: { why: string } } }
 interface Cluster { id: string; name: string; gpus?: MachineGpu[]; gpuProblems?: string[] }
@@ -55,7 +69,7 @@ interface Served {
   appType: 'vllm' | SharedModel['appType'];
   name: string;
   model: string;
-  wizard: (page: Page, name: string, clusterId: string, vendor: GpuVendor) => Promise<void>;
+  wizard: (watching: Watched, name: string, clusterId: string, vendor: GpuVendor) => Promise<void>;
   generated: (deployed: { api: AxiosInstance; deploymentId: string; namespace: string }) => Promise<{ tokens: () => Promise<number>; stop: () => void }>;
   window?: () => Promise<number | undefined>;
 }
@@ -65,23 +79,20 @@ const VLLM: Served = {
   appType: 'vllm',
   name: v1LiveName('vllm', BEGAN),
   model: 'Qwen/Qwen2.5-0.5B-Instruct',
-  wizard: async (page, name, clusterId, vendor) => {
-    await page.getByLabel('Instance Name').fill(name);
-    await page.getByLabel('Target Cluster').selectOption(clusterId);
-    await page.getByRole('button', { name: /^Next/ }).click();
-    await page.getByRole('button', { name: /Native K8s/ }).click();
-    await page.getByRole('button', { name: /^Next/ }).click();
-    await page.getByLabel('Search Hugging Face Models').fill(VLLM.model);
-    await page.getByRole('button', { name: new RegExp(`${literally(VLLM.model)} ·`) }).click();
-    await page.getByRole('button', { name: /^Next/ }).click();
+  wizard: async (watching, name, clusterId, vendor) => {
+    const { page } = watching;
+    await placed(watching, name, clusterId);
+    await (await onPage(watching, 'the model search', page.getByLabel('Search Hugging Face Models'))).fill(VLLM.model);
+    await (await onPage(watching, `${VLLM.model} among what was found`, page.getByRole('button', { name: new RegExp(`${literally(VLLM.model)} ·`) }))).click();
+    await (await next(watching)).click();
     await expect(page.getByLabel('HuggingFace Model ID')).toHaveValue(VLLM.model);
-    await page.getByLabel('GPU Count').selectOption('1');
-    await page.getByLabel('GPU Vendor').selectOption(vendor);
+    await (await onPage(watching, 'GPU Count', page.getByLabel('GPU Count'))).selectOption('1');
+    await (await onPage(watching, 'GPU Vendor', page.getByLabel('GPU Vendor'))).selectOption(vendor);
     await expect(page.getByLabel('Serve tool calling')).toBeChecked();
     await expect(page.getByLabel('Tool Call Parser').locator('option:checked')).toHaveText('Chosen from its chat template: hermes');
-    await page.getByRole('button', { name: /Advanced vLLM Arguments/ }).click();
-    await page.getByLabel(/^Max Model Length/).fill('32768');
-    await page.getByLabel(/^GPU Memory Utilization/).fill('0.5');
+    await (await onPage(watching, 'the advanced arguments', page.getByRole('button', { name: /Advanced vLLM Arguments/ }))).click();
+    await (await onPage(watching, 'Max Model Length', page.getByLabel(/^Max Model Length/))).fill('32768');
+    await (await onPage(watching, 'GPU Memory Utilization', page.getByLabel(/^GPU Memory Utilization/))).fill('0.5');
   },
   generated: async ({ namespace }) => {
     const forward = await forwardedServer(namespace, 8000, LOCAL_PORT);
@@ -97,21 +108,18 @@ const TABBY: Served = {
   appType: TABBY_SHARED.appType,
   name: v1LiveName('tabbyapi', BEGAN),
   model: TABBY_SHARED.model,
-  wizard: async (page, name, clusterId) => {
-    await page.getByLabel('Instance Name').fill(name);
-    await page.getByLabel('Target Cluster').selectOption(clusterId);
-    await page.getByRole('button', { name: /^Next/ }).click();
-    await page.getByRole('button', { name: /Native K8s/ }).click();
-    await page.getByRole('button', { name: /^Next/ }).click();
-    await page.getByLabel('Search Hugging Face Models').fill(TABBY_SHARED.model);
-    await page.getByRole('button', { name: new RegExp(`${literally(TABBY_SHARED.model)} ·`) }).click();
-    await page.getByRole('button', { name: TABBY_SHARED.revision, exact: true }).click();
-    await page.getByRole('button', { name: /^Next/ }).click();
+  wizard: async (watching, name, clusterId) => {
+    const { page } = watching;
+    await placed(watching, name, clusterId);
+    await (await onPage(watching, 'the model search', page.getByLabel('Search Hugging Face Models'))).fill(TABBY_SHARED.model);
+    await (await onPage(watching, `${TABBY_SHARED.model} among what was found`, page.getByRole('button', { name: new RegExp(`${literally(TABBY_SHARED.model)} ·`) }))).click();
+    await (await onPage(watching, `${TABBY_SHARED.model}'s ${TABBY_SHARED.revision}`, page.getByRole('button', { name: TABBY_SHARED.revision, exact: true }))).click();
+    await (await next(watching)).click();
     await expect(page.getByLabel('HuggingFace Model ID')).toHaveValue(TABBY_SHARED.model);
     await expect(page.getByLabel(/^Revision/)).toHaveValue(TABBY_SHARED.revision);
-    await page.getByLabel('GPU Count').selectOption(String(TABBY_SHARED.gpus));
-    await page.getByRole('button', { name: /Advanced TabbyAPI Arguments/ }).click();
-    await page.getByLabel(/^Max Sequence Length/).fill('32768');
+    await (await onPage(watching, 'GPU Count', page.getByLabel('GPU Count'))).selectOption(String(TABBY_SHARED.gpus));
+    await (await onPage(watching, 'the advanced arguments', page.getByRole('button', { name: /Advanced TabbyAPI Arguments/ }))).click();
+    await (await onPage(watching, 'Max Sequence Length', page.getByLabel(/^Max Sequence Length/))).fill('32768');
     await expect(page.getByLabel('Tool Call Format').locator('option:checked')).toHaveText('qwen3_coder');
   },
   generated: ({ api, deploymentId, namespace }) => sharedModelGenerated(TABBY_SHARED, api, deploymentId, namespace, LOCAL_PORT),
@@ -124,19 +132,16 @@ const RADIANCE: Served = {
   appType: RADIANCE_SHARED.appType,
   name: v1LiveName('radiance', BEGAN),
   model: RADIANCE_SHARED.model,
-  wizard: async (page, name, clusterId) => {
-    await page.getByLabel('Instance Name').fill(name);
-    await page.getByLabel('Target Cluster').selectOption(clusterId);
-    await page.getByRole('button', { name: /^Next/ }).click();
-    await page.getByRole('button', { name: /Native K8s/ }).click();
-    await page.getByRole('button', { name: /^Next/ }).click();
-    await page.getByLabel('Search Hugging Face Models').fill(RADIANCE_SHARED.model);
-    await page.getByRole('button', { name: new RegExp(`${literally(RADIANCE_SHARED.model)} ·`) }).click();
-    await page.getByRole('button', { name: new RegExp(`^${literally(RADIANCE_SHARED.file)} ·`) }).click();
+  wizard: async (watching, name, clusterId) => {
+    const { page } = watching;
+    await placed(watching, name, clusterId);
+    await (await onPage(watching, 'the model search', page.getByLabel('Search Hugging Face Models'))).fill(RADIANCE_SHARED.model);
+    await (await onPage(watching, `${RADIANCE_SHARED.model} among what was found`, page.getByRole('button', { name: new RegExp(`${literally(RADIANCE_SHARED.model)} ·`) }))).click();
+    await (await onPage(watching, `${RADIANCE_SHARED.model}'s ${RADIANCE_SHARED.file}`, page.getByRole('button', { name: new RegExp(`^${literally(RADIANCE_SHARED.file)} ·`) }))).click();
     await expect(page.getByText(`Selected: ${RADIANCE_SHARED.model}, ${RADIANCE_SHARED.file}`)).toBeVisible();
-    await page.getByRole('button', { name: /^Next/ }).click();
+    await (await next(watching)).click();
     await expect(page.getByText(new RegExp(`^Serves ${literally(RADIANCE_SHARED.file)} of ${literally(RADIANCE_SHARED.model)}, a .* download$`))).toBeVisible();
-    await page.getByLabel('GPU Count').selectOption(String(RADIANCE_SHARED.gpus));
+    await (await onPage(watching, 'GPU Count', page.getByLabel('GPU Count'))).selectOption(String(RADIANCE_SHARED.gpus));
   },
   generated: ({ api, deploymentId, namespace }) => sharedModelGenerated(RADIANCE_SHARED, api, deploymentId, namespace, LOCAL_PORT),
 };
@@ -178,7 +183,7 @@ async function main(): Promise<void> {
     return { servers, products, onGpus };
   };
 
-  const servesSteps = (steps: LiveSteps, position: 'first' | 'second', at: number): void => {
+  const servesSteps = (steps: LiveSteps, position: 'first' | 'second', at: number, whileItServes: () => void = () => undefined): void => {
     let served: Served | undefined;
     let NAME = '';
     let appRow: Locator | undefined;
@@ -201,18 +206,19 @@ async function main(): Promise<void> {
       assert.ok(image, `Koala pins no build of ${app.app}`);
       console.log(`  ${app.app} serving ${app.model} on this machine, one ${label} GPU`);
       await page.goto(`${devKoalaPage}/#/chat`);
-      await page.getByRole('button', { name: 'Apps', exact: true }).click();
+      await (await onPage(seen, 'Apps in the sidebar', page.getByRole('button', { name: 'Apps', exact: true }))).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Apps' })).toBeVisible();
-      await page.getByRole('link', { name: 'Add an app' }).click();
+      await (await onPage(seen, 'Add an app', page.getByRole('link', { name: 'Add an app' }))).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Add an app' })).toBeVisible();
-      await page.locator(`a[href="#/apps/new/${app.appType}"]`).click();
+      await (await onPage(seen, `${app.app} in the catalogue`, page.locator(`a[href="#/apps/new/${app.appType}"]`))).click();
       await expect(page.getByRole('heading', { level: 1, name: /^Set up / })).toBeVisible({ timeout: 60_000 });
       await expect(page).toHaveURL(new RegExp(`#/apps/new/${app.appType}$`));
-      await app.wizard(page, NAME, clusterId, vendor);
-      await page.getByRole('button', { name: /^Next/ }).click();
+      await app.wizard(seen, NAME, clusterId, vendor);
+      await (await next(seen)).click();
       await expect(page.getByText('Ready to Launch')).toBeVisible();
+      const launch = await onPage(seen, 'Initiate Deployment', page.getByRole('button', { name: /Initiate Deployment/ }));
       const deployed = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/deployments' && response.request().method() === 'POST');
-      await page.getByRole('button', { name: /Initiate Deployment/ }).click();
+      await launch.click();
       const answer = await deployed;
       assert.equal(answer.status(), 202, `the deploy answered ${answer.status()}: ${await answer.text()}`);
       deploymentId = ((await answer.json()) as { id: string }).id;
@@ -230,10 +236,10 @@ async function main(): Promise<void> {
       });
       await page.reload();
       await expect(appRow.getByText(/running|healthy/i).first()).toBeVisible({ timeout: 60_000 });
-      await appRow.getByRole('link', { name: `Manage ${NAME}` }).click();
+      await (await onPage(seen, `Manage ${NAME}`, appRow.getByRole('link', { name: `Manage ${NAME}` }))).click();
       await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
       await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
-      await page.getByRole('button', { name: 'Back to Apps' }).click();
+      await (await onPage(seen, 'Back to Apps', page.getByRole('button', { name: 'Back to Apps' }))).click();
       await expect(appRow).toBeVisible({ timeout: 60_000 });
       console.log(`  ${NAME} is running in ${running.namespace ?? NAME}, shown on Apps and its page`);
       const images = (await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'jsonpath={.items[*].spec.containers[*].image}')).split(/\s+/);
@@ -263,7 +269,7 @@ async function main(): Promise<void> {
     steps.dependent(`${position}-server-default`, `Models offers the ${position} model server's running model by itself, and the owner makes it the default`, async () => {
       const { served, seen, page } = serving();
       await page.goto(`${devKoalaPage}/#/models`);
-      await page.getByLabel('Filter models').first().fill(served.model);
+      await (await onPage(seen, 'the models\' filter', page.getByLabel('Filter models').first())).fill(served.model);
       const choice = page.getByRole('button', { name: new RegExp(`^${literally(`${served.model} · ${NAME}`)}`) });
       await expect(choice).toBeVisible({ timeout: 60_000 });
       await choice.click();
@@ -277,19 +283,21 @@ async function main(): Promise<void> {
     steps.independent(`${position}-server-chat`, `a Koala chat answers from the ${position} model server's model, on this machine's GPU`, async () => {
       const { seen, page, generation: counting } = serving();
       await page.goto(`${devKoalaPage}/#/chat`);
+      const newChat = await onPage(seen, 'New chat', page.getByRole('button', { name: 'New chat', exact: true }));
       const [opened] = await Promise.all([
         page.waitForResponse((response) => new URL(response.url()).pathname === '/api/conversations' && response.request().method() === 'POST'),
-        page.getByRole('button', { name: 'New chat', exact: true }).click(),
+        newChat.click(),
       ]);
       assert.ok(opened.ok(), `making a new chat answered ${opened.status()}: ${await opened.text()}`);
       const conversationId = ((await opened.json()) as { id: string }).id;
       chats.made(conversationId);
       await page.waitForURL((url) => url.hash.includes(conversationId));
       console.log(`  in a new chat of its own, ${conversationId}`);
-      await page.getByPlaceholder(/^Message/).fill(ASKED);
+      await (await onPage(seen, 'the chat\'s message box', page.getByPlaceholder(/^Message/))).fill(ASKED);
+      const send = await onPage(seen, 'Send message', page.getByRole('button', { name: 'Send message' }));
       const [run] = await Promise.all([
         page.waitForResponse((response) => new URL(response.url()).pathname === '/api/engine/runs' && response.request().method() === 'POST'),
-        page.getByRole('button', { name: 'Send message' }).click(),
+        send.click(),
       ]);
       assert.equal(run.status(), 201, `starting the turn answered ${run.status()}: ${await run.text()}`);
       const runId = ((await run.json()) as { runId: string }).runId;
@@ -314,12 +322,13 @@ async function main(): Promise<void> {
       let treeId: string | undefined;
       try {
         await page.goto(`${devKoalaPage}/#/projects/new`);
-        await page.getByRole('radio', { name: /^Research paper/ }).click();
-        await page.getByLabel(/Just for me/).check();
-        await page.getByLabel('What you want').fill(question);
+        await (await onPage(seen, 'Research paper among the kinds of work', page.getByRole('radio', { name: /^Research paper/ }))).click();
+        await (await onPage(seen, 'Just for me', page.getByLabel(/Just for me/))).check();
+        await (await onPage(seen, 'What you want', page.getByLabel('What you want'))).fill(question);
+        const ask = await onPage(seen, 'Ask Koala', page.getByRole('button', { name: 'Ask Koala' }));
         const [asked] = await Promise.all([
           page.waitForResponse((response) => new URL(response.url()).pathname === '/api/trees/asked' && response.request().method() === 'POST'),
-          page.getByRole('button', { name: 'Ask Koala' }).click(),
+          ask.click(),
         ]);
         assert.equal(asked.status(), 201, `asking answered ${asked.status()}: ${await asked.text()}`);
         treeId = ((await asked.json()) as { id: string }).id;
@@ -339,14 +348,16 @@ async function main(): Promise<void> {
       }
     });
 
+    whileItServes();
+
     steps.dependent(`${position}-server-destroyed`, `Apps: the owner destroys the ${position} model server's app, and it is gone`, async () => {
       const { seen, page, appRow: row } = serving();
       console.log(`  destroying ${NAME}`);
       const before = (await mine(api)).find((entry) => entry.id === deploymentId);
       assert.ok(before, `${NAME} was gone from the owner's list before they destroyed it`);
       await page.goto(`${devKoalaPage}/#/apps`);
-      await row.getByRole('button', { name: `Destroy ${NAME}` }).click();
-      await page.getByRole('button', { name: 'Confirm Delete' }).click();
+      await (await onPage(seen, `Destroy ${NAME}`, row.getByRole('button', { name: `Destroy ${NAME}` }))).click();
+      await (await onPage(seen, 'Confirm Delete', page.getByRole('button', { name: 'Confirm Delete' }))).click();
       await gone(api, before);
       await expect(row).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByRole('heading', { level: 1, name: NAME }), 'the destroyed app\'s page stayed open once it was gone').toHaveCount(0, { timeout: 60_000 });
@@ -362,9 +373,7 @@ async function main(): Promise<void> {
     whenFailed: async () => {
       if (!watching) return;
       const shot = `${process.env.V1_LIVE_SHOTS ?? '/tmp'}/v1-live-${Date.now()}.png`;
-      await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-      console.error(`\n── the page at ${shownUrl(watching.page.url())} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
-      console.error(`── what the page reported ──\n${watching.problems.join('\n')}`);
+      console.error(`\n${await whatPageLeft(watching, 'the page', shot)}`);
     },
   });
 
@@ -386,16 +395,17 @@ async function main(): Promise<void> {
       email = signIn.email;
       const { password } = signIn;
       await page.goto(devRootPage);
-      await page.getByLabel('Email Address').fill(email);
+      const refused: Ended = () => refusedBy(seenPage);
+      await (await seen(seenPage, 'root\'s sign-in form', page.getByLabel('Email Address'), refused)).fill(email);
       await page.getByLabel('Password').fill(password);
-      await page.getByRole('button', { name: /^sign in$/i }).click();
-      await page.waitForURL((url) => url.origin === devKoalaPage);
+      await pressed(seenPage, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), refused);
+      await reached(seenPage, 'the owner\'s Koala', (url) => url.origin === devKoalaPage, refused);
       const me = await page.request.get(`${devKoalaPage}/api/auth/me`);
       assert.equal(me.status(), 200, 'the instance did not take the session root handed it');
       assert.equal(((await me.json()) as { email: string }).email, email);
       console.log(`  on ${devKoalaPage}, signed in as the instance's owner`);
       nothingWentWrong(seenPage, 'signing in');
-      await page.waitForURL((url) => url.hash === '#/home');
+      await reached(seenPage, 'their Koala\'s Home', (url) => url.hash === '#/home', refused);
       const firstSteps = page.getByRole('list', { name: 'First steps' });
       await expect(firstSteps.getByText('Give Koala a model to think with', { exact: true })).toBeVisible();
       await expect(firstSteps.getByRole('link', { name: 'Choose a model' })).toBeVisible();
@@ -476,30 +486,30 @@ async function main(): Promise<void> {
       }
     });
 
-    servesSteps(steps, 'second', 1);
-
-    steps.independent('home', 'Home shows what needs the person, what runs and what they have, and leads to everything that ran, asking nothing that fails, and none of the mesh only root has', async () => {
+    const homeStep = (): void => steps.independent('home', 'Home, once Koala has a model to think with, shows what needs the person, what runs and what they have, and leads to everything that ran, asking nothing that fails, and none of the mesh only root has', async () => {
       await page.goto(`${devKoalaPage}/#/chat`);
-      await (await seen(seenPage, 'Home in the sidebar', page.getByRole('button', { name: /^Home/ }))).click();
-      await seen(seenPage, 'Home', page.getByTestId('home'));
-      await seen(seenPage, 'what needs the person, checked', page.getByText(/^checked /));
-      for (const title of [/^Needs you/, /^Running now/, 'Koala thinks with']) await seen(seenPage, `Home's ${String(title)}`, page.getByRole('heading', { name: title }));
+      await pressed(seenPage, 'Home in the sidebar', page.getByRole('button', { name: /^Home/ }));
+      await drawn(seenPage, 'Home', page.getByTestId('home'));
+      await drawn(seenPage, 'what needs the person, checked', page.getByText(/^checked /));
+      for (const title of [/^Needs you/, /^Running now/, 'Koala thinks with']) await drawn(seenPage, `Home's ${String(title)}`, page.getByRole('heading', { name: title }));
       assert.equal(await page.getByRole('button', { name: 'Infrastructure' }).count(), 0, 'the menu still offers Infrastructure');
-      await (await seen(seenPage, 'the way to everything that ran', page.getByRole('link', { name: 'Everything that ran' }))).click();
-      await seen(seenPage, 'Everything that ran', page.getByRole('heading', { level: 1, name: 'Everything that ran' }));
+      await pressed(seenPage, 'the way to everything that ran', page.getByRole('link', { name: 'Everything that ran' }));
+      await drawn(seenPage, 'Everything that ran', page.getByRole('heading', { level: 1, name: 'Everything that ran' }));
       assert.equal(await page.getByText('Your own hardware', { exact: true }).count(), 0, 'the instance shows the mesh only root has');
       console.log('  Home rendered what needs the person, what runs and what they have, and none of the mesh that only root has');
       nothingWentWrong(seenPage, 'Home');
     });
 
+    servesSteps(steps, 'second', 1, homeStep);
+
     steps.independent('settings', 'Settings shows the account and the instance\'s own settings', async () => {
-      await (await seen(seenPage, 'Settings in the sidebar', page.getByRole('button', { name: 'Settings' }))).click();
-      await seen(seenPage, 'the Settings page', page.getByRole('heading', { level: 1, name: 'Settings' }));
-      await seen(seenPage, 'the account\'s email', page.getByText(email));
+      await pressed(seenPage, 'Settings in the sidebar', page.getByRole('button', { name: 'Settings' }));
+      await drawn(seenPage, 'the Settings page', page.getByRole('heading', { level: 1, name: 'Settings' }));
+      await drawn(seenPage, 'the account\'s email', page.getByText(email));
       const sections = page.getByRole('navigation', { name: 'Settings' });
       for (const [section, shows] of [['This Koala', ['Updates']], ['Alerts', ['Notifications', 'Alerts set', 'Alert history']]] as const) {
-        await (await seen(seenPage, `${section} among the sections of Settings`, sections.getByRole('link', { name: section }))).click();
-        for (const title of shows) await seen(seenPage, `${title} under ${section}`, page.getByText(title, { exact: true }));
+        await pressed(seenPage, `${section} among the sections of Settings`, sections.getByRole('link', { name: section }));
+        for (const title of shows) await drawn(seenPage, `${title} under ${section}`, page.getByText(title, { exact: true }));
       }
       console.log('  the account, this Koala\'s updates, and under Alerts the notifications, the alerts set and their history');
       nothingWentWrong(seenPage, 'Settings');

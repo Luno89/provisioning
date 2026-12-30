@@ -4,17 +4,17 @@ import userEvent from '@testing-library/user-event'
 import { createHashHistory, createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useNavigate, type RouterHistory } from '@tanstack/react-router'
 import { useState } from 'react'
 import LeaveGuard from './LeaveGuard'
-import { useUnsaved } from '../../hooks/useUnsaved'
+import { useUnsaved } from '../../../platform'
 
 function Editor() {
   const [dirty, setDirty] = useState(false)
-  const unsaved = useUnsaved(dirty)
+  const unsaved = useUnsaved(dirty, 'this procedure')
   const navigate = useNavigate()
   return (
     <>
       <button type="button" onClick={() => setDirty(true)}>Edit</button>
       <button type="button" onClick={() => { unsaved.nothingToLose(); void navigate({ to: '/other' as never }) }}>Save and go</button>
-      <LeaveGuard unsaved={unsaved} what="this procedure" />
+      <LeaveGuard unsaved={unsaved} />
     </>
   )
 }

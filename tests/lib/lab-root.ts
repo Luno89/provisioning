@@ -11,6 +11,7 @@ import type { Waiting } from '@koala/provision';
 import { readyAt } from '../../apps/backend/src/platform/testing/ready-at.js';
 import { rootSnapshot } from './root-snapshot.js';
 import { bootstrapInputsOf } from './bootstrap-inputs.js';
+import { KOALA_MACHINE_MB, LAB_ROOT_MB } from './vm-memory.js';
 
 const VM_CACHE = resolve(import.meta.dirname, '..', '.vm-cache');
 
@@ -45,9 +46,9 @@ export interface RootReach { vm: DisposableVm; lanPort: number }
 
 export interface LabRootVm extends RootReach { vm: DisposableVm & { identity: VmIdentity }; tlsPort: number }
 
-export async function labRootVm(label: string, tlsPort: number, memoryMB: number, diskGB: number, keep: (vm: DisposableVm) => void, bootstrapped?: { disk: string; identity: VmIdentity }): Promise<LabRootVm> {
+export async function labRootVm(label: string, tlsPort: number, diskGB: number, keep: (vm: DisposableVm) => void, bootstrapped?: { disk: string; identity: VmIdentity }): Promise<LabRootVm> {
   const lanPort = (await startLabSwitch()).port;
-  const vm = await createDisposableVm(label, { memoryMB, cpus: 4, diskGB, forwards: [{ host: tlsPort, guest: 443 }], lan: { connect: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10', ...(bootstrapped ? { baseImage: bootstrapped.disk, identity: bootstrapped.identity } : {}) });
+  const vm = await createDisposableVm(label, { memoryMB: LAB_ROOT_MB, cpus: 4, diskGB, forwards: [{ host: tlsPort, guest: 443 }], lan: { connect: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10', ...(bootstrapped ? { baseImage: bootstrapped.disk, identity: bootstrapped.identity } : {}) });
   keep(vm);
   if (bootstrapped) return { vm, tlsPort, lanPort };
   await sh(vm, [
@@ -96,7 +97,7 @@ export interface StoodUp extends LabRootVm { ca: string; setupCode: string; comm
 export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; composeEnv?: Record<string, string>; backendEnv?: Record<string, string>; keep: (vm: DisposableVm) => void }
 
 async function bootstrappedDisk(label: string, into: string, { repo, commit, k3sUrl, env = {}, composeEnv = {}, backendEnv = {} }: StandUp): Promise<{ setupCode: string; identity: VmIdentity }> {
-  const { vm } = await labRootVm(label, await findFreePort(), 12288, 60, () => undefined);
+  const { vm } = await labRootVm(label, await findFreePort(), 60, () => undefined);
   try {
     execFileSync('git', ['-C', repo, 'push', '-q', '--force', originOf(vm), `${commit}:refs/heads/candidate`], { env: { ...process.env, ...gitSshTo(vm) } });
     await sh(vm, `sudo git clone -q ${ROOT_ORIGIN} ${ROOT_REPO} && sudo git -C ${ROOT_REPO} checkout -q --detach ${commit}`);
@@ -115,7 +116,7 @@ async function bootstrappedDisk(label: string, into: string, { repo, commit, k3s
 export async function standUpRoot(label: string, stand: StandUp): Promise<StoodUp> {
   const { repo, commit, env = {}, composeEnv = {}, backendEnv = {}, work, keep } = stand;
   const snapshot = await rootSnapshot(VM_CACHE, commit, bootstrapInputsOf(repo, commit), { env, composeEnv, backendEnv }, (line) => console.log(`  ${line}`), (into) => bootstrappedDisk(`${label}-bootstrap`, into, stand));
-  const root = await labRootVm(label, await findFreePort(), 12288, 60, keep, { disk: snapshot.disk, identity: snapshot.record.identity });
+  const root = await labRootVm(label, await findFreePort(), 60, keep, { disk: snapshot.disk, identity: snapshot.record.identity });
   const { vm } = root;
   const setupCode = snapshot.record.setupCode;
   await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
@@ -158,8 +159,6 @@ export async function firstAccount(atRoot: Side, setupCode: string, account: { e
   if (!(me.permissions?.['manage-accounts'] ?? me.isAdmin)) throw new Error('the first account is not the admin');
   return cookie;
 }
-
-export const KOALA_MACHINE_MB = 20480;
 
 export interface KoalaPlaced { vm: DisposableVm; id: string; joined: string }
 

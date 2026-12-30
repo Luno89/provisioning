@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Save, Check, AlertTriangle } from 'lucide-react';
 import { updateTreeType, groveKeys } from '../../api/grove.js';
 import { errorMessage } from '../../../../api/client.js';
+import { useTypedText } from '../../../platform';
 import { card, blankTreeType, slugify, SLUG_PATTERN, type TreeType } from './shared.js';
 import { Overview } from './Overview.js';
 import { GroveAgent } from './GroveAgent.js';
@@ -33,7 +34,8 @@ export function TreeTypeEditor({ type, types, only, onSaved, initialLabel }: {
 }) {
   const qc = useQueryClient();
   const isNew = type === undefined;
-  const [draft, setDraft] = useState<TreeType>(() => type ?? { ...blankTreeType(), label: initialLabel ?? '', id: slugify(initialLabel ?? '') });
+  const [start] = useState<TreeType>(() => type ?? { ...blankTreeType(), label: initialLabel ?? '', id: slugify(initialLabel ?? '') });
+  const [draft, setDraft] = useState(start);
   const [savedNote, setSavedNote] = useState('');
   const [saveError, setSaveError] = useState('');
 
@@ -57,6 +59,7 @@ export function TreeTypeEditor({ type, types, only, onSaved, initialLabel }: {
     },
     onError: (err: unknown) => setSaveError(errorMessage(err)),
   });
+  useTypedText(JSON.stringify(draft) === JSON.stringify(save.data ?? type ?? start) ? undefined : draft.label || 'a new tree type');
 
   const patch = (p: Partial<TreeType>) => {
     if (saveError) setSaveError('');

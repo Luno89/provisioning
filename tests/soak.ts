@@ -7,6 +7,7 @@ import { argsOfStep, bookingHooks, CHECKS_STEP, checkedThrough, checksToRun, led
 import { vmSuitesBeside } from './tiers/room.js';
 import { soakPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { memoryNow } from './lib/memory.js';
+import { inItsOwnGroup } from './lib/own-group.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { sweepLeftovers, sweptAfter } from './lib/leftovers-sweep.js';
 import { foldStagedIn } from './coupling/judging.js';
@@ -137,7 +138,7 @@ async function main(): Promise<void> {
   if (commitLedger(REPO, ledgerMessage(commit, 'soak', []), RUN_LOG_FILES)) console.log('the live ledger is committed on top');
 }
 
-sweptAfter('soak', REPO, main).catch((err: Error) => {
+inItsOwnGroup().then(() => sweptAfter('soak', REPO, main)).catch((err: Error) => {
   console.error(`\n✗ soak: ${err.message}`);
   process.exit(1);
 });

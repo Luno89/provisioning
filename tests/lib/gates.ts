@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { COOLING_OFF_DAYS, devOnly, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 import { measuring } from '../coupling/live.js';
 import { codeRuns, shellRuns } from './script-runs.js';
+import { WORLD_A_VARIABLE } from './suite-contract.js';
+import { KOALA_MACHINE_MB, LAB_ROOT_MB, MESH_MACHINE_MB, OTHER_MACHINE_MB } from './vm-memory.js';
 
 export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
@@ -22,6 +24,7 @@ export function ledgerMessage(commit: string, lane: 'ship' | 'soak', failed: rea
 export interface GateStep { name: string; script: string; ownKoala?: true; runnersCanary?: true; neverCarried?: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
+const WORLD_A_MB = LAB_ROOT_MB + KOALA_MACHINE_MB;
 
 export const UNIT_STEPS: GateStep[] = [
   { name: 'the pinned binaries, fetched and checked', script: 'setup:binaries', stopsRun: 'every later step runs the pinned binaries it fetches' },
@@ -51,13 +54,13 @@ export const SHIP_STEPS: GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...L
 const GATHERING: readonly string[] = INTEGRATION_STEPS.map((step) => step.script);
 
 export const RELEASE_STEPS: GateStep[] = [
-  { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 40960, world: WORLD_A },
-  { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 32768, world: WORLD_A },
-  { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 32768, world: WORLD_A },
-  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A, destroysWorld: true },
+  { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: WORLD_A_MB + MESH_MACHINE_MB + OTHER_MACHINE_MB, world: WORLD_A },
+  { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: WORLD_A_MB, world: WORLD_A },
+  { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: WORLD_A_MB, world: WORLD_A },
+  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: WORLD_A_MB, world: WORLD_A, destroysWorld: true },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048, runnersCanary: true },
-  { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
-  { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768, neverCarried: 'rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' },
+  { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: LAB_ROOT_MB * 2 },
+  { name: 'the release rehearsal', script: 'test:release-live', memoryMB: LAB_ROOT_MB + KOALA_MACHINE_MB, neverCarried: 'rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' },
 ];
 
 export const SOAK_STEPS: GateStep[] = [...E2E_STEPS, ...RELEASE_STEPS];
@@ -616,8 +619,6 @@ export function bookingHooks(book: StepBook, scopes: Readonly<Record<string, Ste
   };
 }
 
-export const suitesBeside = (freeBytes: number, eachNeeds: number): number => Math.max(1, Math.floor(freeBytes / eachNeeds));
-
 export function roundsOf<T extends { memoryMB?: number | undefined; alone?: true | undefined }>(items: readonly T[], availableMB: number, beside = Infinity): T[][] {
   const rounds: T[][] = items.filter((item) => item.alone).map((item) => [item]);
   const waiting = items.filter((item) => !item.alone).sort((a, b) => (b.memoryMB ?? 0) - (a.memoryMB ?? 0));
@@ -658,7 +659,16 @@ export function roundEntriesOf(steps: readonly GateStep[]): RoundEntry[] {
   return entries;
 }
 
-export const roundsSaid = (rounds: readonly (readonly RoundEntry[])[]): string =>
+export const memoryOfRound = (round: readonly RoundEntry[]): number => round.reduce((sum, entry) => sum + (entry.memoryMB ?? 0), 0);
+
+export const FROM_CANDIDATE = '--from-candidate';
+
+export function memoryForSuite(suite: string, env: NodeJS.ProcessEnv, args: readonly string[]): number {
+  if (env[WORLD_A_VARIABLE] !== undefined || args.includes(FROM_CANDIDATE)) return 0;
+  return RELEASE_STEPS.find((step) => shortName(step.script) === suite)?.memoryMB ?? 0;
+}
+
+export const roundsSaid =(rounds: readonly (readonly RoundEntry[])[]): string =>
   rounds.map((round) => round.map((entry) => {
     const suites = entry.steps.map((step) => shortName(step.script));
     return entry.world === undefined ? suites.join(' + ') : `world ${entry.world} (${suites.join(', ')})`;

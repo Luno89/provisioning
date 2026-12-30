@@ -410,7 +410,7 @@ async function main(): Promise<void> {
 
   if (!resumed) {
     steps.dependent('root-bootstrap', 'root: a disposable AlmaLinux 10 VM on a lab network, bootstrapped by the real bootstrap.sh in lab mode', async () => {
-    labRoot = await labRootVm('release-root', TLS_PORT, 12288, 80, (vm) => { root = vm; });
+    labRoot = await labRootVm('release-root', TLS_PORT, 80, (vm) => { root = vm; });
     root = labRoot.vm;
     note(`lab DNS answers *.${DOMAIN} with ${ROOT_LAN}`);
     await releaseTagsOnRoot(root, previous, candidate, candidateTag, true);
