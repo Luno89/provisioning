@@ -19,7 +19,7 @@ import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common'
 import { isGrpcServiceError, WorkflowNotFoundError, type Client, type WorkflowExecutionInfo } from '@temporalio/client'
 import type { temporal } from '@temporalio/proto'
 import { ignore } from '@koala/engine-core/failures'
-import { at, isOff, listAt, openPayloads, textAt, type MemoryIndexReach, type Off } from '../../platform/index.js'
+import { at, isOff, listAt, textAt, type MemoryIndexReach, type Off } from '../../platform/index.js'
 import { DeployRequestProblem, deployRequestOf } from '../lib/deploy-request.js'
 import { AdoptPlanWorkflow } from '../../workflows/AdoptPlanWorkflow.js'
 import { DEFAULT_ENGINE_TASK_QUEUE, type GroveRunResult } from '../../engine-host/temporal/contracts.js'
@@ -783,17 +783,6 @@ export class TemporalBridge {
       return summaryOf(await this.reachable().workflow.getHandle(workflowId).describe())
     } catch (err) {
       if (err instanceof WorkflowNotFoundError) return null
-      throw err
-    }
-  }
-
-  async startedWith(workflowId: string): Promise<unknown[] | undefined> {
-    const client = this.reachable()
-    try {
-      const { history } = await client.workflowService.getWorkflowExecutionHistory({ namespace: client.options.namespace, execution: { workflowId }, maximumPageSize: 1 })
-      return await openPayloads(client, history?.events?.[0]?.workflowExecutionStartedEventAttributes?.input?.payloads ?? [])
-    } catch (err) {
-      if (isGrpcServiceError(err) && err.code === GRPC_NOT_FOUND) return undefined
       throw err
     }
   }

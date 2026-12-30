@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 import { Server as SocketServer } from 'socket.io';
 
-import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, OwnerRemoval, passwordRouter, PasswordService, SignInProviders, temporalRemovalWorkflows, wireOwnerRemoval } from './accounts/index.js';
+import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, owedEventsIn, OwnerRemoval, passwordRouter, PasswordService, SecurityEvents, SecurityHappenings, SecurityMailer, SignInProviders, signInsSeenFor, temporalRemovalWorkflows, wireOwnerRemoval } from './accounts/index.js';
 import helmet from 'helmet';
 import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor, countedAgainst,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
@@ -38,7 +38,7 @@ import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { wirePresence } from './projects/wiring/presence.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
-import { RunTokens } from './engine/index.js';
+import { EgressRefusals, RunTokens } from './engine/index.js';
 import { wireSockets } from './machines/wiring/sockets.js';
 import { ignore } from '@koala/engine-core/failures';
 import { NotPlacedApps, workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
@@ -145,7 +145,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     await db.instances.oidcDestroy('RootSigningKey', 'rs256');
     return { removed: 1 };
   });
-  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens });
+  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens, signIns: { signedIn: (req, res, who) => signInsSeen.signedIn(req, res, who) } });
   if (rootProvider) revocations.listen((revoked) => rootProvider.revoke(revoked));
   const browserSessions = browserSessionsFor(role.role, PUBLIC_URL, { store: db.platform, secret: keys.session });
   const servedAt = (): string => {
@@ -295,8 +295,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (instanceFiles) keepStoredFilesSwept({ workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue, stopsNaming });
   if (instanceFiles && !settings.underTest) archiveOldFilesOnce({ db, storedFiles: instanceFiles.storedFiles, clusters: clusterService, refusals: dependencies });
 
-  const authService = new AuthService(db, { codeKey: keys.data, mail, production, push, ...(isOff(settings.twilio) ? {} : { twilio: settings.twilio, fetch: reportingFetch(dependencies, 'twilio', dependencyFetch) }) });
-  const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations });
+  const security = new SecurityEvents({ db });
+  const happenings = new SecurityHappenings({ db, events: security, owed: owedEventsIn(path.join(settings.dataDir, 'security-events-owed')), log: (line) => console.warn(line) });
+  if (holdsAccounts(role)) await happenings.start();
+  const securityMailer = new SecurityMailer({ store: db.accounts, mail, rootUrl: PUBLIC_URL, log: (line) => console.warn(line) });
+  const securityMail = holdsAccounts(role) ? securityMailer.start() : undefined;
+  const authService = new AuthService(db, { codeKey: keys.data, ...(holdsAccounts(role) ? { security, happenings } : { security: undefined, happenings: undefined }), mail, production, push, ...(isOff(settings.twilio) ? {} : { twilio: settings.twilio, fetch: reportingFetch(dependencies, 'twilio', dependencyFetch) }) });
+  const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations, security, happenings });
   const sessionSockets = new SessionSockets();
   browserSessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));
   socketsFollowRenewals(browserSessions, sessionSockets);
@@ -376,6 +381,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (setup?.say) console.log(`🔑 ${setup.say}`);
   const auth = createAuth({ db, publicUrl: PUBLIC_URL, role: role.role, open: openRoutesOf(role.role), instanceOwnerId: claimSettings.instanceOwnerId, setupCode: setup?.code, throughRoot: { sessions: browserSessions, signIn: rootSignIn }, ...(signsInThroughRoot(role.role) ? {} : { revocations, peopleChanged: (change: PeopleChange) => late.instances?.peopleChanged?.(change) }), bearer: signsInThroughRoot(role.role) ? runBearersFor(rootSignIn, db, claimSettings) : undefined });
   const devices = devicesFor({ auth, store: db.accounts, authService, place: { holdsAccounts: holdsAccounts(role) }, ...(holdsAccounts(role) ? { revocations } : {}) });
+  const signInsSeen = signInsSeenFor({ auth, store: db.accounts, security });
   const { requireOperator } = auth;
 
   app.use('/api', auth.requireAuth);
@@ -401,7 +407,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   for (const problem of [...signInWith.problems, ...(signInReturn.problem ? [signInReturn.problem] : [])]) console.warn(`[sign-in] ${problem}`);
   const signInProviders = new SignInProviders({ providers: signInWith.providers, publicUrl: PUBLIC_URL, returnUrl: signInReturn.url, accounts: authService });
   app.use('/api/auth', authRouter({
-    db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: holdsAccounts(role), instanceOwnerId: claimSettings.instanceOwnerId, revocations,
+    db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: holdsAccounts(role), instanceOwnerId: claimSettings.instanceOwnerId, revocations, security,
     providers: signInProviders, passwords, apiClients: new OwnerApiClients(db.instances),
   }));
   const interactions = rootProvider ? interactionRouter({ db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, interactions: rootProvider, providers: signInProviders }) : undefined;
@@ -496,7 +502,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       },
     } : {}),
   });
-  late.removal = wireAccounts({ app, role, db, temporal: getTemporalClient, currentRelease: settings.root?.imageTag, operatorOnly: requireOperator('manage-accounts'), clearSession: auth.clearSession, devices, revocations, sessionKey: keys.session, tellInstance: (instanceId, event) => late.instances?.tellInstance?.(instanceId, event) });
+  late.removal = wireAccounts({ app, role, db, temporal: getTemporalClient, currentRelease: settings.root?.imageTag, operatorOnly: requireOperator('manage-accounts'), clearSession: auth.clearSession, devices, revocations, security, happenings, mailer: securityMailer, sessionKey: keys.session, tellInstance: (instanceId, event) => late.instances?.tellInstance?.(instanceId, event) });
   tenant.use('/api/models', modelsRouter({ modelService, db, credentialService, machines: machineService, rateLimits: getModelRateLimiterSnapshot }));
   tenant.use('/api/tool-call-parsers', toolCallParsersRouter({ parsers: toolCallParsers }));
 
@@ -528,7 +534,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { treeModels, groveRuns, talk, designs } = wireProjects({
     designFiles: instanceFiles?.storedFiles ?? { none: `${role.role} keeps no person's files` }, documents: documentService,
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
-    temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
+    temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, runCopies: engine.runCopies, extensions, evalHost,
     workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken, presence,
     held: peopleRenewed ? heldOnProjectThrough(peopleRenewed, engine.runGrants) : undefined,
   });
@@ -566,6 +572,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       wireSetupAgain(instanceSide, wired);
     }
     setUp.whenUp('egress', 'keeping the egress proxy in step with the grants', () => { void egress.keepSynced(); });
+    setUp.whenUp('egress', 'following what the egress proxy refuses', () => { void new EgressRefusals({ kube: clusterAccess, note: (refusals) => poisoning.refused(refusals) }).follow(); });
   }
   if (!settings.underTest && gitea && tenants) {
     setUp.whenUp('gitea', 'moving the projects\' build webhooks to reach this Koala', () => {
@@ -626,7 +633,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     if (stopping) return;
     stopping = true;
     void stopBackend({
-      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); void appAccounts?.stop(); },
+      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); void securityMail?.close(); happenings.close(); void appAccounts?.stop(); },
       sockets: signedInSockets,
       streams: engineStream,
       drain: { place, ...(account ? { slices: inClusterSlices(account) } : {}), server: httpServer, log: (line) => console.log(line) },

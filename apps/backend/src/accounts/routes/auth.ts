@@ -13,7 +13,10 @@ import { codeHash } from '../lib/codes.js';
 import { takenAddressMail } from '../lib/password-reset.js';
 import type { OfferedProvider } from '../lib/sign-in-providers.js';
 import { confirmHere, confirmWith, twoFactorChangeFrom } from '../lib/second-factor.js';
+import { twoFactorChanged } from '../lib/security-events.js';
+import type { SecurityRecorder } from '../services/SecurityEvents.js';
 import type { Devices } from './device.js';
+import { signedFrom } from './signed-from.js';
 import { INTERACTION_GONE, PROVIDER_INTERACTION_COOKIE } from './interaction.js';
 
 export interface AccountsSignIn {
@@ -33,6 +36,7 @@ export interface AuthRouterDeps {
   accounts?: boolean | undefined;
   instanceOwnerId: string | undefined;
   revocations: Pick<AccessRevocations, 'revoked'>;
+  security: SecurityRecorder;
   providers?: Pick<SignInProviders, 'offered' | 'returnedElsewhere'> | undefined;
   passwords: Pick<PasswordService, 'newPasswordProblem'>;
   apiClients: Pick<OwnerApiClients, 'count'>;
@@ -190,12 +194,15 @@ export function authRouter(deps: AuthRouterDeps): Router {
     const refused = await devices.confirmed(req);
     if (refused) return res.status(refused.status).json({ error: refused.error });
 
+    const before = { ...user };
     user.twoFactorEnabled = enabled;
     if (phone !== undefined) user.twoFactorPhone = phone;
     if (preferredMethod !== undefined) user.twoFactorPreferredMethod = preferredMethod;
 
-    await db.accounts.saveUser(user);
-    await deps.revocations.revoked({ personId: user.id, because: 'password-or-2fa', at: new Date().toISOString(), kept: await devices.kept(req) });
+    const kept = await devices.kept(req);
+    const changed = twoFactorChanged(before, user);
+    await deps.security.record(changed ? { ownerId: user.id, ...changed, ...signedFrom(req) } : [], (tx) => db.accounts.saveUser(user, tx));
+    await deps.revocations.revoked({ personId: user.id, because: 'password-or-2fa', at: new Date().toISOString(), kept });
     res.json({
       id: user.id,
       email: user.email,

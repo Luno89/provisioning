@@ -43,6 +43,11 @@ describe('signing in on an instance through root', () => {
     expect((await (await on(rig().router)).get(`${prefix}/projects-on`)).data).toEqual({ url: null });
   });
 
+  it('points the browser at root for the person\'s own account and its security, or at nothing', async () => {
+    expect((await (await on(rig({ removalUrl: 'https://app.example.com/#/remove-account' }).router)).get(`${prefix}/account-page`)).data).toEqual({ url: 'https://app.example.com/#/account' });
+    expect((await (await on(rig().router)).get(`${prefix}/account-page`)).data).toEqual({ url: null });
+  });
+
   it('sends the person to root, keeping what began the sign-in on the server under the browser\'s session id', async () => {
     const { signIn, router } = rig();
     signIn.start.calledWith('/chat').mockResolvedValue({ url: 'https://app.example.com/oidc/auth?x=1', started });

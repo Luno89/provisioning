@@ -19,6 +19,7 @@ import { onlineSaid, type MachineCard, type Measured } from '../lib/machine-card
 import MachineAgents from './MachineAgents'
 import MachineModels from './MachineModels'
 import { MachineNow } from './MachineNow'
+import MachineReach from './MachineReach'
 
 const quiet = 'text-sm text-slate-400'
 
@@ -106,7 +107,7 @@ export function MachinePage({ machine, measured, deployments, tab, onTab, onBack
         </div>
       )}
       {tab === 'agents' && (device
-        ? <Card><MachineAgents device={device} /></Card>
+        ? <Card><MachineAgents device={device} /><MachineReach device={device} /></Card>
         : <p className={quiet}>Its machine is not among your machines, so its coding agents cannot be read.</p>)}
       {tab === 'models' && (device
         ? (

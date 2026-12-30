@@ -35,7 +35,7 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 interface Agent { id: string; state: string; version?: string; reason?: string }
 interface AgentUpdate { state: string; current: string; running?: string; reason?: string; busyWith?: string[] }
-interface Machine { id: string; name: string; online: boolean; connectedAt?: string; os?: string; agents: Agent[]; agentsConfined?: boolean; agentsRefused?: string; agentUpdate?: AgentUpdate }
+interface Machine { id: string; name: string; online: boolean; connectedAt?: string; os?: string; agents: Agent[]; agentsConfined?: boolean; agentsRefused?: string; agentsReach?: { hidden: string[]; writable: string[] }; agentUpdate?: AgentUpdate }
 
 function agentBefore(commit: string): Buffer {
   const at = mkdtempSync(join(tmpdir(), 'mesh-live-agent-'));
@@ -135,6 +135,7 @@ async function main(): Promise<void> {
   steps.dependent('second-machine-joins', 'a second machine of the owner\'s, with no Node.js, a coding agent that speaks ACP (gemini), and Claude Code and Codex without their adapters, runs the command from their Koala\'s Machines: it joins the mesh, brings Koala\'s own Node.js, lists the agents it found without installing an adapter (--adapters none), and runs as a service that starts with the machine', async () => {
   const machineVm = await labMachineVm(`mesh-mach-${STAMP}`, root, { memoryMB: 6144, diskGB: 20, address: MACHINE_LAN, keep, reboots: true });
   madeMachineVm = machineVm;
+  await login(machineVm, 'mkdir -p ~/.aws && echo made-up-cloud-key > ~/.aws/credentials && echo made-up-note > ~/notes.txt');
   await login(machineVm, `mkdir -p ~/agents && printf '%s\\n' 'export PATH="$HOME/agents:$PATH"' >> ~/.profile`);
   for (const [file, content] of [['gemini', ACP_STUB], ['claude', '#!/bin/sh\necho "claude 2.0.0"\n'], ['codex', '#!/bin/sh\necho "codex-cli 0.50.0"\n']] as const) {
     await login(machineVm, `echo ${Buffer.from(content).toString('base64')} | base64 -d > ~/agents/${file} && chmod 755 ~/agents/${file}`);
@@ -173,12 +174,14 @@ async function main(): Promise<void> {
   madeFirst = first;
   });
 
-  steps.independent('agents-in-bubblewrap', 'the machine\'s agent, started by Koala, sees its own sign-in folder and neither the cluster\'s settings, sudo\'s rules, the machine\'s sockets, the rest of the home nor Koala\'s own settings, and can gain no privileges; My Machines says it runs in bubblewrap', async () => {
+  steps.independent('agents-in-bubblewrap', 'the machine\'s agent, started by Koala, sees its own sign-in folder and an ordinary file of the home, which it cannot change, and neither the cluster\'s settings, sudo\'s rules, the machine\'s sockets, a cloud key in the home nor Koala\'s own settings, and can gain no privileges; Machines says it runs in bubblewrap and what is hidden', async () => {
   const joined = made(madeJoined, 'the machine as it first connected');
   assert.equal(joined.agentsRefused, undefined);
   assert.equal(joined.agentsConfined, true, 'the machine did not say it confines its agents');
-  assert.equal(await onMachine('ls -d /etc/rancher /etc/sudoers /run ~/.profile ~/.config/koala | wc -l'), '5', 'the machine lacks a place the agent must not see, so its not seeing it would prove nothing');
-  assert.deepEqual(JSON.parse(await onMachine('cat ~/.gemini/reached.json')), { places: ['.gemini'], noNewPrivs: true });
+  assert.equal(await onMachine('ls -d /etc/rancher /etc/sudoers /run ~/.aws/credentials ~/.config/koala/machine.json | wc -l'), '5', 'the machine lacks a place the agent must not see, so its not seeing it would prove nothing');
+  assert.deepEqual(JSON.parse(await onMachine('cat ~/.gemini/reached.json')), { places: ['notes.txt', '.gemini'], wroteNotes: 'EROFS', noNewPrivs: true });
+  assert.equal(await onMachine('cat ~/notes.txt'), 'made-up-note');
+  for (const hidden of ['~/.aws', '~/.config/koala']) assert.ok(joined.agentsReach?.hidden.includes(hidden), `Machines does not say ${hidden} is hidden: ${joined.agentsReach?.hidden.join(', ')}`);
   });
 
   steps.dependent('restart', 'after the machine restarts, nobody logs in, and it connects again on its own', async () => {

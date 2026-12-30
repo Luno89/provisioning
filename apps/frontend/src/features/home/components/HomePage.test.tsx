@@ -27,7 +27,7 @@ const deployments = [
 
 const clusters = [{ id: 'c1', name: 'study-pc', status: 'healthy' }, { id: 'c2', name: 'attic-server', status: 'healthy' }] as never
 
-const device = (id: string, name: string, online: boolean) => ({ id, name, rootDir: '/', createdAt: 't', online, agents: [], manualAgents: [], agentSignIns: {}, ...(online ? {} : { lastSeenAt: '2026-12-28T09:00:00.000Z' }) }) as machinesApi.LocalAgentDevice
+const device = (id: string, name: string, online: boolean) => ({ id, name, rootDir: '/', createdAt: 't', online, agents: [], manualAgents: [], agentSignIns: {}, hiddenFolders: [], ...(online ? {} : { lastSeenAt: '2026-12-28T09:00:00.000Z' }) }) as machinesApi.LocalAgentDevice
 
 const qwen = { id: 'm1', name: 'qwen', source: 'deployment', kind: 'vllm', model: 'Qwen3 27B' } as modelsApi.ModelProvider
 

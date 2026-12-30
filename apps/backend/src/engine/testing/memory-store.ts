@@ -8,12 +8,14 @@ import type { AuthoredExtension } from '../lib/authored-extensions.js';
 import { withoutUnkeptAttachments } from '../lib/attachments.js';
 import type { AutoModeSettings } from '../lib/auto-mode.js';
 import { changedMessage, closeTurn, type Conversation, type ConversationAdditions, type ConversationMessage, type ConversationPicks, type MessageChange, openTurn, type TurnClosing, type TurnOpening } from '../lib/conversations.js';
+import type { DefinitionHead, DefinitionKind, DefinitionVersion, KeptContents, NewDefinitionVersion } from '../lib/definition-versions.js';
 import type { ExtensionSettings } from '../lib/extension-settings.js';
 import type { McpServerRecord } from '../lib/mcp-servers.js';
 import type { McpToolHint } from '../lib/mcp-tool-hints.js';
 import { PRINTS_KEPT, type PoisoningSignal, type ReadsPart, type RunReads, type SignalState } from '../lib/poisoning.js';
 import { type ProcedureSource, procedureKey } from '../lib/procedure-source.js';
 import type { PublishedWorkspace } from '../lib/published-workspace.js';
+import type { CopyOfRun } from '../lib/run-copy.js';
 import type { Handover, HeldRunToken, RunGrant } from '../lib/run-grants.js';
 import { type RoomMark, type RoomRead, roomReadId } from '../lib/room-reads.js';
 import { type StoredNodeTrace, runTraceKey } from '../lib/run-traces.js';
@@ -131,6 +133,9 @@ export class MemoryEngineStore implements EngineStore {
   private readonly autoModeSettings: Rows<AutoModeSettings>;
   private readonly conversations: Rows<Conversation>;
   private readonly enginePersonas: Rows<EnginePersona>;
+  private readonly definitionContents: Rows<KeptContents>;
+  private readonly definitionHeads: Rows<DefinitionHead>;
+  private readonly definitionVersions: Rows<DefinitionVersion>;
   private readonly engineTools: Rows<EngineTool>;
   private readonly extensionSettings: Rows<ExtensionSettings>;
   private readonly mcpRequests: Rows<McpRequest>;
@@ -139,6 +144,7 @@ export class MemoryEngineStore implements EngineStore {
   private readonly publishedWorkspaces: Rows<PublishedWorkspace>;
   private readonly roomReads: Rows<RoomRead>;
   private readonly runEffort: Rows<RunEffort>;
+  private readonly runCopies: Rows<CopyOfRun>;
   private readonly runGrants: Rows<RunGrant>;
   private readonly runTokens = new Map<string, Map<string, HeldRunToken>>();
   private readonly runEndings: Rows<RunEnding>;
@@ -156,6 +162,9 @@ export class MemoryEngineStore implements EngineStore {
     this.authoredExtensions = new Rows(collectionIn<AuthoredExtension>(collections, 'authoredExtensions'));
     this.autoModeSettings = new Rows(collectionIn<AutoModeSettings>(collections, 'autoModeSettings'));
     this.enginePersonas = new Rows(collectionIn<EnginePersona>(collections, 'enginePersonas'));
+    this.definitionContents = new Rows(collectionIn<KeptContents>(collections, 'definitionContents'));
+    this.definitionHeads = new Rows(collectionIn<DefinitionHead>(collections, 'definitionHeads'));
+    this.definitionVersions = new Rows(collectionIn<DefinitionVersion>(collections, 'definitionVersions'));
     this.engineTools = new Rows(collectionIn<EngineTool>(collections, 'engineTools'));
     this.extensionSettings = new Rows(collectionIn<ExtensionSettings>(collections, 'extensionSettings'));
     this.mcpRequests = new Rows(collectionIn<McpRequest>(collections, 'mcpRequests'));
@@ -164,6 +173,7 @@ export class MemoryEngineStore implements EngineStore {
     this.publishedWorkspaces = new Rows(collectionIn<PublishedWorkspace>(collections, 'publishedWorkspaces'));
     this.roomReads = new Rows(collectionIn<RoomRead>(collections, 'roomReads'));
     this.runEffort = new Rows(collectionIn<RunEffort>(collections, 'engineRunEffort'));
+    this.runCopies = new Rows(collectionIn<CopyOfRun>(collections, 'engineRunCopies'));
     this.runGrants = new Rows(collectionIn<RunGrant>(collections, 'runGrants'));
     this.runEndings = new Rows(collectionIn<RunEnding>(collections, 'runEndings'));
     this.runReads = new Rows(collectionIn<StoredReads>(collections, 'runReads'));
@@ -180,6 +190,49 @@ export class MemoryEngineStore implements EngineStore {
   }
 
   async ensureIndexes(): Promise<void> {}
+
+  private readonly versionWatchers = new Set<(version: DefinitionVersion) => void>();
+
+  async addDefinitionVersion(version: NewDefinitionVersion, replaces: number): Promise<DefinitionVersion> {
+    const { ownerId, kind, id, name, at } = version;
+    const key = `${ownerId}:${kind}:${id}`;
+    const last = Math.max(this.definitionHeads.get(key)?.last ?? 0, replaces) + 1;
+    this.definitionHeads.put(key, { ownerId, kind, id, last, name, at });
+    const added: DefinitionVersion = { ...version, number: last };
+    this.definitionVersions.put(`${key}:${last}`, added);
+    for (const watcher of this.versionWatchers) queueMicrotask(() => watcher(copied(added)));
+    return copied(added);
+  }
+
+  async getDefinitionVersions(ownerId: string, kind: DefinitionKind, id: string): Promise<DefinitionVersion[]> {
+    return sorted(this.definitionVersions.all().filter((version) => version.ownerId === ownerId && version.kind === kind && version.id === id), [(version) => version.number, -1]);
+  }
+
+  async getDefinitionHeads(ownerId: string, kind: DefinitionKind): Promise<DefinitionHead[]> {
+    return this.definitionHeads.all().filter((head) => head.ownerId === ownerId && head.kind === kind);
+  }
+
+  async keepDefinitionContents(contents: KeptContents): Promise<void> {
+    const key = `${contents.ownerId}:${contents.name}`;
+    if (!this.definitionContents.has(key)) this.definitionContents.put(key, contents);
+  }
+
+  async getDefinitionContents(ownerId: string, name: string): Promise<KeptContents | undefined> {
+    return this.definitionContents.get(`${ownerId}:${name}`);
+  }
+
+  async keepAllDefinitionContents(contents: readonly KeptContents[]): Promise<void> {
+    for (const one of contents) await this.keepDefinitionContents(one);
+  }
+
+  async getDefinitionContentsNamed(ownerId: string, names: readonly string[]): Promise<KeptContents[]> {
+    return [...new Set(names)].flatMap((name) => this.definitionContents.get(`${ownerId}:${name}`) ?? []);
+  }
+
+  watchDefinitionVersions(on: (version: DefinitionVersion) => void): Watching {
+    this.versionWatchers.add(on);
+    return { ready: Promise.resolve(), close: async () => { this.versionWatchers.delete(on); } };
+  }
 
   async saveRunGrant(grant: RunGrant): Promise<void> {
     this.runGrants.put(grant.id, { ...grant, ...(this.runGrants.get(grant.id)?.aboutBuilds ? { aboutBuilds: true } : {}) });
@@ -489,6 +542,7 @@ export class MemoryEngineStore implements EngineStore {
     }
     return turns
       + moving(this.runTraces, (trace) => trace.runId)
+      + moving(this.runCopies, (copy) => copy.runId)
       + moving(this.runEffort, (effort) => effort.runId)
       + moving(this.runEndings, (ending) => ending.runId)
       + moving(this.runGrants, (grant) => grant.runId)
@@ -590,6 +644,14 @@ export class MemoryEngineStore implements EngineStore {
 
   async saveProcedure(source: ProcedureSource): Promise<void> {
     this.procedures.put(procedureKey(source.ownerId, source.id), source);
+  }
+
+  async saveCopyOfRun(copy: CopyOfRun): Promise<void> {
+    this.runCopies.put(copy.runId, copy);
+  }
+
+  async getCopyOfRun(ownerId: string, runId: string): Promise<CopyOfRun | undefined> {
+    return this.runCopies.all().find((copy) => copy.ownerId === ownerId && copy.runId === runId);
   }
 
   async saveRunTraces(traces: StoredNodeTrace[]): Promise<void> {

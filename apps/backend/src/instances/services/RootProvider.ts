@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
+import type { Request as Asked, Response as Answer } from 'express';
 import Provider, { errors, type Adapter, type AdapterPayload, type ClientMetadata, type Configuration, type InteractionResults, type KoaContextWithOIDC, type ResourceServer } from 'oidc-provider';
 import { machinesKoalaOf } from '../lib/instances.js';
 import { decodeProtectedHeader, SignJWT } from 'jose';
@@ -12,7 +13,7 @@ import {
 } from '../lib/oidc.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { LocalAgentDeviceMetadata, Share } from '../../platform/index.js';
-import type { AppOnKoala, AppRoleChoice } from '../../accounts/index.js';
+import type { AppOnKoala, AppRoleChoice, SignedInKoala, SignInsSeen } from '../../accounts/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceReach } from './InstanceReach.js';
 import { appRoleClaimNames, appRoleClaims, appRolesOf, isBuiltInPkceExempt } from '../../infrastructure/index.js';
@@ -30,6 +31,7 @@ export interface RootProviderSettings {
   web: { publicUrl: string; key: PublicJwk };
   dataKey: SecretKey;
   machineTokens: MachineTokens;
+  signIns: SignInsSeen;
 }
 
 export interface MachineTokens {
@@ -129,6 +131,7 @@ export class RootProvider {
     this.provider.on('grant.error', (ctx: KoaContextWithOIDC, refusal: TokenRefusal) => {
       console.warn(tokenRefusalLine(refusedClientOf({ clientId: ctx.oidc?.client?.clientId, params: ctx.oidc?.params as Record<string, unknown> | undefined, authorization: ctx.get('authorization') }), refusal));
     });
+    this.provider.use((ctx: KoaContextWithOIDC, next) => next().then(() => this.codeIssued(ctx)));
     this.provider.registerGrantType(TOKEN_EXCHANGE, (ctx) => this.exchange(ctx), ['subject_token', 'subject_token_type', 'resource', 'koala_run', 'koala_space']);
   }
 
@@ -566,6 +569,23 @@ export class RootProvider {
     grant.addOIDCScope((kind.kind === 'app-sso' ? APP_SSO_SCOPES : SIGN_IN_SCOPES).filter((scope) => scope !== 'offline_access').join(' '));
     grant.addOIDCClaims(kind.kind === 'app-sso' ? ssoClaimNames(kind.appType) : ['email', 'email_verified', KOALA_CLAIMS]);
     return { result: { consent: { grantId: await grant.save() } }, merge: true };
+  }
+
+  private async signedInTo(client: KoalaClient): Promise<SignedInKoala | undefined> {
+    const kind = kindOf(client);
+    if (!kind.owner) return undefined;
+    if (kind.kind === 'instance') return { instanceId: client.clientId, ownerId: kind.owner };
+    if (kind.kind !== 'app-sso' || !kind.instanceId) return undefined;
+    const app = (await this.store.instances.getAppClient(client.clientId))?.name;
+    return { instanceId: kind.instanceId, ownerId: kind.owner, ...(app ? { app } : {}) };
+  }
+
+  private async codeIssued(ctx: KoaContextWithOIDC): Promise<void> {
+    if (ctx.oidc?.route !== 'authorization' && ctx.oidc?.route !== 'resume') return;
+    const code = ctx.oidc.entities.AuthorizationCode;
+    const client = ctx.oidc.client;
+    if (!code?.accountId || !client) return;
+    await this.settings.signIns.signedIn(ctx.req as Asked, ctx.res as Answer, { accountId: code.accountId, koala: await this.signedInTo(client) });
   }
 
   async continueInteraction(req: IncomingMessage, res: ServerResponse, signedIn: { accountId: string; sessionAt: number } | undefined): Promise<{ resume: string; again: boolean } | undefined> {

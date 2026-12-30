@@ -97,6 +97,7 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
         <>
           <button type="button" onClick={onLogout} className="inline-flex cursor-pointer items-center gap-1.5 hover:text-slate-200"><LogOut size={12} /> Sign out</button>
           {operator && <a href="#/admin" className="hover:text-slate-200">Admin</a>}
+          <a href="#/account" className="hover:text-slate-200">Account and security</a>
           <a href="#/remove-account" className="text-slate-500 hover:text-slate-300">Delete my account</a>
         </>
       )}

@@ -10,6 +10,7 @@ import { isAt, menuFor, type MenuEntry } from './menu';
 import { useMenu } from './useMenu';
 import SignedIn from './SignedIn';
 import ProjectsOn from './ProjectsOn';
+import SeenByOwner from './SeenByOwner';
 import Brand from './Brand';
 
 export default function Sidebar({ onLogout }: { onLogout: () => void }) {
@@ -116,6 +117,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
       </nav>
 
       <div className="pt-3 border-t border-[var(--bark-600)] space-y-2">
+        <SeenByOwner />
         <ProjectsOn />
         <SignedIn onSignOut={onLogout} />
       </div>

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useShellStore } from '../features/platform/stores/shell';
 import * as platformApi from '../features/platform/api';
 import More from './More';
@@ -83,6 +83,14 @@ describe('More, on a phone', () => {
     expect(within(more).queryByRole('list', { name: 'More places' })).toBeNull();
     expect(within(more).getByText('dana@example.com')).toBeInTheDocument();
     expect(within(more).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  });
+
+  it('tells someone it is shared with that its owner sees their sign-ins, and tells its owner nothing of the kind', () => {
+    const said = 'This Koala\'s owner sees when, and from which device and address, you sign in here. Each sign-in stays visible to them for a year, also after you leave.';
+    const { more } = setup({ uses: false });
+    expect(within(more).getByText(said)).toBeInTheDocument();
+    cleanup();
+    expect(within(setup().more).queryByText(said)).toBeNull();
   });
 
   it('links to root\'s list of the projects its person is on, when this Koala signs in through root', async () => {

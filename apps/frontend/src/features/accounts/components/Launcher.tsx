@@ -61,6 +61,7 @@ export function Launcher({ refused = false, goStraight = false, headed = true }:
     <section className="space-y-3" data-testid="projects-on">
       {said}
       {headed && <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Shared with you</h2>}
+      <p className="text-xs text-slate-400">The owner of each Koala sees when, and from which device and address, you sign in to it. Each sign-in stays visible to them for a year, also after you leave.</p>
       {choice.list.map((group) => (
         <div key={group.ownerEmail} role="group" aria-label={`${group.ownerEmail}'s Koala`} className="space-y-2">
           <div className="flex items-center gap-2">

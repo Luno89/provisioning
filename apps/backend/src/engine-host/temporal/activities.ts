@@ -43,8 +43,10 @@ import type {
   ToolAllowedArgs, AutoModeArgs,
   ProcedureRunInput,
 } from './contracts.js';
-import { type HandoverArgs, type LifecycleEvent, type WorkflowFailedReport, type BenchIdleOutcome, type ConcludeWorkspaceArgs, type GroveRunArgs, groveRunId, runStamp } from './contracts.js';
+import { type HandoverArgs, type LifecycleEvent, type WorkflowFailedReport, type BenchIdleOutcome, type ConcludeWorkspaceArgs, type GroveRunArgs, groveRunId, runStamp, treeOfGroveRun } from './contracts.js';
 import { HANDOVER_TOOL, handoverPrompt, type Handover } from '../../engine/lib/run-grants.js';
+import type { RunCopies } from '../../engine/index.js';
+import { registryFor } from '../registries/run-registry.js';
 import { handOffProblem, type HandOffChecks } from '../tools/hand-offs.js';
 import { HANDOVER_TOOLS } from '../tools/handover-tools-catalogue.js';
 import type { ConversationWorkspaces } from '../sandboxes/conversation-workspaces.js';
@@ -62,7 +64,7 @@ import type { EnvironmentResolver } from '../sandboxes/environments.js';
 import { platformCatalogue } from '../../extensions/installed.js';
 
 export interface EndpointResolver {
-  forAgent(input: { ownerId: string; agentSlug: string }): Promise<{
+  forAgent(input: { ownerId: string; agentSlug: string; modelId?: string | undefined; copy?: string | undefined }): Promise<{
     endpoint: EngineEndpoint;
     sampling?: Parameters<typeof callModel>[0]['sampling'];
     maxTokens: number;
@@ -126,6 +128,7 @@ export interface EngineServices extends StreamServices {
   tools: ToolRuntime;
   merges: MergeRuntime;
   grants: HandOffChecks['grants'];
+  copies: Pick<RunCopies, 'take' | 'keepForRun'>;
   environments: EnvironmentResolver;
   hostNodes?: readonly NodeImplementation[] | undefined;
   traces?: TraceRecorder | undefined;
@@ -288,25 +291,36 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
     },
 
     async EngineResolveAgentActivity(args: ResolveAgentArgs): Promise<ResolvedAgentInfo> {
-      const tree = args.turnId && services.treeModel ? await services.treeModel(args.ownerId, args.turnId, args.agentSlug) : undefined;
-      const asked = await services.registry.runnable(args.ownerId, args.agentSlug, undefined, { modelId: tree ? tree.modelId : args.modelId });
+      const startsStory = args.handedBy?.depth === 0 && treeOfGroveRun(args.handedBy.runId) !== undefined;
+      const handed = startsStory ? undefined : args.handedBy?.copy;
+      const registry = await registryFor(services.registry, { ownerId: args.ownerId, copy: handed });
+      const treeModel = async (agentSlug: string) => (args.turnId ? services.treeModel?.(args.ownerId, args.turnId, agentSlug) : undefined);
+      const tree = registry.copied ? registry.copied.treeModelOf(args.agentSlug) : await treeModel(args.agentSlug);
+      const asked = await registry.runnable(args.ownerId, args.agentSlug, undefined, { modelId: tree ? tree.modelId : args.modelId });
       const runnable = !tree && args.handedDown && asked?.machine && !asked.inPlace
-        ? await services.registry.runnable(args.ownerId, args.agentSlug)
+        ? await registry.runnable(args.ownerId, args.agentSlug)
         : asked;
-      if (!runnable) return { found: false, callableAgents: [] };
-      const refused = args.handedBy ? await handOffProblem({ registry: services.registry, grants: services.grants }, args.handedBy, args.agentSlug) : undefined;
+      const refused = args.handedBy && (runnable || handed) ? await handOffProblem({ registry: services.registry, grants: services.grants }, args.handedBy, args.agentSlug) : undefined;
       if (refused) return { found: false, refused, callableAgents: [] };
+      if (!runnable) return { found: false, callableAgents: [] };
       if (runnable.machine) {
         const problem = services.machineProblem ? await services.machineProblem(args.ownerId, runnable.machine) : 'this worker cannot reach people\'s machines';
         if (problem) throw ApplicationFailure.nonRetryable(`This run cannot go to that machine: ${problem}.`, 'MachineUnavailable');
       }
 
-      const callable = await services.registry.callable(args.ownerId, args.agentSlug);
+      const callable = await registry.callable(args.ownerId, args.agentSlug);
+      const conversationId = args.handedBy?.conversationId;
+      const taken = handed
+        ? { copy: handed, contentNames: registry.copied?.contentNames(args.agentSlug, runnable.asSaved.id), procedure: runnable.procedure }
+        : await services.copies.take({ ownerId: args.ownerId, registry: services.registry, runnable, treeModel, ...(conversationId ? { conversationId } : {}) });
+      if (args.forRun) await services.copies.keepForRun({ runId: args.forRun, ownerId: args.ownerId, copy: taken.copy, agentSlug: args.agentSlug, procedureId: taken.procedure.id });
 
       return {
         found: true,
         tools: runnable.agent.tools,
-        procedure: runnable.procedure,
+        procedure: taken.procedure,
+        contentNames: taken.contentNames,
+        copy: taken.copy,
         callableAgents: callable.map((agent) => agent.slug),
         ...(runnable.machine ? { machine: machineChoiceId(runnable.machine) } : {}),
         ...(runnable.inPlace ? { inPlace: true } : {}),
@@ -355,9 +369,12 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
       if (!runnable) throw ApplicationFailure.nonRetryable(`there is no agent called "${agentSlug}" to grow this tree`, 'GroveAgentMissing');
       if (!services.grantFor) throw ApplicationFailure.nonRetryable('this worker issues no run grants, so it cannot grow a tree', 'RunGrantsMissing');
       const runId = groveRunId(args.treeId, runStamp(args.at));
+      const { copy, contentNames, procedure } = await services.copies.take({ ownerId: args.ownerId, registry: services.registry, runnable });
+      await services.copies.keepForRun({ runId, ownerId: args.ownerId, copy, agentSlug, procedureId: procedure.id });
       return {
-        ticket: { runId, depth: 0, ownerId: args.ownerId, grantId: await services.grantFor(args.ownerId, runId), agentSlug, trigger: 'user' },
-        procedure: runnable.procedure,
+        ticket: { runId, depth: 0, ownerId: args.ownerId, grantId: await services.grantFor(args.ownerId, runId), agentSlug, trigger: 'user', copy },
+        procedure,
+        contentNames,
         inputs: { treeId: args.treeId, message: 'Grow the tree.' },
       };
     },
@@ -430,7 +447,7 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
       const prompt = handoverPrompt(because, ask, steps);
       let note: string;
       try {
-        const resolved = await services.endpoints.forAgent({ ownerId: ticket.ownerId, agentSlug: ticket.agentSlug, ...(ticket.modelId ? { modelId: ticket.modelId } : {}) });
+        const resolved = await services.endpoints.forAgent({ ownerId: ticket.ownerId, agentSlug: ticket.agentSlug, ...(ticket.modelId ? { modelId: ticket.modelId } : {}), ...(ticket.copy ? { copy: ticket.copy } : {}) });
         const reply = await callModel({
           endpoint: resolved.endpoint,
           messages: toWireMessages(prompt.system, [{ role: 'user', content: prompt.user }]),

@@ -1,26 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { socketHandlers } from '../../../../test/socket-events'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Procedure } from '@koala/agent-engine/procedure'
 import ProcedureExplorer from './ProcedureExplorer'
 import { failingReads } from '../../../../test/read-failed'
 
-const navigate = vi.fn(async () => undefined)
+const navigate = vi.hoisted(() => vi.fn(async () => undefined))
 const params = vi.hoisted(() => ({ procedureId: undefined as string | undefined, part: undefined as string | undefined }))
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
+const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => navigate,
-  useParams: () => params,
-  Link: ({ children, to, params: linked }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
-
-const { stub } = vi.hoisted(() => ({
-  stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
-}))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params, navigate))
 vi.mock('./ProcedureEditor', () => stub('editor'))
+vi.mock('./DefinitionHistory', () => stub('history'))
+vi.mock('../../../platform', async (actual) => ({ ...(await actual<typeof import('../../../platform')>()), useSocketEvent: (await import('../../../../test/socket-events')).useSocketEvent }))
 vi.mock('../../../checks/components/CheckList', () => stub('checks'))
 vi.mock('../../../checks/shared', async () => {
   const { switchableRead } = await import('../../../../test/read-failed')
@@ -49,8 +43,10 @@ vi.mock('../../api/procedures', async () => {
         { id: 'triage', version: '1', name: 'Triage', describe: '', mine: true, ofBuiltIn: false, requires: [] },
       ],
       unreadable: [{ id: 'broken', report: 'node "x" is not a kind of node' }],
+      deleted: [{ id: 'old-triage', last: 4, at: '2026-12-29T10:00:00.000Z' }],
     })),
-    saveProcedure: vi.fn(async (procedure: Procedure) => ({ saved: true, procedure: { ...procedure, version: '1' }, problems: [] })),
+    getProcedure: vi.fn(async (id: string) => ({ procedure: { id }, mine: true, contentName: `contents-of-${id}` })),
+    saveProcedure: vi.fn(async (procedure: Procedure) => ({ saved: true, procedure: { ...procedure, version: '1' }, contentName: 'c', problems: [] })),
     deleteProcedure: vi.fn(async () => undefined),
   }
 })
@@ -112,6 +108,27 @@ describe('the procedures explorer', () => {
     params.part = 'checks'
     show()
     await waitFor(() => expect(seen.props.checks).toMatchObject({ scope: { procedure: 'triage' } }))
+  })
+
+  it('opens its history, marking what is in use now', async () => {
+    params.procedureId = 'triage'
+    params.part = 'history'
+    show()
+    await waitFor(() => expect(seen.props.history).toMatchObject({ kind: 'procedure', id: 'triage', current: 'contents-of-triage' }))
+  })
+
+  it('lists the procedures that were deleted, their versions still there to restore', async () => {
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the versions of old-triage' }))
+    expect(seen.props.history).toMatchObject({ kind: 'procedure', id: 'old-triage', current: undefined })
+  })
+
+  it('reads the list again when one is saved elsewhere', async () => {
+    show()
+    await tree().findByText('Research')
+    expect(api.listProcedures).toHaveBeenCalledTimes(1)
+    act(() => { socketHandlers.get('definition-saved')!({ kind: 'procedure', id: 'research', number: 4 }) })
+    await waitFor(() => expect(api.listProcedures).toHaveBeenCalledTimes(2))
   })
 
   it('creates a new procedure that already checks clean and opens its steps', async () => {

@@ -15,7 +15,7 @@ import { MachineAt } from './MachineAt'
 
 vi.mock('../api', async (orig) => (await import('../../../test/mocked-module')).withMocked(
   orig<typeof machinesApi>,
-  'listLocalAgentDevices', 'setMachineAgents', 'setMachineAgentSignIn', 'installMachineAdapter', 'getMachineRemoval', 'deleteLocalAgentDevice', 'listMachineModels', 'removeMachineModel',
+  'listLocalAgentDevices', 'setMachineAgents', 'setMachineAgentSignIn', 'setHiddenFolders', 'installMachineAdapter', 'getMachineRemoval', 'deleteLocalAgentDevice', 'listMachineModels', 'removeMachineModel',
 ))
 
 vi.mock('../../infrastructure/components/ClusterPage', () => {
@@ -345,7 +345,7 @@ describe('a machine\'s Coding agents', () => {
     fireEvent.change(screen.getByLabelText('Agent id'), { target: { value: 'mine' } })
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: '/opt/mine' } })
     fireEvent.change(screen.getByLabelText('Sign-in folder'), { target: { value: '~/.mine' } })
-    expect(screen.getByText(/The agent sees no other folder of yours/)).toBeInTheDocument()
+    expect(screen.getByText('Name the folder that keeps its sign-in if it has one: the agent may write there, and no other agent sees it.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /add it/i }))
     await waitFor(() => expect(machinesApi.setMachineAgents).toHaveBeenCalledWith('dev-1', [{ id: 'mine', command: '/opt/mine', args: [], signInFolder: '~/.mine' }]))
   })
@@ -376,6 +376,55 @@ describe('a machine\'s Coding agents', () => {
   it('says a machine found no agents, once it has looked', async () => {
     agents([machine({ agentsAt: '2026-10-15T12:00:00Z' })])
     expect(await screen.findByText('None found on this machine.')).toBeDefined()
+  })
+
+  const REACH = { hidden: ['~/.ssh, except known_hosts, allowed_signers and *.pub', '~/clients'], writable: ['~/.npm'] }
+  const openReach = async () => fireEvent.click(await screen.findByRole('button', { name: 'What agents reach in your home' }))
+
+  it('shows what of the home is hidden and what may be written on the machine, as the machine said it, and that a secret kept anywhere else can be read', async () => {
+    agents([machine({ agentsConfined: true, agentsReach: REACH, hiddenFolders: ['~/clients'] })])
+    await openReach()
+    const items = (list: string) => within(screen.getByRole('list', { name: list })).getAllByRole('listitem').map((item) => item.textContent)
+    expect(items('Hidden')).toEqual(REACH.hidden)
+    expect(items('Writable')).toEqual(REACH.writable)
+    expect(items('Folders you hid')).toEqual(['~/clients'])
+    expect(screen.getByText(/A secret kept anywhere else can be read, such as a token in a shell startup file or in another project\./)).toBeInTheDocument()
+  })
+
+  it('says when there is no build cache to write in', async () => {
+    agents([machine({ agentsConfined: true, agentsReach: { hidden: ['~/.ssh'], writable: [] } })])
+    await openReach()
+    expect(screen.getByText(/There are no build caches here to write in/)).toBeInTheDocument()
+  })
+
+  it('says when a machine has not said what it hides', async () => {
+    agents([machine({ name: 'Older' })])
+    await openReach()
+    expect(screen.getByText('Older has not said yet what it hides and what may be written there.')).toBeInTheDocument()
+  })
+
+  it('hides one more folder and shows one again, sending the whole list, and says when it takes effect', async () => {
+    vi.mocked(machinesApi.setHiddenFolders).mockResolvedValue({} as never)
+    agents([machine({ agentsConfined: true, agentsReach: REACH, hiddenFolders: ['~/clients'] })])
+    await openReach()
+    expect(screen.getByText(/takes effect the next time an agent or command starts/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hide it' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Folder to hide'), { target: { value: ' ~/Private ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it' }))
+    await waitFor(() => expect(machinesApi.setHiddenFolders).toHaveBeenCalledWith('dev-1', ['~/clients', '~/Private']))
+    await waitFor(() => expect(screen.getByLabelText('Folder to hide')).toHaveValue(''))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop hiding ~/clients' }))
+    await waitFor(() => expect(machinesApi.setHiddenFolders).toHaveBeenLastCalledWith('dev-1', []))
+  })
+
+  it('says why a folder could not be hidden, keeping what was typed', async () => {
+    vi.mocked(machinesApi.setHiddenFolders).mockRejectedValue(new Error('/usr cannot be hidden: every program on the machine needs it'))
+    agents([machine({ agentsConfined: true, agentsReach: REACH })])
+    await openReach()
+    fireEvent.change(screen.getByLabelText('Folder to hide'), { target: { value: '/usr' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it' }))
+    expect(await screen.findByText('/usr cannot be hidden: every program on the machine needs it')).toBeInTheDocument()
+    expect(screen.getByLabelText('Folder to hide')).toHaveValue('/usr')
   })
 })
 

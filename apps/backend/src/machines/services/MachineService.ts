@@ -3,13 +3,14 @@ import {
   asPerson, authorize, type ClusterMetadata, type DeploymentMetadata, type LocalAgentDeviceMetadata,
   type Principal, type ProjectMetadata,
 } from '../../platform/index.js';
+import type { SignedFrom } from '../../accounts/index.js';
 import type { MachineChoice } from '@koala/agent-engine/procedure';
 import {
   MACHINE_MODELS_LIST, MACHINE_MODELS_REMOVE, validateCacheName, validateModelFolder,
   type MachineModelsList,
 } from '@koala/engine-core/downloaded-models';
 import {
-  agentSignInProblem, machineAgentsReportFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem,
+  agentSignInProblem, hiddenFoldersOf, hiddenFoldersProblem, machineAgentsReportFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem, type HomeReach,
   type MachineAgent, type ManualMachineAgent,
 } from '../lib/machines.js';
 import {
@@ -26,7 +27,7 @@ type Store = Pick<MachinesStore, 'getLocalAgentDevices' | 'saveLocalAgentDevice'
 
 export interface MachineAccountSide {
   createJoinCode(ownerId: string): Promise<{ code: string; command: string; expiresAt: string }>;
-  remove(ownerId: string, deviceId: string): Promise<boolean>;
+  remove(ownerId: string, deviceId: string, from?: SignedFrom): Promise<boolean>;
 }
 
 export interface MachineDevices {
@@ -73,6 +74,8 @@ export interface MachineView {
   agentsNotSetUp?: string | undefined;
   agentsConfined?: boolean | undefined;
   agentsRefused?: string | undefined;
+  agentsReach?: HomeReach | undefined;
+  hiddenFolders: string[];
   manualAgents: ManualMachineAgent[];
   agentSignIns: Record<string, string>;
   agentUpdate?: AgentUpdateView | undefined;
@@ -124,6 +127,8 @@ export class MachineService {
       ...(device.agentsNotSetUp ? { agentsNotSetUp: device.agentsNotSetUp } : {}),
       ...(device.agentsConfined ? { agentsConfined: true } : {}),
       ...(device.agentsRefused ? { agentsRefused: device.agentsRefused } : {}),
+      ...(device.agentsReach ? { agentsReach: device.agentsReach } : {}),
+      hiddenFolders: device.hiddenFolders ?? [],
       manualAgents: device.manualAgents ?? [],
       agentSignIns: device.agentSignIns ?? {},
       ...(agentUpdate ? { agentUpdate } : {}),
@@ -165,7 +170,7 @@ export class MachineService {
     if (!device) return;
     const report = machineAgentsReportFrom(raw);
     if ('unreadable' in report) throw new Error(`${device.name}'s report of its agents was refused, so the agents recorded before are kept: ${report.unreadable}`);
-    const said = { agentsNotSetUp: report.notSetUp, agentsConfined: report.confined, agentsRefused: report.refused };
+    const said = { agentsNotSetUp: report.notSetUp, agentsConfined: report.confined, agentsRefused: report.refused, agentsReach: report.reach };
     const unsaid = (Object.keys(said) as (keyof typeof said)[]).filter((field) => said[field] === undefined);
     await this.deps.store.updateLocalAgentDevice(device.id, {
       set: { agents: report.agents, agentsAt: this.now().toISOString(), ...Object.fromEntries(Object.entries(said).filter(([, value]) => value !== undefined)) },
@@ -184,9 +189,20 @@ export class MachineService {
     await this.deps.store.updateLocalAgentDevice(deviceId, { set: { agentUpdate: report } });
   }
 
-  async agentSettings(deviceId: string): Promise<{ manual: ManualMachineAgent[]; signIns: Record<string, string> }> {
+  async agentSettings(deviceId: string): Promise<{ manual: ManualMachineAgent[]; signIns: Record<string, string>; hiddenFolders: string[] }> {
     const device = (await this.deps.store.getLocalAgentDevices()).find((candidate) => candidate.id === deviceId);
-    return { manual: device?.manualAgents ?? [], signIns: device?.agentSignIns ?? {} };
+    return { manual: device?.manualAgents ?? [], signIns: device?.agentSignIns ?? {}, hiddenFolders: device?.hiddenFolders ?? [] };
+  }
+
+  async setHiddenFolders(ownerId: string, deviceId: string, raw: unknown): Promise<Outcome<MachineView>> {
+    const device = await this.owned(ownerId, deviceId);
+    if (!device) return { ok: false, status: 404, error: 'no such machine' };
+    const problem = hiddenFoldersProblem(raw);
+    if (problem) return { ok: false, status: 400, error: problem };
+    const next = { ...device, hiddenFolders: hiddenFoldersOf(raw as string[]) };
+    await this.deps.store.updateLocalAgentDevice(device.id, { set: { hiddenFolders: next.hiddenFolders } });
+    this.deps.devices.tell(deviceId, 'agents:changed');
+    return { ok: true, value: this.view(next, await this.currentBundle()) };
   }
 
   async setAgentSignIn(ownerId: string, deviceId: string, agentId: string, method: unknown): Promise<Outcome<MachineView>> {
@@ -302,8 +318,8 @@ export class MachineService {
     return await this.owned(ownerId, deviceId) ? { projects: await this.deps.projects.keptOnlyOn(ownerId, deviceId) } : undefined;
   }
 
-  remove(ownerId: string, deviceId: string): Promise<boolean> {
-    return this.deps.accounts.remove(ownerId, deviceId);
+  remove(ownerId: string, deviceId: string, from?: SignedFrom): Promise<boolean> {
+    return this.deps.accounts.remove(ownerId, deviceId, from);
   }
 
   async adopt(machine: AccountMachine): Promise<void> {

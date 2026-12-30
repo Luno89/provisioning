@@ -163,7 +163,7 @@ function AddByHand({ device }: { device: LocalAgentDevice }) {
         <input aria-label="Arguments" value={args} onChange={(e) => setArgs(e.target.value)} placeholder="arguments, e.g. --uid=" className={`${input} sm:col-span-2 font-mono`} />
         <input aria-label="Sign-in folder" value={signInFolder} onChange={(e) => setSignInFolder(e.target.value)} placeholder="the folder it signs in from, e.g. ~/.agy" className={`${input} sm:col-span-2 font-mono`} />
       </div>
-      <p className="text-[11px] text-slate-500">The agent sees no other folder of yours but the project it works on, so name the one that keeps its sign-in if it has one.</p>
+      <p className="text-[11px] text-slate-500">Name the folder that keeps its sign-in if it has one: the agent may write there, and no other agent sees it.</p>
       <div className="flex items-center gap-2">
         <button
           onClick={() => add.mutate()}

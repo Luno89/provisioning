@@ -11,6 +11,7 @@ export { dismissSecretRequest, listConversationSecretRequests, secretRequestKeys
 export { projectStatus, withOrder } from './components/Board/board'
 export { ProjectBoard } from './components/Board/index'
 export type { PipelineRun } from './components/PipelineRunRow'
+export { CollaboratorSignIns } from './components/CollaboratorSignIns'
 export { DesignCard } from './components/Designs/DesignCard'
 export { OpenedDesign } from './components/Designs/DesignViewer'
 export { useProjectDesigns } from './hooks/useDesigns'

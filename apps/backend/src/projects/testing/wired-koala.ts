@@ -113,7 +113,7 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
   wiredProjects.treeModels = wireProjects({
     designFiles: { none: 'this test shows no designs' }, documents: wired.documentService,
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: refusalsFail, setUp: { whenUp: () => undefined }, infra, clusters, apps: mock<AppService>(),
-    temporalBridge, models, registry: engine.engineRegistry, runs: engine.engineRuns, extensions: engine.extensions, evalHost: wired.evalHost,
+    temporalBridge, models, registry: engine.engineRegistry, runs: engine.engineRuns, runCopies: engine.runCopies, extensions: engine.extensions, evalHost: wired.evalHost,
     workspaceBuilds: engine.workspaceBuilds, workspaceConclusions: engine.workspaceConclusions, workspaceRepos: engine.workspaceRepos, concluded: engine.concluded,
     projectReach: projectReachIn(db.projects), rootToken: undefined, held: undefined, presence: wirePresence({ db, io }),
   }).treeModels;

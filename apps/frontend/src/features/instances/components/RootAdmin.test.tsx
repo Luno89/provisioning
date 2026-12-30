@@ -92,6 +92,7 @@ describe('root\'s admin area', () => {
       if (url === '/admin/invites') return { data: [{ id: 'c1', createdBy: 'ana', createdAt: '2026-10-01T00:00:00.000Z', expiresAt: '2026-10-15T00:00:00.000Z', expired: true }] }
       if (url === '/instances/dependencies') return { data: DEPENDENCIES }
       if (url === '/instances/mail-reputation') return { data: MAIL }
+      if (url === '/admin/security-mail') return { data: { unsent: [{ id: 'm1', to: 'bob@example.com', subject: 'Your Koala password was changed', at: '2026-10-30T03:00:00.000Z', attempts: 2, why: 'connect ECONNREFUSED', trying: true }], unrecorded: [] } }
       if (url === '/admin/project-invites') return { data: { accounts: 5, perHour: 10, people: [] } }
       if (url === '/monitoring') return { data: MONITORING }
       if (url === '/monitoring/koala') return { data: KOALA }
@@ -159,6 +160,11 @@ describe('root\'s admin area', () => {
     fireEvent.click(within(section).getByRole('button', { name: /Check now/ }))
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/instances/mail-reputation/check', {}))
     expect(await within(section).findByText('Checking…')).toBeInTheDocument()
+  })
+
+  it('shows the security emails root could not send', async () => {
+    renderPage()
+    expect(await screen.findByRole('region', { name: 'Security emails not sent' })).toHaveTextContent('bob@example.com was not told "Your Koala password was changed": connect ECONNREFUSED')
   })
 
   it('says it could not read root\'s clusters, with Try again, rather than only the error, and reads them again on asking', async () => {

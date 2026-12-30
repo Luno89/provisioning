@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { matches, mock } from 'vitest-mock-extended';
 import type { Principal } from '../../platform/lib/permissions.js';
 import { removalProgressOf, removalProgressToken, signJWT } from '../../platform/lib/auth.js';
-import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { OPERATOR, PERSON, routesInProcess } from '../../platform/testing/routes.js';
+import { SecurityEvents } from '../services/SecurityEvents.js';
 import type { AccountRemovalService } from '../services/AccountRemovalService.js';
 import { accountRouter } from './account.js';
 
@@ -14,8 +16,9 @@ const set = async (user: typeof PERSON | null = PERSON) => {
   const removal = mock<Removal>();
   const clearSession = vi.fn();
   const confirmed = vi.fn(async () => undefined);
-  const routes = await routesInProcess({ prefix: '/api/account', router: () => accountRouter({ removal, clearSession, confirmed, progressKey: KEY }), user, open: user === null });
-  return { removal, clearSession, confirmed, routes };
+  const security = new SecurityEvents({ db: memoryDatabase() });
+  const routes = await routesInProcess({ prefix: '/api/account', router: () => accountRouter({ removal, clearSession, confirmed, progressKey: KEY, security }), user, open: user === null });
+  return { removal, clearSession, confirmed, security, routes };
 };
 
 const onClock = async (use: (at: (time: string) => void) => Promise<void>): Promise<void> => {
@@ -27,6 +30,26 @@ const onClock = async (use: (at: (time: string) => void) => Promise<void>): Prom
     vi.useRealTimers();
   }
 };
+
+describe('what happened to the person\'s account', () => {
+  it('shows a person their own events alone, further back on asking, kept from any cache', async () => {
+    const { routes, security } = await set();
+    await security.record({ ownerId: PERSON.id, kind: 'password-changed', address: '203.0.113.4' });
+    await security.record({ ownerId: OPERATOR.id, kind: 'two-factor-off' });
+    const answer = await routes.get<{ events: Array<{ said: string }> }>('/api/account/security');
+    expect([answer.status, answer.headers['cache-control']]).toEqual([200, 'no-store']);
+    expect(answer.data).toEqual({ events: [expect.objectContaining({ kind: 'password-changed', address: '203.0.113.4', said: 'Your Koala password was changed.' })] });
+    expect((await routes.get('/api/account/security', { user: OPERATOR })).data).toEqual({ events: [expect.objectContaining({ kind: 'two-factor-off' })] });
+    expect((await routes.get(`/api/account/security?before=${encodeURIComponent('2000-01-01T00:00:00.000Z~x')}`)).data).toEqual({ events: [] });
+    expect((await routes.get('/api/account/security?before=nonsense')).status).toBe(400);
+    expect((await routes.get(`/api/account/security?ownerId=${OPERATOR.id}`)).data).toEqual({ events: [expect.objectContaining({ kind: 'password-changed' })] });
+  });
+
+  it('is asked for signed in', async () => {
+    const { routes } = await set();
+    expect((await routes.get('/api/account/security', { user: null })).status).toBe(401);
+  });
+});
 
 describe('the person\'s own page while their account is removed', () => {
   const removal = { startedAt: 'then', requestedBy: PERSON.id, state: { state: 'running' as const, done: [] } };

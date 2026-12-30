@@ -5,6 +5,25 @@ import { poisoningMemory as memory, poisoningServiceOn, poisoningSignal as signa
 
 const service = (unindex: (ownerId: string, ids: string[]) => Promise<void> = async () => undefined) => poisoningServiceOn(memoryDatabase(), { index: async () => undefined, unindex });
 
+describe('a sandbox the egress proxy kept refusing', () => {
+  it('is told to the person whose run it was, once however often the proxy\'s log is read, and stays until dismissed', async () => {
+    const { poisoning, push, mail } = await service();
+    const refusals = (runId: string) => ({ sandbox: { uid: 'pod-1', runId, ownerId: 'owner', agentSlug: 'executor', since: 't' }, times: 10, to: [{ to: 'evil.example:443', times: 10 }] });
+    await poisoning.refused(refusals('run-1'));
+    await poisoning.refused(refusals('run-1'));
+    await poisoning.refused(refusals('conversation-c1'));
+    expect(await poisoning.tellNew()).toBe(2);
+    expect(push).toHaveBeenCalledWith('owner', expect.objectContaining({ title: 'Koala: A sandbox kept asking for places it may not reach', body: 'the sandbox of run run-1 (executor) was refused 10 times by the egress proxy: evil.example:443 (10)', path: '/home' }));
+    expect(push).toHaveBeenCalledWith('owner', expect.objectContaining({ path: '/chat/c1' }));
+    expect(mail).toHaveBeenCalledTimes(2);
+    const open = await poisoning.list('owner', { open: true, runIds: ['run-1'] });
+    expect(open).toEqual([expect.objectContaining({ kind: 'refused-out', severity: 'high', runId: 'run-1' })]);
+    await poisoning.dismiss('owner', open[0]!.id);
+    await poisoning.refused(refusals('run-1'));
+    expect(await poisoning.list('owner', { open: true, runIds: ['run-1'] })).toEqual([]);
+  });
+});
+
 describe('the findings a person sees and acts on', () => {
   it('a finding whose match cannot be unsealed says so instead of showing nothing', async () => {
     const db = memoryDatabase();

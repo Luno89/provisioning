@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Persona } from '@koala/agent-engine';
 import type { GroupDefinition, HostOperation, PlacedNode, Procedure } from '@koala/agent-engine/procedure';
 import { DocumentService } from '../../engine/services/DocumentService.js';
+import type { RunCopies } from '../../engine/services/RunCopies.js';
+import { copiesIn } from '../../engine/testing/run-grants.js';
 import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
 import { projectsOnly } from '../../platform/middleware/projects-only.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
@@ -24,12 +27,18 @@ const operation = (name: string): HostOperation => ({ name, title: name, group: 
 const group = (id: string): GroupDefinition => ({ id, title: id, describe: id, inputs: [], outputs: [], exits: [], start: 'one', nodes: [node('one', 'host-op', { operation: 'files.open' })], wires: [], flow: [] });
 
 const WROTE = procedureOf('do-one-task', [node('say', 'text', { text: 'ann\'s own prompt' }), node('mail', 'host-op', { operation: 'mail.send', to: 'ann@example.com' }), node('part', 'group', {}, { group: 'opening' })]);
-const started = (runId: string, over: Record<string, unknown> = {}) => [{ ticket: { runId, ownerId: 'ann' }, procedure: WROTE, inputs: { secret: 'an input' }, ...over }];
+const EXECUTOR = { slug: 'executor', name: 'Executor', description: 'works', version: '1', prompt: 'ann\'s persona', guidance: '', returns: '', failures: [], procedure: WROTE.id, tools: [], environment: {} } as Persona;
 
 let app: InProcessRoutes;
 let db: ReturnType<typeof memoryDatabase>;
-let runs: Record<string, unknown[]>;
+let copies: RunCopies;
 let builds: string[];
+
+const startedAs = async (runId: string, ownerId = 'ann', procedure = WROTE) => {
+  const from = { agents: async () => [EXECUTOR], procedures: async () => [procedure], tools: async () => [], shelf: async () => [group('opening'), group('ann-other')], accountDefault: async () => undefined };
+  const { copy } = await copies.take({ ownerId, registry: from, runnable: { agent: EXECUTOR, procedure, asSaved: procedure } });
+  await copies.keepForRun({ runId, ownerId, copy, agentSlug: 'executor', procedureId: procedure.id });
+};
 let files: Record<string, string>;
 
 const as = (user: HarnessUser): InProcessRoutes => {
@@ -41,11 +50,8 @@ beforeEach(async () => {
   db = memoryDatabase();
   builds = [];
   files = { [`${COMMIT}:docs/answer.md`]: '# The answer', [`${COMMIT}:.env`]: 'KEY=1', 'main:docs/answer.md': '# Later' };
-  runs = {
-    'grove-run-shop': started(TURN),
-    [`${TURN}-executor-1`]: started(`${TURN}-executor-1`),
-    [`${OTHER_TURN}-executor-1`]: started(`${OTHER_TURN}-executor-1`),
-  };
+  copies = copiesIn(db.engine);
+  for (const runId of [TURN, `${TURN}-executor-1`, `${OTHER_TURN}-executor-1`]) await startedAs(runId);
   for (const id of ['p1', 'p2']) await db.projects.saveProject({ id, name: id, ownerId: 'ann', appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: 't' });
   await db.projects.saveTreeType({ id: 'api-service', ownerId: 'ann', label: 'An API', agent: 'grower' } as never);
   await db.projects.saveTree({ id: 'shop', ownerId: 'ann', name: 'shop', type: 'api-service', projectIds: ['p1'], createdAt: 't', updatedAt: 't' });
@@ -58,7 +64,7 @@ beforeEach(async () => {
   await db.engine.saveRunEnded({ runId: `${TURN}-executor-1`, ownerId: 'ann', agentSlug: 'executor', ended: { how: 'finished', at: 't' }, handover: { note: 'it works' } } as never);
   await db.engine.saveRunEnded({ runId: `${OTHER_TURN}-executor-1`, ownerId: 'ann', ended: { how: 'finished', at: 't' } } as never);
   const reads = new StoryReads({
-    startedWith: async (workflowId) => runs[workflowId],
+    procedureOfRun: (ownerId, runId) => copies.procedureOfRun(ownerId, runId),
     vocabulary: async () => [{ operations: [operation('files.open'), operation('mail.send'), operation('ann.private')], groups: [group('opening'), group('ann-other')] }],
     endings: (ownerId, ids) => db.engine.getRunEndings(ownerId, ids),
     documents: new DocumentService({
@@ -84,11 +90,11 @@ describe('the procedure a project\'s story ran, for whoever is on the project', 
     const { status, data } = await as(ANN).get(drawingAt(TURN, `${TURN}-executor-1`));
     expect(status).toBe(200);
     const drawing = data as { procedure: Procedure; operations: HostOperation[]; groups: GroupDefinition[]; withheld: boolean };
-    expect(drawing.procedure).toEqual(WROTE);
+    expect(drawing.procedure).toEqual({ ...WROTE, groups: [group('opening')] });
     expect(drawing.operations.map((one) => one.name)).toEqual(['files.open', 'mail.send']);
-    expect(drawing.groups.map((one) => one.id)).toEqual(['opening']);
+    expect(drawing.groups).toEqual([]);
     expect(drawing.withheld).toBe(false);
-    expect(JSON.stringify(data)).not.toContain('an input');
+    expect(JSON.stringify(data)).not.toContain('ann\'s persona');
   });
 
   it('shows a collaborator its steps and where they lead, and nothing the owner wrote in them', async () => {
@@ -96,12 +102,15 @@ describe('the procedure a project\'s story ran, for whoever is on the project', 
     expect(status).toBe(200);
     expect((data as { procedure: Procedure }).procedure.nodes.map((one) => one.id)).toEqual(['say', 'mail', 'part']);
     expect((data as { withheld: boolean }).withheld).toBe(true);
-    expect(JSON.stringify(data)).not.toMatch(/own prompt|ann@example|ann\.private|ann-other|an input/);
+    expect(JSON.stringify(data)).not.toMatch(/own prompt|ann@example|ann\.private|ann-other|persona/);
   });
 
-  it('draws the plan\'s own run under the name its workflow keeps, and only while that is the run Temporal has', async () => {
-    expect(await as(BO).get(drawingAt(TURN, TURN))).toMatchObject({ status: 200 });
-    expect(await as(BO).get(drawingAt('grove-run-shop~old', 'grove-run-shop~old'))).toMatchObject({ status: 404, data: { error: 'Koala no longer keeps the steps this run worked by.' } });
+  it('draws every run a plan ever had by the steps that run worked by, and says so of one from before Koala kept them', async () => {
+    await startedAs('grove-run-shop~old', 'ann', procedureOf('do-one-task', [node('first', 'text', {})]));
+    const stepsOf = async (turn: string) => ((await as(BO).get(drawingAt(turn, turn))).data as { procedure: Procedure }).procedure.nodes.map((one) => one.id);
+    expect(await stepsOf(TURN)).toEqual(['say', 'mail', 'part']);
+    expect(await stepsOf('grove-run-shop~old')).toEqual(['first']);
+    expect(await as(BO).get(drawingAt('grove-run-shop~older', 'grove-run-shop~older'))).toMatchObject({ status: 404, data: { error: 'Koala kept no copy of the steps this run worked by.' } });
   });
 
   it('has nothing for a run of another project, asked for by its own turn or by theirs', async () => {
@@ -111,10 +120,10 @@ describe('the procedure a project\'s story ran, for whoever is on the project', 
   });
 
   it('has nothing for a run whose plan was deleted, nor for one that was started for someone else', async () => {
-    runs['grove-run-gone'] = started('grove-run-gone~c3');
+    await startedAs('grove-run-gone~c3');
     expect(await as(BO).get(drawingAt('grove-run-gone~c3', 'grove-run-gone~c3'))).toMatchObject({ status: 404 });
-    runs[`${TURN}-executor-1`] = started(`${TURN}-executor-1`, { ticket: { runId: `${TURN}-executor-1`, ownerId: 'cy' } });
-    expect(await as(BO).get(drawingAt(TURN, `${TURN}-executor-1`))).toMatchObject({ status: 404 });
+    await startedAs(`${TURN}-executor-2`, 'cy');
+    expect(await as(BO).get(drawingAt(TURN, `${TURN}-executor-2`))).toMatchObject({ status: 404 });
   });
 
   it('is only read: nothing under it can be written, and the owner\'s procedures and agents stay refused', async () => {
@@ -122,6 +131,16 @@ describe('the procedure a project\'s story ran, for whoever is on the project', 
     expect(await as(BO).put(drawingAt(TURN, `${TURN}-executor-1`), { procedure: WROTE })).toMatchObject(refused);
     expect(await as(BO).post(drawingAt(TURN, `${TURN}-executor-1`), {})).toMatchObject(refused);
     for (const path of ['/api/procedures', '/api/procedures/do-one-task', '/api/agents', '/api/engine/extensions', '/api/documents/tree-shop?path=docs/answer.md']) expect(await as(BO).get(path)).toMatchObject(refused);
+  });
+
+  it('opens no version of the agent or the procedure to a collaborator, nor which versions a run of theirs used', async () => {
+    const refused = { status: 403, data: { error: 'Only the owner of this Koala uses it beyond the projects they share.' } };
+    for (const kept of ['/api/agents/executor/versions', '/api/procedures/do-one-task/versions']) {
+      for (const path of [kept, `${kept}/1`, `${kept}/${'f'.repeat(64)}`, `${kept}/compare?before=1&after=2`]) expect(await as(BO).get(path)).toMatchObject(refused);
+      expect(await as(BO).post(`${kept}/1/restore`, {})).toMatchObject(refused);
+    }
+    expect(await as(BO).get(`/api/engine/runs/${TURN}-executor-1/used`)).toMatchObject(refused);
+    expect(await as(BO).get(`/api/engine/runs/${TURN}-executor-1/traces`)).toMatchObject(refused);
   });
 });
 

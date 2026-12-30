@@ -20,13 +20,17 @@ vi.mock('../features/accounts', () => ({
   Notifications: () => <div>Notifications</div>,
   OtherSessions: () => <div>Other sessions</div>,
   SignedInSessions: () => <div>Signed-in sessions</div>,
+  Security: () => <div>Security</div>,
+}));
+vi.mock('../features/projects', () => ({
+  KoalaPeople: () => <div>People of this Koala</div>,
+  CollaboratorSignIns: () => <div>Their sign-ins</div>,
 }));
 vi.mock('../features/instances', () => ({
   InstanceUpdates: () => <div>Updates</div>,
   InstanceWatch: () => <div>Watch</div>,
 }));
 vi.mock('../features/files', () => ({ OwnFiles: () => <div>Files</div> }));
-vi.mock('../features/projects', () => ({ KoalaPeople: () => <div>People of this Koala</div> }));
 vi.mock('../features/infrastructure', () => ({
   GoogleDriveCard: () => <div>Backups</div>,
   CloudAccounts: () => <div>Cloud keys</div>,
@@ -62,12 +66,12 @@ describe('Settings, in sections', () => {
     ]);
   });
 
-  it('opens on You: the account, its password, two-step sign-in, where it is signed in, and deleting it', () => {
+  it('opens on You: the account, its password, two-step sign-in, where it is signed in, its security, and deleting it', () => {
     show();
     expect(screen.getByText('person@example.com')).toBeTruthy();
     expect(screen.getByText('u1')).toBeTruthy();
-    shown(['Password', 'Two-factor', 'Signed-in sessions', 'Other sessions', 'Delete account']);
-    hidden(['Notifications', 'Files', 'Backups', 'Addresses']);
+    shown(['Password', 'Two-factor', 'Signed-in sessions', 'Other sessions', 'Security', 'Delete account']);
+    hidden(['Notifications', 'Files', 'Backups', 'Addresses', 'Their sign-ins']);
   });
 
   it('offers someone who only works on projects themselves, how they are told and their files, and nothing of the Koala', () => {
@@ -97,6 +101,18 @@ describe('Settings, in sections', () => {
     allowed.add('manage-accounts');
     show('people');
     shown(['People of this Koala', 'Accounts', 'Invites']);
+  });
+
+  it('shows everyone their own security, and the sign-ins of the people here only to who manages them', () => {
+    const { unmount } = show();
+    shown(['Security']);
+    unmount();
+    const { unmount: closed } = show('people');
+    hidden(['Their sign-ins']);
+    closed();
+    allowed.add('manage-people');
+    show('people');
+    shown(['Their sign-ins']);
   });
 
   it('holds every key under Connections: the model providers, the cloud keys, and Google Drive for the operator', () => {

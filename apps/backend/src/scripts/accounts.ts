@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { createDatabase, databaseSettingsFrom } from '../platform/index.js';
-import { emailProblem, normalEmail, readiedForProviderLink } from '../accounts/index.js';
+import { prepareProviderLink, SecurityEvents } from '../accounts/index.js';
 
 dotenv.config({ path: resolve(dirname(fileURLToPath(import.meta.url)), '../../.env'), quiet: true });
 
@@ -15,18 +15,11 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   const [userId, given] = rest as [string, string];
-  const email = normalEmail(given);
-  const malformed = emailProblem(email);
-  if (malformed) throw new Error(`${given}: ${malformed}`);
   const db = createDatabase(databaseSettingsFrom(process.env));
   await db.init();
   try {
-    const user = await db.accounts.getUserById(userId);
-    if (!user) throw new Error(`there is no account ${userId} in this database`);
-    const readied = readiedForProviderLink(user, email, await db.accounts.getUserByEmail(email));
-    if (!readied.ok) throw new Error(readied.why);
-    await db.accounts.saveUser(readied.user);
-    console.log(`${userId} is now ${email}, confirmed, with no provider linked: the next Google, GitHub or OpenID sign-in that says ${email} is verified joins it`);
+    const email = await prepareProviderLink({ store: db.accounts, security: new SecurityEvents({ db }) }, userId, given);
+    console.log(`${userId} is now ${email}, confirmed, with no provider linked: the next Google, GitHub or OpenID sign-in that says ${email} is verified joins it. Root emails the person what changed.`);
   } finally {
     await db.close();
   }

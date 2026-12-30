@@ -28,6 +28,11 @@ const SUBJECTS = {
   signIn: 'Your Koala sign-in code',
   confirm: 'Your Koala confirmation code',
   lock: 'Your Koala account is locked to other browsers',
+  newBrowser: 'Your Koala account was used in a new browser',
+  passwordChanged: 'Your Koala password was changed',
+  passwordReset: 'Your Koala password was reset',
+  twoFactorOn: 'Two-factor sign-in was turned on for your Koala account',
+  codesLocked: 'Wrong sign-in codes were entered for your Koala account',
 } as const;
 
 interface Opened { socket: Socket; closed: Promise<string> }
@@ -61,6 +66,16 @@ const mailed = async (email: string, subject: string, from: number): Promise<str
   }
   return waiting(`${found.length} mails with that subject to them, ${mail.received.length - from} mails received since`);
 });
+const told = async (email: string, subject: string, from: number): Promise<string> => until(`a "${subject}" mail to ${email}`, async () => {
+  const [found] = mailsTo(email, subject, from);
+  return found ? textOf(found) : waiting(`${mail.received.length - from} mails received since`);
+});
+const saysWhereFromAndWhatToDo = (text: string): void => {
+  expect(text).toMatch(/When: .+ UTC/);
+  expect(text).toMatch(/From: .+, at \S+/);
+  expect(text).toContain(`${root.url}/#/account`);
+  expect(text).toContain('they cannot be turned off');
+};
 const invite = async () => {
   const minted = await rootCall('/api/admin/invites', { body: {}, cookie: owner.cookie });
   expect([200, 201], JSON.stringify(minted.body)).toContain(minted.status);
@@ -164,8 +179,10 @@ describe('an account is hard to take over, on a root of its own beside an instan
     expect((await rootCall('/api/auth/password/reset', { body: { id: resetId, code: wrongFor(ownerResetCode), password: 'a-new-owner-password' } })).status).toBe(401);
     expect((await rootCall('/api/auth/password/reset', { body: { id: resetId, code: ownerResetCode, password: 'password1234' } })).status).toBe(400);
     const ownerPassword = fresh('owner');
+    const from = mail.received.length;
     const reset = await rootCall('/api/auth/password/reset', { body: { id: resetId, code: ownerResetCode, password: ownerPassword } });
     expect(reset.status, JSON.stringify(reset.body)).toBe(200);
+    saysWhereFromAndWhatToDo(await told(owner.email, SUBJECTS.passwordReset, from));
     expect(await me(owner.cookie)).toBe(401);
     await until('the instance to end the kept session', async () => {
       const status = (await call(`${instance.url}/api/auth/me`, { cookie: keptOnInstance })).status;
@@ -178,8 +195,11 @@ describe('an account is hard to take over, on a root of its own beside an instan
   });
 
   it('changing a password asks for the current one, and ends every other session, keeping the one it was changed in', async () => {
+    expect(mailsTo(patEmail, SUBJECTS.newBrowser)).toEqual([]);
+    const from = mail.received.length;
     const elsewhere = (await logIn(patEmail, patPassword)).cookie;
     expect(await me(elsewhere)).toBe(200);
+    saysWhereFromAndWhatToDo(await told(patEmail, SUBJECTS.newBrowser, from));
     const nextPassword = fresh('pat');
     expect((await rootCall('/api/auth/password', { body: { password: nextPassword }, cookie: patCookie })).status).toBe(403);
     expect((await rootCall('/api/auth/password', { body: { password: nextPassword, current: 'not-the-password' }, cookie: patCookie })).status).toBe(403);
@@ -188,13 +208,18 @@ describe('an account is hard to take over, on a root of its own beside an instan
     expect(changed.cookie).toBe(patCookie);
     expect([await me(elsewhere), await me(patCookie)]).toEqual([401, 200]);
     patPassword = nextPassword;
+    const text = await told(patEmail, SUBJECTS.passwordChanged, from);
+    saysWhereFromAndWhatToDo(text);
+    expect(text).not.toContain(nextPassword);
   });
 
   it('two-factor goes on only with the password, and then a risky change is refused without a current code', async () => {
+    const before = mail.received.length;
     expect((await rootCall('/api/auth/2fa/settings', { body: { enabled: true, preferredMethod: 'email' }, cookie: patCookie })).status).toBe(403);
     const on = await rootCall('/api/auth/2fa/settings', { body: { enabled: true, preferredMethod: 'email', password: patPassword }, cookie: patCookie });
     expect(on.status, JSON.stringify(on.body)).toBe(200);
     expect(on.cookie).toBe(patCookie);
+    saysWhereFromAndWhatToDo(await told(patEmail, SUBJECTS.twoFactorOn, before));
     expect(((await rootCall('/api/auth/me', { cookie: patCookie })).body as { confirmWith: string }).confirmWith).toBe('two-factor');
     for (const [path, method, body] of [
       ['/api/auth/2fa/settings', 'POST', { enabled: false, password: patPassword }],
@@ -251,8 +276,10 @@ describe('an account is hard to take over, on a root of its own beside an instan
     const second = await signIn();
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect((await verify(second, wrongFor(second.code))).status).toBe(400);
+    const beforeLock = mail.received.length;
     const locked = await verify(second, wrongFor(second.code));
     expect(locked.status, JSON.stringify(locked.body)).toBe(429);
+    saysWhereFromAndWhatToDo(await told(patEmail, SUBJECTS.codesLocked, beforeLock));
     expect((await verify(second, second.code)).status).toBe(429);
     const third = await logIn(patEmail, patPassword);
     expect(third.status, JSON.stringify(third.body)).toBe(429);
@@ -270,11 +297,12 @@ describe('an account is hard to take over, on a root of its own beside an instan
       const count = mailsTo(patEmail, SUBJECTS.lock).length;
       return count > 0 ? true : waiting(`${count} lock mails to them, ${mail.received.length} mails received`);
     });
-    const told = mailsTo(patEmail, SUBJECTS.lock).map(textOf);
-    expect(told).toHaveLength(1);
-    expect(told[0]).toMatch(/tried your Koala password 10 times from \S+/);
-    expect(told[0]).toMatch(/locked to other browsers for 15 minutes/);
-    expect(told[0]).toMatch(/you may want to change your password/);
+    const locks = mailsTo(patEmail, SUBJECTS.lock).map(textOf);
+    expect(locks).toHaveLength(1);
+    expect(locks[0]).toMatch(/tried your Koala password 10 times/);
+    expect(locks[0]).toMatch(/locked to other browsers for 15 minutes/);
+    expect(locks[0]).toMatch(/change your password/);
+    saysWhereFromAndWhatToDo(locks[0]!);
     expect(await me(stillSignedIn)).toBe(200);
     expect(stillOpen.socket.connected).toBe(true);
     await root.stop();
@@ -285,5 +313,17 @@ describe('an account is hard to take over, on a root of its own beside an instan
     expect(await me(owner.cookie)).toBe(200);
     expect(await me(stillSignedIn)).toBe(200);
     expect(mailsTo(patEmail, SUBJECTS.lock)).toHaveLength(1);
+  });
+
+  it('keeps what happened for the person alone to read: each has their own events and none of the other\'s, and a signed-out session reads nothing', async () => {
+    const kinds = async (cookie: string | undefined) => ((await rootCall('/api/account/security', { cookie })).body as { events: Array<{ kind: string }> }).events.map((event) => event.kind);
+    const pats = await kinds(stillSignedIn);
+    expect(pats[0]).toBe('password-locked');
+    expect(new Set(pats)).toEqual(new Set(['signed-in', 'password-changed', 'two-factor-on', 'codes-locked', 'password-locked']));
+    const owners = await kinds(owner.cookie);
+    expect(owners).toContain('password-reset');
+    expect(owners).not.toContain('codes-locked');
+    expect((await rootCall('/api/account/security', { cookie: signedOutCookie })).status).toBe(401);
+    expect((await call(`${instance.url}/api/account/security`)).status).toBe(401);
   });
 });

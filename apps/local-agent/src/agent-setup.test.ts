@@ -10,6 +10,7 @@ const machine = (onPath: string[], refused?: string) => {
     which: async (command) => (present.has(command) ? `/bin/${command}` : undefined),
     exists: async () => false,
     refused: async () => refused,
+    reach: () => ({ hidden: [], writable: [] }),
     probe: async (launch: AcpLaunch) => ({ identity: { name: launch.command.replace('/bin/', ''), version: '1.0.0' }, signIn: [] }),
   };
   const installs: AgentInstall[] = [];

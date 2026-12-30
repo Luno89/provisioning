@@ -2,10 +2,11 @@ import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { JOIN_PROGRESS, type MachineJoinView } from '@koala/engine-core/machine-join';
 import { progressOf } from '@koala/engine-core/machine-progress';
-import { allowed, asPerson, type AskWaiting, type LocalAgentDeviceMetadata, type MeshRefusal } from '../../platform/index.js';
+import { allowed, asPerson, type AskWaiting, type LocalAgentDeviceMetadata, type MeshRefusal, type Tx } from '../../platform/index.js';
 import { failureOf } from '@koala/engine-core/failures';
 import { meshRechecked, meshReported, type MeshChange } from '../lib/mesh-trust.js';
 import { runResourceOf, type MachineCaller } from '../../instances/index.js';
+import type { SecurityRecorder, SignedFrom } from '../../accounts/index.js';
 import { machineKeyEnds, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { KeyReplaced } from '../lib/machines.js';
 import type { KoalaInstalls } from './KoalaInstalls.js';
@@ -80,6 +81,7 @@ export interface MachineAccountsDeps {
   installs?: Pick<KoalaInstalls, 'start' | 'machineRemoved' | 'unregisteredOn'> | undefined;
   removals?: MachineRemovals | undefined;
   clients: MachineClients;
+  security: SecurityRecorder;
   mesh?: {
     createPreAuthKey(ownerId: string, opts?: { reusable?: boolean; expirySeconds?: number }): Promise<{ key: string }>;
     removeNode?(ownerId: string, meshIp: string): Promise<void>;
@@ -223,7 +225,7 @@ export class MachineAccounts {
     return (await devices()).find((device) => device.id === neverRegistered && !device.signIn);
   }
 
-  async join(code: unknown, machine: { hostname?: unknown; rootDir?: unknown; os?: unknown; replaces?: unknown; neverRegistered?: unknown }): Promise<Outcome<{ deviceId: string; env: Record<string, string> }>> {
+  async join(code: unknown, machine: { hostname?: unknown; rootDir?: unknown; os?: unknown; replaces?: unknown; neverRegistered?: unknown }, from: SignedFrom = {}): Promise<Outcome<{ deviceId: string; env: Record<string, string> }>> {
     if (typeof code !== 'string' || !code) return { ok: false, status: 400, error: 'send the code from Machines as "code"' };
     const rootDir = text(machine.rootDir, 500);
     if (!rootDir || !path.isAbsolute(rootDir)) return { ok: false, status: 400, error: 'send the folder Koala may work in as "rootDir", a full path' };
@@ -250,7 +252,8 @@ export class MachineAccounts {
       ...(os ? { os } : {}),
       ...(koalaName !== undefined ? { koalaWanted: { name: koalaName, at: this.now().toISOString() } } : {}),
     };
-    await this.deps.store.saveLocalAgentDevice(device);
+    if (replaced) await this.deps.store.saveLocalAgentDevice(device);
+    else await this.deps.security.record({ ownerId: found.ownerId, kind: 'machine-joined', machine: name, ...(from.address ? { address: from.address } : {}), ...(os ? { device: os } : {}) }, (tx) => this.deps.store.saveLocalAgentDevice(device, tx));
     await this.deps.store.updateMachineJoin(found.hash, { set: { deviceId: id }, unset: ['keptUntil'] });
     await this.deps.store.deleteMachineJoinsOf(id, found.hash);
     this.deps.toOwner.machinesChanged(found.ownerId);
@@ -281,7 +284,7 @@ export class MachineAccounts {
     for (const record of records) {
       const machine = adoptable(record);
       if (!machine || known.has(machine.id)) continue;
-      await this.deps.store.saveLocalAgentDevice({ ...machine, ownerId });
+      await this.deps.security.record({ ownerId, kind: 'machine-joined', machine: machine.name }, (tx) => this.deps.store.saveLocalAgentDevice({ ...machine, ownerId }, tx));
       known.add(machine.id);
       adopted += 1;
     }
@@ -345,12 +348,13 @@ export class MachineAccounts {
     }
   }
 
-  async remove(ownerId: string, deviceId: string): Promise<boolean> {
+  async remove(ownerId: string, deviceId: string, from: SignedFrom = {}): Promise<boolean> {
     const device = await this.byId(deviceId);
     if (!device || device.ownerId !== ownerId) return false;
     await this.deps.installs?.machineRemoved(device.id);
+    await this.deps.security.record({ ownerId, kind: 'machine-removed', machine: device.name, ...from }, (tx) => this.deleted(device.id, tx));
     this.deps.toMachines.removed(device.id);
-    await this.forget(device);
+    await this.leaves(device);
     return true;
   }
 
@@ -360,13 +364,17 @@ export class MachineAccounts {
     if (!this.deps.removals) throw new Error('this server removes no accounts, so a machine has no removal to tell');
     await this.deps.installs?.machineRemoved(device.id);
     await this.deps.removals.uninstalled(device.ownerId, { id: device.id, ...(problem ? { problem } : {}) });
-    await this.forget(device);
+    await this.deleted(device.id);
+    await this.leaves(device);
   }
 
-  private async forget(device: LocalAgentDeviceMetadata): Promise<void> {
+  private async deleted(deviceId: string, tx?: Tx): Promise<void> {
+    await this.deps.store.deleteLocalAgentDevice(deviceId, tx);
+    await this.deps.store.deleteMachineJoinsOf(deviceId, undefined, tx);
+  }
+
+  private async leaves(device: LocalAgentDeviceMetadata): Promise<void> {
     const ownerId = device.ownerId;
-    await this.deps.store.deleteLocalAgentDevice(device.id);
-    await this.deps.store.deleteMachineJoinsOf(device.id);
     this.deps.toOwner.machinesChanged(device.ownerId);
     if (device.meshIp && this.deps.mesh?.removeNode) {
       await this.deps.mesh.removeNode(ownerId, device.meshIp).catch((err: Error) => console.warn(`[machines] ${device.name} is removed, but its mesh node ${device.meshIp} could not be: ${err.message}`));

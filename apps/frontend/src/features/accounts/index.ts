@@ -1,4 +1,6 @@
+export { AccountPage } from './components/AccountPage'
 export { ChangePassword } from './components/ChangePassword'
+export { Security } from './components/Security'
 export { DeleteAccount } from './components/DeleteAccount'
 export { InstanceAddresses } from './components/InstanceAddresses'
 export { Invites } from './components/Invites'

@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type StartedRun, answerRun, cancelRun, chatModelOf, listEngineAgents, listRunEndings, listRunTraces, startRun } from './engine'
+import type { StoredNodeTrace } from '../../../../../backend/src/engine/lib/run-traces'
+import { type StartedRun, type StoredTrace, answerRun, cancelRun, chatModelOf, listEngineAgents, listRunEndings, listRunTraces, startRun, getRunUsed, type UsedByRun } from './engine'
+import type { UsedByRun as BackendUsedByRun } from '../../../../../backend/src/engine/services/RunCopies'
 import { type ChatConversation, type MessageReaction, createChatConversation, deleteChatConversation, deleteMessage, editMessage, getChatConversation, getConversationContext, listChatConversations, patchChatConversation, reactToMessage, unreactToMessage } from './chat-pack'
 import { startBackend } from '../../../test/backend/site'
 import { DATA_KEY, machinesOf, type Machines } from '../../../test/backend/machines'
@@ -23,7 +25,7 @@ import type { RevokedBecause as BackendRevokedBecause } from '../../../../../bac
 import type { RevokedBecause } from '../lib/run-endings'
 import { RUN_AGENT_MEMO, RUN_CONVERSATION_MEMO, RUN_ID_MEMO, workflowOfRun } from '../../../../../backend/src/engine-host/temporal/contracts'
 import { anyOf, containing, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
-import { runsActingAsTheirOwner } from '../../../../../backend/src/engine/testing/run-grants'
+import { copiesIn, runsActingAsTheirOwner } from '../../../../../backend/src/engine/testing/run-grants'
 
 interface Started { workflowType: string; workflowId: string; taskQueue: string; args: unknown[]; owner: string; memo: Record<string, unknown> }
 
@@ -35,8 +37,9 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
   side = await machinesOf({ api, db, ...site })
   const machines = side.machines
   const extensions = extensionServiceFor(db)
+  const copies = copiesIn(db.engine)
   const registry = createStoredAgentRegistry({
-    agents: directoryFromDatabase(db.engine, { hidden: (ownerId) => extensions.hidden(ownerId) }),
+    agents: directoryFromDatabase(db, { hidden: (ownerId) => extensions.hidden(ownerId) }),
     procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
     hidden: (ownerId) => extensions.hidden(ownerId),
     published: (ownerId) => extensions.groups(ownerId),
@@ -52,6 +55,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
   }
   const runs = createRunStarter({
     ...runsActingAsTheirOwner(),
+    copies,
     registry,
     turns,
     workflows: () => (engine.reachable ? workflows : undefined),
@@ -64,7 +68,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
     conversations: () => db.engine.getConversations(),
     registry,
     approvals: new ApprovalService({ store: db.engine, runs }),
-    traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
+    traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId), used: (ownerId, runId) => copies.usedByRun(ownerId, runId) },
     endings: { list: async () => [] },
     extensions,
     projects: () => db.projects.getProjects(),
@@ -87,6 +91,8 @@ expectTypeOf<Wire<ReactionSeen>>().toEqualTypeOf<MessageReaction>()
 
 let reactedIn = ''
 expectTypeOf<Wire<BackendStartedRun>>().toExtend<StartedRun>()
+expectTypeOf<Wire<Pick<StoredNodeTrace, 'procedureContentName' | 'agentContentName' | 'copyContentName'>>>().toEqualTypeOf<Pick<StoredTrace, 'procedureContentName' | 'agentContentName' | 'copyContentName'>>()
+expectTypeOf<Wire<BackendUsedByRun>>().toEqualTypeOf<UsedByRun>()
 expectTypeOf<BackendRevokedBecause>().toEqualTypeOf<RevokedBecause>()
 
 describe('a chat, as the chat surface asks for it', () => {
@@ -158,6 +164,14 @@ describe('a chat, as the chat surface asks for it', () => {
   it('reads a fresh run\'s traces and endings as empty lists', async () => {
     expect(await listRunTraces('run-none')).toEqual([])
     expect(await listRunEndings(['run-none'])).toEqual([])
+    expect(await getRunUsed('run-none')).toBeNull()
+  })
+
+  it('reads which versions a run used, as its copy recorded them', async () => {
+    const { runId } = await startRun({ agent: 'koala', message: 'hi' })
+    const used = await getRunUsed(runId)
+    expect(used).toMatchObject({ procedure: { id: 'interactive-chat', name: anyOf(String) }, agent: { id: 'koala', name: anyOf(String) } })
+    expect(used?.agents.map((agent) => agent.id)).toContain('research')
   })
 
   it('refuses a turn with no agent or no message, saying which', async () => {

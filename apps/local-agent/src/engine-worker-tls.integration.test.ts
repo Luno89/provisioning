@@ -41,6 +41,7 @@ afterAll(async () => {
 const options = (deviceId: string, address: string, certificates: TemporalTrust): DeviceWorkerOptions => ({
   rootDir,
   deviceId,
+  hides: async () => [],
   address,
   tls: { ca: certificates.ca, serverName: own.serverName },
   token: 'device-token',

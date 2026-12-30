@@ -1,4 +1,3 @@
-import type { PersonaRecord } from '@koala/agent-engine'
 import type { Site } from './site'
 import { DATA_KEY } from './machines'
 import { outsideThisTier } from './outside'
@@ -9,6 +8,8 @@ import { extensionServiceFor } from '../../../../backend/src/engine/services/Ext
 import { EngineToolService } from '../../../../backend/src/engine/services/EngineToolService'
 import { AgentService } from '../../../../backend/src/engine/services/AgentService'
 import { ProcedureService } from '../../../../backend/src/engine/services/ProcedureService'
+import { procedureSavesFor } from '../../../../backend/src/engine/services/ProcedureSaves'
+import { copiesIn } from '../../../../backend/src/engine/testing/run-grants'
 import { AutoModeService } from '../../../../backend/src/engine/services/AutoModeService'
 import { ApprovalService } from '../../../../backend/src/engine/services/ApprovalService'
 import { McpServerService } from '../../../../backend/src/engine/services/McpServerService'
@@ -64,7 +65,8 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
   const started: StartedEngineWorkflow[] = []
   const indexing = standInMemoryIndex()
   const extensions = extensionServiceFor(db)
-  const agentDirectory = directoryFromDatabase(db.engine, { hidden: (ownerId) => extensions.hidden(ownerId) })
+  const copies = copiesIn(db.engine)
+  const agentDirectory = directoryFromDatabase(db, { hidden: (ownerId) => extensions.hidden(ownerId) })
   const registry = createStoredAgentRegistry({
     agents: agentDirectory,
     procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
@@ -91,17 +93,13 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
     signal: async () => undefined,
   }
   const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(io) })
-  const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry, turns, workflows: () => workflows, binding: conversationBound(db) })
+  const runs = createRunStarter({ ...runsActingAsTheirOwner(), copies, registry, turns, workflows: () => workflows, binding: conversationBound(db) })
   const autoMode = new AutoModeService({ store: db, agentExists: async (ownerId, slug) => Boolean(await registry.agent(ownerId, slug)) })
   const toolNotes = new PracticeService({ store: db.memory, indexing, category: 'tool_note' })
   const ownedTrees = async (userId: string) => ownedBy(await db.projects.getTrees(), userId)
   const ownedConversations = async (userId: string) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId)
   const agents = new AgentService({
     agents: agentDirectory,
-    records: {
-      save: (record: PersonaRecord) => db.engine.saveEnginePersona(record),
-      remove: (ownerId, slug) => db.engine.deleteEnginePersona(ownerId, slug),
-    },
     tools: (ownerId) => draftCatalogue.list(ownerId),
     procedures: (ownerId) => registry.procedures(ownerId),
     treeTypes: async (ownerId) => treeTypeChoices(await db.projects.getTreeTypes(ownerId), ownerId),
@@ -126,7 +124,7 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
     conversations: () => db.engine.getConversations(),
     registry,
     approvals: new ApprovalService({ store: db.engine, runs, autoMode }),
-    traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
+    traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId), used: (ownerId, runId) => copies.usedByRun(ownerId, runId) },
     tasks: { list: (ownerId) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },
     extensions,
     projects: () => db.projects.getProjects(),
@@ -137,11 +135,7 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
       hidden: (ownerId) => extensions.hidden(ownerId),
       published: (ownerId) => extensions.groups(ownerId),
       procedures: createProcedureStore({ sources: { list: (ownerId) => db.engine.getProcedures(ownerId) }, published: (ownerId) => extensions.groups(ownerId) }),
-      sources: {
-        get: (ownerId, id) => db.engine.getProcedure(ownerId, id),
-        save: (source) => db.engine.saveProcedure(source),
-        delete: (ownerId, id) => db.engine.deleteProcedure(ownerId, id),
-      },
+      saves: procedureSavesFor(db),
       known: async (ownerId) => ({
         tools: await (async () => {
           const hidden = await extensions.hidden(ownerId)

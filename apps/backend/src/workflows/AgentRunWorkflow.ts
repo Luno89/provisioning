@@ -182,7 +182,11 @@ const toRemote = (request: NodeRequest): RemoteNodeRequest => ({
 });
 
 export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentRunOutcome> {
-  const { ticket, procedure } = input;
+  const { ticket, procedure, contentNames } = input;
+  const ranContents = {
+    ...(contentNames ? { procedureContentName: contentNames.procedure, agentContentName: contentNames.agent } : {}),
+    ...(ticket.copy ? { copyContentName: ticket.copy } : {}),
+  };
   const catalogue = platformCatalogue();
   const conversationId = typeof input.inputs.conversationId === 'string' && ticket.depth === 0 ? input.inputs.conversationId : undefined;
   const item = input.inputs.item as { leafId?: unknown } | undefined;
@@ -284,6 +288,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
         agentSlug: ticket.agentSlug,
         procedureId: procedure.id,
         procedureVersion: procedure.version,
+        ...ranContents,
         traces: traces.splice(0, traces.length),
       });
     }
@@ -574,7 +579,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
       const childRunId = `${ticket.runId}-${agent}-${children}`;
       const handed = ticket.modelReach === 'chat' ? undefined : run.launch.modelId;
       const inherited = machineChoice(handed) ? undefined : handed;
-      const resolved = await engine.EngineResolveAgentActivity({ ownerId: ticket.ownerId, agentSlug: agent, turnId: turnOf(ticket), handedBy: ticketFor(run), ...(handed ? { modelId: handed, handedDown: true } : {}) });
+      const resolved = await engine.EngineResolveAgentActivity({ ownerId: ticket.ownerId, agentSlug: agent, turnId: turnOf(ticket), handedBy: ticketFor(run), forRun: childRunId, ...(handed ? { modelId: handed, handedDown: true } : {}) });
       const childModel = resolved.machine ?? (resolved.tree ? resolved.tree.modelId : inherited);
 
       if (resolved.refused) return { runId: childRunId, agentId: agent, outcome: 'failed', reason: resolved.refused, outputs: {} };
@@ -599,9 +604,11 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
             trigger: 'agent',
             modelId: childModel,
             inPlace: resolved.inPlace === true,
+            copy: resolved.copy,
             ...(ticket.modelReach ? { modelReach: ticket.modelReach } : {}),
           },
           procedure: resolved.procedure,
+          ...(resolved.contentNames ? { contentNames: resolved.contentNames } : {}),
           inputs: childInputs(inputs),
           ...(input.projectId ? { projectId: input.projectId } : {}),
           ...(environment && environment.kind !== 'machine' && (!resolved.machine || resolved.inPlace) ? { environment } : {}),
@@ -731,6 +738,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
       agentSlug: ticket.agentSlug,
       procedure,
       ...(ticket.modelId ? { modelId: ticket.modelId } : {}),
+      ...(ticket.copy ? { copy: ticket.copy } : {}),
     });
     const { modelKey, modelLabel, limits } = resolvedLimits;
     const continueAfter = input.continueAfterEvents ?? CONTINUE_AFTER_EVENTS;
@@ -812,6 +820,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
       agentSlug: ticket.agentSlug,
       procedureId: procedure.id,
       procedureVersion: procedure.version,
+      ...ranContents,
       modelKey,
       modelLabel,
       outcome: result.outcome,

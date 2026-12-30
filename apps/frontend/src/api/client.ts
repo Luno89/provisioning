@@ -63,3 +63,8 @@ export const errorMessage = (err: unknown): string => {
   return (err as { message?: string } | undefined)?.message ?? 'Something went wrong.'
 }
 
+export const everythingWrong = (err: unknown): string[] => [
+  errorMessage(err),
+  ...((err as { response?: { data?: { problems?: string[] } } } | undefined)?.response?.data?.problems ?? []),
+]
+

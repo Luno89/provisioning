@@ -37,6 +37,7 @@ const finding = (...commands: string[]): DiscoveryDeps => ({
   exists: async () => false,
   refused: async () => undefined,
   probe: async (launch) => ({ identity: { name: launch.command, title: launch.command }, signIn: [] }),
+  reach: (hides) => ({ hidden: ['~/.ssh', ...hides], writable: ['~/.npm'] }),
 });
 
 async function listening(server: http.Server): Promise<string> {
@@ -111,7 +112,7 @@ describe('a machine whose coding agents its join could not set up', () => {
   });
 
   it('shows why a machine runs none of its agents, from its own report, and that it runs them inside bubblewrap once it can', async () => {
-    const { accounts, machines, rootUrl, koalaUrl } = await koala();
+    const { db, accounts, machines, rootUrl, koalaUrl } = await koala();
     const home = await machineHome();
     const ctx = await joined(rootUrl, (await accounts.createJoinCode('bo')).code, home);
     await reports(koalaUrl, ctx, home, { ...finding('gemini'), refused: async () => 'bubblewrap is not installed here' });
@@ -120,6 +121,11 @@ describe('a machine whose coding agents its join could not set up', () => {
     await reports(koalaUrl, ctx, home, finding('gemini'));
     const confined = await until(async () => (await machines.list('bo')).find((machine) => machine.agentsConfined && machine.agents[0]?.state === 'ready'));
     expect(confined).not.toHaveProperty('agentsRefused');
+    expect(confined.agentsReach).toEqual({ hidden: ['~/.ssh'], writable: ['~/.npm'] });
+    await db.machines.updateLocalAgentDevice(ctx.joined!.deviceId, { set: { hiddenFolders: ['~/clients'] } });
+    await reports(koalaUrl, ctx, home, finding('gemini'));
+    const hiding = await until(async () => (await machines.list('bo')).find((machine) => machine.agentsReach?.hidden.includes('~/clients')));
+    expect(hiding).toMatchObject({ hiddenFolders: ['~/clients'], agentsReach: { hidden: ['~/.ssh', '~/clients'], writable: ['~/.npm'] } });
   });
 
   it('keeps why a coding agent opened no session on the machine, and clears it once a later report names its models', async () => {
@@ -127,6 +133,7 @@ describe('a machine whose coding agents its join could not set up', () => {
     const home = await machineHome();
     const joinedMachine = await joined(rootUrl, (await accounts.createJoinCode('bo')).code, home);
     const failedSession: DiscoveryDeps = {
+      ...finding(),
       which: async (command) => (command === 'goose' ? '/usr/bin/goose' : undefined),
       exists: async () => false,
       refused: async () => undefined,
@@ -163,6 +170,7 @@ describe('a machine whose coding agents its join could not set up', () => {
     const joinedMachine = await joined(rootUrl, (await accounts.createJoinCode('bo')).code, home);
     const asked: unknown[] = [];
     const signsIn: DiscoveryDeps = {
+      ...finding(),
       which: async (command) => (command === 'gemini' ? '/usr/bin/gemini' : undefined),
       exists: async () => false,
       refused: async () => undefined,
@@ -173,7 +181,7 @@ describe('a machine whose coding agents its join could not set up', () => {
     };
     await db.machines.updateLocalAgentDevice(joinedMachine.joined!.deviceId, { set: { agentSignIns: { gemini: 'oauth-personal' } } });
     await reports(koalaUrl, joinedMachine, home, signsIn);
-    expect(asked).toEqual([{ command: '/usr/bin/gemini', args: ['--acp'], signIn: 'oauth-personal' }]);
+    expect(asked).toEqual([{ command: '/usr/bin/gemini', args: ['--acp'], signIn: 'oauth-personal', hides: [] }]);
     const shown = await until(async () => (await machines.list('bo')).find((machine) => machine.agents[0]?.state === 'ready'));
     expect(shown.agentSignIns).toEqual({ gemini: 'oauth-personal' });
     expect(shown.agents[0]).toMatchObject({ id: 'gemini', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] });

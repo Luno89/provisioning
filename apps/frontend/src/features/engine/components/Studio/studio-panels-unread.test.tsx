@@ -39,13 +39,13 @@ beforeEach(() => {
   vi.mocked(turnsApi.listRecentTurns).mockResolvedValue([])
   vi.mocked(agentsApi.listAgents).mockResolvedValue([])
   vi.mocked(toolsApi.listEngineTools).mockResolvedValue([])
-  vi.mocked(proceduresApi.listProcedures).mockResolvedValue({ procedures: [], unreadable: [] })
+  vi.mocked(proceduresApi.listProcedures).mockResolvedValue({ procedures: [], unreadable: [], deleted: [] })
 })
 
 describe('studio panels when the Koala cannot read what they offer', () => {
   it('the run panel says it could not read the agents that can run rather than offering none', async () => {
     vi.mocked(engineApi.listEngineAgents).mockRejectedValueOnce(failure)
-    render(<RunPanel procedure={starterProcedure('p', 'P')} blockedBecause={undefined} runs={[]} activeRunId={undefined} traces={[]} replayAt={undefined} onStarted={() => undefined} onPickRun={() => undefined} onReplay={() => undefined} onCheckProposed={() => undefined} />)
+    render(<RunPanel procedure={starterProcedure('p', 'P')} blockedBecause={undefined} runs={[]} activeRunId={undefined} traces={[]} replayAt={undefined} onStarted={() => undefined} onPickRun={() => undefined} onReplay={() => undefined} onCheckProposed={() => undefined} used={undefined} onOpenProcedure={() => undefined} onOpenAgent={() => undefined} />)
     await saysAndRetries('agents that can run')
   })
 

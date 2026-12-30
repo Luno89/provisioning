@@ -12,7 +12,7 @@ import { usePhoneWidth } from '../shared/lib/use-phone-width';
 import { Standalone } from '../shared/components/Standalone';
 import { ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
-import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
+import { AccountPage, JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
 import { ClusterLogs } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
@@ -41,6 +41,33 @@ const TOAST_TONE: Record<ToastKind, { border: string; icon: string }> = {
   error: { border: 'border-rose-500', icon: 'text-rose-400' },
 };
 
+const PAGES_OF_ROOT = ['/account', '/remove-account', '/projects-on'];
+
+function Toasts() {
+  const notifications = useShellStore((s) => s.notifications);
+  const dismissNotification = useShellStore((s) => s.dismissNotification);
+  return (
+    <div className="fixed top-6 right-6 z-[60] space-y-3 max-[760px]:left-3 max-[760px]:right-3 max-[760px]:top-3">
+      {notifications.map((n) => {
+        const toast = toastOf(n);
+        const tone = TOAST_TONE[toast.kind];
+        return (
+          <div key={n.nid} className={`bg-slate-800 border-l-4 ${tone.border} p-4 rounded-lg shadow-2xl flex items-center gap-4 min-w-[300px] max-w-[420px] animate-in slide-in-from-right`}>
+            <BellRing className={`${tone.icon} shrink-0`} size={20} />
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] font-black uppercase text-slate-500 tracking-tighter">{toast.label}</div>
+              <div className="text-sm font-bold break-words">{toast.text}</div>
+            </div>
+            <button onClick={() => dismissNotification(n.nid)} aria-label="Dismiss" className="text-slate-500 hover:text-slate-200 shrink-0 self-start">
+              <X size={14} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function RootLayout() {
   const queryClient = useQueryClient();
   const location = useLocation();
@@ -61,7 +88,6 @@ export function RootLayout() {
   const [clusterLogs, setClusterLogs] = useState<string | null>(null);
   const confirmDestroy = useShellStore((s) => s.confirmDestroy);
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy);
-  const notifications = useShellStore((s) => s.notifications);
   const pushNotification = useShellStore((s) => s.pushNotification);
   const dismissNotification = useShellStore((s) => s.dismissNotification);
   const clearDestroyFor = useShellStore((s) => s.clearDestroyFor);
@@ -120,21 +146,23 @@ export function RootLayout() {
   const joinCode = location.pathname === '/join' ? (location.search as { code?: unknown }).code : undefined;
   const joining = joinCode === undefined ? undefined : String(joinCode);
   const projectsOnPage = location.pathname === '/projects-on';
+  const comingBack = PAGES_OF_ROOT.includes(location.pathname) ? `/#${location.href}` : undefined;
   const turnedAway = projectsOnPage && (location.search as { refused?: unknown }).refused !== undefined;
   useEffect(() => {
     const signIn = safeHref(signInUrl.data);
-    if (!user && !resume && signIn && !leaving && !joining) window.location.assign(signIn);
-  }, [user, resume, signInUrl.data, leaving, joining]);
+    if (!user && !resume && signIn && !leaving && !joining) window.location.assign(comingBack ? `${signIn}?${new URLSearchParams({ next: comingBack }).toString()}` : signIn);
+  }, [user, resume, signInUrl.data, leaving, joining, comingBack]);
   const adminPage = (location.pathname === '/admin' && can('manage-accounts')) || ((location.pathname === '/dependencies' || location.pathname === '/mail' || location.pathname === '/monitoring') && can('administer'));
   const removalPage = location.pathname === '/remove-account';
+  const accountPage = location.pathname === '/account';
   const atRoot = Boolean(placement.data && !placement.data.servesTenants);
   useEffect(() => {
     const kept = atRoot && !joining ? pendingJoin() : undefined;
     if (kept) void navigate({ to: '/join', search: { code: kept.code } as never });
   }, [atRoot, joining, navigate]);
   useEffect(() => {
-    if (placement.data && !placement.data.servesTenants && placement.data.instance && !placement.data.instance.unreachableSince && !placement.data.instance.signInWaiting && !adminPage && !removalPage && !projectsOnPage && !joining && !pendingJoin()) window.location.assign(INSTANCE_GO_URL);
-  }, [placement.data, adminPage, removalPage, projectsOnPage, joining]);
+    if (placement.data && !placement.data.servesTenants && placement.data.instance && !placement.data.instance.unreachableSince && !placement.data.instance.signInWaiting && !adminPage && !accountPage && !removalPage && !projectsOnPage && !joining && !pendingJoin()) window.location.assign(INSTANCE_GO_URL);
+  }, [placement.data, adminPage, accountPage, removalPage, projectsOnPage, joining]);
 
   const onKoala = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
   const tenant = onKoala && can('use');
@@ -364,6 +392,10 @@ export function RootLayout() {
     );
   }
 
+  if (placement.data && !placement.data.servesTenants && accountPage) {
+    return <><Toasts /><AccountPage /></>;
+  }
+
   if (placement.data && !placement.data.servesTenants && removalPage) {
     return <RemoveAccountPage onRemoved={() => setUser(null)} />;
   }
@@ -394,24 +426,7 @@ export function RootLayout() {
         : <Sidebar onLogout={handleLogout} />}
       {tenant && location.pathname !== '/home' && <PendingApprovals />}
 
-      <div className="fixed top-6 right-6 z-[60] space-y-3 max-[760px]:left-3 max-[760px]:right-3 max-[760px]:top-3">
-        {notifications.map((n) => {
-          const toast = toastOf(n);
-          const tone = TOAST_TONE[toast.kind];
-          return (
-            <div key={n.nid} className={`bg-slate-800 border-l-4 ${tone.border} p-4 rounded-lg shadow-2xl flex items-center gap-4 min-w-[300px] max-w-[420px] animate-in slide-in-from-right`}>
-              <BellRing className={`${tone.icon} shrink-0`} size={20} />
-              <div className="flex-1 min-w-0">
-                <div className="text-[10px] font-black uppercase text-slate-500 tracking-tighter">{toast.label}</div>
-                <div className="text-sm font-bold break-words">{toast.text}</div>
-              </div>
-              <button onClick={() => dismissNotification(n.nid)} aria-label="Dismiss" className="text-slate-500 hover:text-slate-200 shrink-0 self-start">
-                <X size={14} />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+      <Toasts />
 
       {showsMore && <More onSignOut={handleLogout} />}
       <main hidden={showsMore} className={`flex-1 min-w-0 min-h-0 ${phone ? '' : 'h-full'} ${isFullBleed ? 'p-0 overflow-hidden' : `${phone ? 'p-4' : 'p-10'} overflow-y-auto`} relative flex flex-col`}>

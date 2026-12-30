@@ -4,21 +4,14 @@ import userEvent from '@testing-library/user-event'
 import AgentExplorer from './AgentExplorer'
 import type { Agent } from '../../api/agents'
 
-const params = vi.hoisted(() => ({ slug: undefined as string | undefined, part: undefined as string | undefined }))
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
+const params = vi.hoisted(() => ({ slug: undefined as string | undefined, part: undefined as string | undefined, version: undefined as string | undefined }))
+const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => params,
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params: linked, className }: { children: React.ReactNode; to: string; params?: Record<string, string>; className?: string }) =>
-    <a className={className} href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
-
-const { stub } = vi.hoisted(() => ({
-  stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
-}))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params))
 vi.mock('./AgentFile', () => stub('file'))
 vi.mock('./AgentEditor', () => stub('editor'))
+vi.mock('./DefinitionHistory', () => stub('history'))
+const listening = vi.hoisted(() => vi.fn())
 
 const agent = (slug: string, usedBy: NonNullable<Agent['usedBy']>): Agent => ({
   slug, name: slug[0]!.toUpperCase() + slug.slice(1), description: '', version: '1', prompt: '', guidance: '', returns: '', failures: [],
@@ -33,7 +26,9 @@ vi.mock('./shared', () => ({
     agent('memory-keeper', [{ kind: 'platform', by: 'remembers' }]),
     agent('spare', []),
   ] }),
-  useProcedureList: () => ({ data: { procedures: [{ id: 'tool-rounds' }], unreadable: [] } }),
+  useProcedureList: () => ({ data: { procedures: [{ id: 'tool-rounds' }], unreadable: [], deleted: [] } }),
+  useDeletedAgents: () => ({ data: [{ id: 'digger', last: 3, at: '2026-12-29T10:00:00.000Z' }] }),
+  useDefinitionSaves: listening,
 }))
 vi.mock('../../../checks/shared', () => ({
   useScenarios: () => ({ data: [{ id: 's', name: 's', describe: '', agent: 'koala', procedure: { id: 'p' }, input: { message: 'x' }, expect: {} }] }),
@@ -48,6 +43,7 @@ beforeEach(() => {
   seen.props = {}
   params.slug = undefined
   params.part = undefined
+  params.version = undefined
 })
 
 const tree = () => within(screen.getByRole('complementary', { name: 'Agents' }))
@@ -62,6 +58,14 @@ describe('the agents explorer', () => {
     expect(screen.getByRole('link', { name: 'Models' })).toHaveAttribute('href', '#/models')
     expect(screen.getByRole('region', { name: 'Runs on its own' })).toBeInTheDocument()
     expect(seen.props.file).toBeUndefined()
+  })
+
+  it('opens an agent\'s history at the version its address names, as a run\'s link does', () => {
+    params.slug = 'koala'
+    params.part = 'history'
+    params.version = 'as-the-run-had-it'
+    render(<AgentExplorer />)
+    expect(seen.props.file).toMatchObject({ file: 'history', version: 'as-the-run-had-it' })
   })
 
   it('opens an agent at its overview, with its parts in the tree like files and what needs looking at marked', () => {
@@ -80,6 +84,20 @@ describe('the agents explorer', () => {
     render(<AgentExplorer />)
     expect(seen.props.file).toMatchObject({ file: 'prompt' })
     expect(screen.getByRole('navigation', { name: 'Path' })).toHaveTextContent('AgentsKoalaPrompt')
+  })
+
+  it('lists the agents that were deleted, their versions still there to restore, and hears what is saved elsewhere', async () => {
+    render(<AgentExplorer />)
+    expect(screen.getByText('digger')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show the versions of digger' }))
+    expect(seen.props.history).toMatchObject({ kind: 'agent', id: 'digger', current: undefined })
+    expect(listening).toHaveBeenCalled()
+  })
+
+  it('has its history in the tree beside its other parts', () => {
+    params.slug = 'koala'
+    render(<AgentExplorer />)
+    expect(tree().getByText('History').closest('a')).toHaveAttribute('href', '/agents/agent/koala/history')
   })
 
   it('finds an agent by name', async () => {

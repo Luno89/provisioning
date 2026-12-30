@@ -167,7 +167,7 @@ describe('the Machines page', () => {
   it('says a machine runs its agents and commands in bubblewrap once its own report does, and what that keeps from them', async () => {
     show([machine({ agentsConfined: true })], [])
     const [laptop] = await cards('My Laptop')
-    expect(within(laptop!).getByText('in bubblewrap')).toHaveAttribute('title', 'Coding agents and Koala\'s commands on this machine run inside bubblewrap: each reaches its own workspace and an agent its own sign-in folder, not your other files nor the machine\'s cluster')
+    expect(within(laptop!).getByText('in bubblewrap')).toHaveAttribute('title', 'Coding agents and Koala\'s commands on this machine run inside bubblewrap: each writes only its own workspace, an agent\'s own sign-in folder and your build caches, reads the rest of your home but the places hidden under Coding agents, and never reaches the machine\'s cluster')
     expect(within(laptop!).queryByText(/raw access/i)).toBeNull()
   })
 

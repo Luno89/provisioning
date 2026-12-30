@@ -21,6 +21,7 @@ describe('the device worker, started as the machine agent starts it', () => {
     const worker = await startDeviceWorker({
       rootDir: world.rootDir,
       deviceId: 'boot-desk',
+      hides: async () => [],
       address: world.front.address,
       tls: { ca: world.certificates.ca, serverName: world.certificates.serverName },
       token: 'device-token',
@@ -32,7 +33,7 @@ describe('the device worker, started as the machine agent starts it', () => {
     const { running, ended } = watchedRun(worker);
     await untilPolling(world.env.client, { queue: deviceQueue('boot-desk'), ended });
     expect(said).toEqual(['device-boot-desk']);
-    expect([...(worker.options.activities as unknown as Map<string, unknown>).keys()].sort()).toEqual(Object.keys(createDeviceActivities({ rootDir: world.rootDir, deviceId: 'boot-desk' })).sort());
+    expect([...(worker.options.activities as unknown as Map<string, unknown>).keys()].sort()).toEqual(Object.keys(createDeviceActivities({ rootDir: world.rootDir, deviceId: 'boot-desk', hides: async () => [] })).sort());
     expect(interceptorsOf(worker), 'each activity heartbeats, is traced, carries whose work it is, has its programs killed when cancelled and its failure classified; a machine reads no deleting marks').toEqual(EVERY_ACTIVITY);
     worker.shutdown();
     await running;
@@ -44,6 +45,7 @@ describe('the device worker, started as the machine agent starts it', () => {
     const worker = await startDeviceWorker({
       rootDir: world.rootDir,
       deviceId,
+      hides: async () => [],
       address: front.address,
       tls: { ca: world.certificates.ca, serverName: world.certificates.serverName },
       token: 'token-1',

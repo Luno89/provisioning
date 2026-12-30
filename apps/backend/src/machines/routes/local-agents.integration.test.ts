@@ -13,6 +13,7 @@ import { askDevice, dropDevice, localAgentStatus, registerDevice, tellDevice, un
 import { ProjectRepoService } from '../../projects/services/ProjectRepoService.js';
 import { unexpectedRefusals } from '../../projects/testing/project-repo-behaviour.js';
 import { MachineService } from '../services/MachineService.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MachineAccounts } from '../services/MachineAccounts.js';
 import { machineClientsAt, machineSignInKey, machineTokenAt } from '../../instances/testing/registration-code.js';
 import type { GiteaService } from '../../projects/services/GiteaService.js';
@@ -34,6 +35,7 @@ const machinesOf = (db: Database, mesh = 'https://mesh.koala.test', now?: () => 
   const made: MachineAccounts = new MachineAccounts({
     ...(now ? { now } : {}),
     store: db.machines,
+    security: new SecurityEvents({ db }),
     clients: machineClientsAt(db),
     settings: { url: URL_OF_KOALA, meshLoginServer: mesh },
     koala: { of: async () => ({ url: URL_OF_KOALA, audience: 'inst-1' }), machineAddress: async () => undefined },
@@ -192,6 +194,26 @@ describe('a machine\'s agents on Machines', () => {
     expect((await refused.json() as { error: string }).error).toBe('antigravity needs the command that starts it');
     expect((await put([{ id: 'a', command: 'x' }, { id: 'a', command: 'y' }])).status).toBe(400);
     expect((await fetch(harness.url('/api/mesh/local-agents/dev-theirs/agents'), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agents: [] }) })).status).toBe(404);
+  });
+
+  it('keeps the folders the machine\'s owner hides, tells the machine to look again, and refuses a system folder and anyone else, whoever they work with', async () => {
+    await harness.db.machines.saveLocalAgentDevice({ id: 'dev-hide', ownerId: TEST_USER.id, name: 'Hide', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' });
+    const device = connect('dev-hide');
+    const hide = (machine: string, folders: unknown) => fetch(harness.url(`/api/mesh/local-agents/${machine}/hidden-folders`), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folders }) });
+
+    const saved = await hide('dev-hide', ['~/clients']);
+    expect(saved.status).toBe(200);
+    expect((await saved.json() as { hiddenFolders: unknown }).hiddenFolders).toEqual(['~/clients']);
+    expect(device.emitted.map((entry) => entry.event)).toEqual(['agents:changed']);
+    expect((await service!.agentSettings('dev-hide')).hiddenFolders).toEqual(['~/clients']);
+
+    const refused = await hide('dev-hide', ['/usr']);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: '/usr cannot be hidden: every program on the machine needs it' });
+
+    const theirs = await hide('dev-theirs', []);
+    expect(theirs.status).toBe(404);
+    expect(await theirs.json()).toEqual({ error: 'no such machine' });
   });
 
   it('keeps how an agent signs in on the machine, tells the machine to look again, and refuses a way the agent does not offer', async () => {

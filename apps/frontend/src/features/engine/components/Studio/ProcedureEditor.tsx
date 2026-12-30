@@ -13,6 +13,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Copy,
+  History,
   Loader2,
   Network,
   Redo2,
@@ -32,7 +33,13 @@ import { freeSpot, layoutProcedure, nodeHeight } from '../../lib/procedure-layou
 import { record, redo, startHistory, undo, type DraftHistory } from '../../lib/draft-history'
 import { reduceEngineEvents } from '../../lib/engine-run-state'
 import { nodeAtDepth, statesFromEvents, statesFromTraces, tracesFromEvents, withStoredTraces } from '../../lib/procedure-run'
-import { copyOf, groupPathIn, localProblems, mergeProblems, procedureIdFrom } from '../../lib/procedure-drafts'
+import type { OpenProcedure } from '../../api/procedures'
+import { useEditedVersion } from '../../hooks/useEditedVersion'
+import { useUnsaved } from '../../hooks/useUnsaved'
+import DefinitionHistory from './DefinitionHistory'
+import LeaveGuard from './LeaveGuard'
+import SavedElsewhere from './SavedElsewhere'
+import { copyOf, groupPathIn,localProblems, mergeProblems, procedureIdFrom } from '../../lib/procedure-drafts'
 import ProcedureCanvas from './ProcedureCanvas'
 import Palette from './Palette'
 import Inspector from './Inspector'
@@ -47,6 +54,7 @@ import {
   useProcedure,
   useProcedureList,
   useRunTraces,
+  useRunUsed,
   useSaveProcedure,
   useServerProblems,
   useEngineAgents,
@@ -62,7 +70,9 @@ const CodeView = lazy(() => import('./CodeView'))
 
 const button = 'flex items-center gap-1.5 rounded-md border border-[var(--bark-600)] px-2.5 py-1 text-xs text-slate-300 hover:bg-[var(--bark-700)] disabled:cursor-not-allowed disabled:opacity-40'
 
-const pretty = (procedure: Procedure) => JSON.stringify(procedure)
+type OpenedProcedure = Omit<OpenProcedure, 'contentName'> & { contentName?: string | undefined }
+
+const procedureContents = ({ version: _version, ...contents }: Procedure): Record<string, unknown> => contents
 
 const typingInto = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
@@ -86,13 +96,12 @@ export default function ProcedureEditor({ procedureId }: { procedureId: string }
 
   return (
     <ReactFlowProvider>
-      <EditorBody key={procedureId} saved={loaded.data.procedure} mine={loaded.data.mine} savedUnread={unread} />
+      <EditorBody key={procedureId} opened={loaded.data} savedUnread={unread} />
     </ReactFlowProvider>
   )
 }
 
-function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: boolean; savedUnread: Unread | undefined }) {
-  const readOnly = !mine
+function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnread: Unread | undefined }) {
   const context = useStudioContext()
   const navigate = useNavigate()
   const flow = useReactFlow()
@@ -101,11 +110,24 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
   const save = useSaveProcedure()
   const remove = useDeleteProcedure()
 
-  const [history, setHistory] = useState<DraftHistory<Procedure>>(() => startHistory(saved))
+  const [history, setHistory] = useState<DraftHistory<Procedure>>(() => startHistory(opened.procedure))
   const draft = history.present
+  const draftContents = useMemo(() => procedureContents(draft), [draft])
+  const edited = useEditedVersion<OpenedProcedure>({
+    saved: opened,
+    draft: draftContents,
+    contentsOf: ({ procedure }) => procedureContents(procedure),
+    stampOf: ({ procedure, mine: own, contentName }) => `${contentName}:${procedure.version}:${own}`,
+    onTake: ({ procedure }, changed) => setHistory((current) => (changed ? startHistory(procedure) : { ...current, present: procedure })),
+  })
+  const { dirty, base, newest, savedAs, refused } = edited
+  const { procedure: saved, mine } = base
+  const readOnly = !mine && !dirty
+  const unsaved = useUnsaved(dirty)
+  const [usedByRun, setUsedByRun] = useState<string>()
   const [openPath, setPath] = useState<string[]>([])
   const [selection, setSelection] = useState<string[]>([])
-  const [view, setView] = useState<'canvas' | 'code' | 'json' | 'checks'>(() => (useChecksStore.getState().proposed?.step?.from === saved.id ? 'checks' : 'canvas'))
+  const [view, setView] = useState<'canvas' | 'code' | 'json' | 'checks' | 'history'>(() => (useChecksStore.getState().proposed?.step?.from === opened.procedure.id ? 'checks' : 'canvas'))
   const [panel, setPanel] = useState<'problems' | 'run' | null>(null)
   const [showPalette, setShowPalette] = useState(true)
   const [showInspector, setShowInspector] = useState(true)
@@ -125,7 +147,6 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
     () => (openPath.length === 0 || libraryOf(draft, context).has(openPath[openPath.length - 1]!) ? openPath : []),
     [draft, openPath, context],
   )
-  const dirty = pretty(draft) !== pretty(saved)
   const editable = !readOnly && isEditable(draft, path)
   const local = useMemo(() => localProblems(draft, context), [draft, context])
   const server = useServerProblems(draft)
@@ -161,7 +182,8 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
     () => withStoredTraces(activeRun ? tracesFromEvents(activeRun.events) : [], stored.data ?? []),
     [stored.data, activeRun],
   )
-  const unread = unreadOf({ procedures: list, 'steps this run took': stored })
+  const used = useRunUsed(activeRunId, finished)
+  const unread = unreadOf({ procedures: list, 'steps this run took': stored, 'versions this run used': used })
   const agentsUnread = unreadOf({ 'agents that can run': agents })
 
   const states = useMemo(() => {
@@ -170,21 +192,27 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
   }, [replayAt, traces, activeRun, path])
 
   const doSave = useCallback(async () => {
-    if (save.isPending) return
+    if (save.isPending || (!dirty && mine)) return
     try {
-      const outcome = await save.mutateAsync(draft)
+      const outcome = await save.mutateAsync({ procedure: draft, from: base.contentName })
       if (!outcome.saved) {
+        if (outcome.movedOn) {
+          refused(outcome.movedOn)
+          setNotice({ tone: 'failed', text: outcome.movedOn.error })
+          return
+        }
         setSaveProblems(outcome.problems)
         setPanel('problems')
         setNotice({ tone: 'failed', text: `Not saved — ${procedureErrors(outcome.problems).length} problems have to be fixed first` })
         return
       }
-      setHistory((current) => ({ ...current, present: outcome.procedure }))
-      setNotice({ tone: 'saved', text: `Saved as version ${outcome.procedure.version}` })
+      setHistory((current) => (current.present === draft ? { ...current, present: outcome.procedure } : current))
+      savedAs({ procedure: outcome.procedure, mine: true, contentName: outcome.contentName })
+      setNotice({ tone: 'saved', text: outcome.unchanged ? `Nothing changed, so it is still version ${outcome.procedure.version}` : `Saved as version ${outcome.procedure.version}` })
     } catch (err) {
       setNotice({ tone: 'failed', text: `Not saved — ${errorMessage(err)}` })
     }
-  }, [draft, save])
+  }, [draft, dirty, mine, save, base.contentName, refused, savedAs])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -208,13 +236,6 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [doSave, readOnly])
-
-  useEffect(() => {
-    if (!dirty) return undefined
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
 
   const addFromPalette = (kind: string, group?: string, operation?: string) => {
     const bounds = canvasArea.current?.getBoundingClientRect()
@@ -286,12 +307,13 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
   const saveCopy = async () => {
     if (copyName === null || copyRefusal) return
     try {
-      const outcome = await save.mutateAsync(copyOf(draft, copyId, copyName.trim()))
+      const outcome = await save.mutateAsync({ procedure: copyOf(draft, copyId, copyName.trim()) })
       if (!outcome.saved) {
-        setNotice({ tone: 'failed', text: `The copy was not saved — ${outcome.problems[0]?.message ?? 'it has problems'}` })
+        setNotice({ tone: 'failed', text: `The copy was not saved — ${outcome.movedOn?.error ?? outcome.problems[0]?.message ?? 'it has problems'}` })
         return
       }
       setCopyName(null)
+      unsaved.nothingToLose()
       void navigate({ to: '/agents/procedures/$procedureId', params: { procedureId: outcome.procedure.id } })
     } catch (err) {
       setNotice({ tone: 'failed', text: `The copy was not saved — ${errorMessage(err)}` })
@@ -340,6 +362,7 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
             <button type="button" onClick={() => setView('code')} className={`flex items-center gap-1 px-2.5 py-1 text-xs ${view === 'code' ? 'bg-[var(--bark-700)] text-slate-100' : 'text-slate-400'}`}><Code2 size={13} /> Code</button>
             <button type="button" onClick={() => setView('json')} className={`flex items-center gap-1 px-2.5 py-1 text-xs ${view === 'json' ? 'bg-[var(--bark-700)] text-slate-100' : 'text-slate-400'}`}><Braces size={13} /> JSON</button>
             <button type="button" onClick={() => setView('checks')} className={`flex items-center gap-1 px-2.5 py-1 text-xs ${view === 'checks' ? 'bg-[var(--bark-700)] text-slate-100' : 'text-slate-400'}`}><FlaskConical size={13} /> Checks</button>
+            <button type="button" onClick={() => { setUsedByRun(undefined); setView('history') }} className={`flex items-center gap-1 px-2.5 py-1 text-xs ${view === 'history' ? 'bg-[var(--bark-700)] text-slate-100' : 'text-slate-400'}`}><History size={13} /> History</button>
           </div>
 
           {readOnly ? null : copyName === null ? (
@@ -356,24 +379,37 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
           {mine && !readOnly && (confirming === 'delete' ? (
             <span className="flex items-center gap-1 text-xs text-red-200">
               Delete your copy?
-              <button type="button" className={`${button} !text-red-300`} onClick={() => { void remove.mutateAsync(draft.id).then(() => navigate({ to: '/agents/procedures' })) }}>Delete</button>
+              <button type="button" className={`${button} !text-red-300`} onClick={() => { void remove.mutateAsync(draft.id).then(() => { unsaved.nothingToLose(); return navigate({ to: '/agents/procedures' }) }) }}>Delete</button>
               <button type="button" className={button} onClick={() => setConfirming(null)}>Keep</button>
             </span>
           ) : (
-            <button type="button" className={button} onClick={() => setConfirming('delete')} title="Delete your copy. If it replaced a built-in, the built-in comes back."><Trash2 size={13} /></button>
+            <button type="button" className={button} onClick={() => setConfirming('delete')} title="Delete your copy. If it replaced a built-in, the built-in comes back. Its versions are kept, so you can restore it."><Trash2 size={13} /></button>
           ))}
 
           {!readOnly && <button
             type="button"
             onClick={() => void doSave()}
-            disabled={save.isPending || (!dirty && mine) || errors.length > 0}
-            title={errors.length > 0 ? 'Fix the errors in Problems first' : 'Save (Ctrl+S)'}
+            disabled={save.isPending || (!dirty && mine) || errors.length > 0 || newest !== undefined || edited.gone}
+            title={errors.length > 0 ? 'Fix the errors in Problems first' : newest || edited.gone ? 'Choose what happens to your edits first, above the canvas' : 'Save (Ctrl+S)'}
             className="flex items-center gap-1.5 rounded-md border border-[var(--leaf-stem)]/40 bg-[var(--leaf-stem)]/25 px-3 py-1 text-xs font-semibold text-[var(--leaf-light)] hover:bg-[var(--leaf-stem)]/35 disabled:opacity-40"
           >
             {save.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save
           </button>}
         </div>
       </header>
+
+      <LeaveGuard unsaved={unsaved} what={draft.name || draft.id} />
+      {(newest || edited.gone) && (
+        <SavedElsewhere
+          kind="procedure"
+          id={saved.id}
+          base={{ version: saved.version, contents: procedureContents(saved) }}
+          newest={newest && { version: newest.procedure.version, contents: procedureContents(newest.procedure) }}
+          draft={draftContents}
+          onKeep={edited.keepMine}
+          onTake={edited.takeNewest}
+        />
+      )}
 
       <div className="flex min-h-0 flex-1">
         {view === 'canvas' && showPalette && !readOnly && <Palette procedure={draft} path={path} editable={editable} onAdd={addFromPalette} />}
@@ -424,6 +460,10 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
               <div className="h-full overflow-auto p-4">
                 {agentsUnread && <ReadFailed unread={agentsUnread} />}
                 <CheckList scope={{ procedure: saved.id }} agents={(agents.data ?? []).map((entry) => entry.slug)} procedures={(list.data?.procedures ?? []).map((entry) => entry.id)} />
+              </div>
+            ) : view === 'history' ? (
+              <div className="h-full overflow-auto p-4">
+                <DefinitionHistory key={usedByRun ?? ''} kind="procedure" id={saved.id} current={(newest ?? base).contentName} open={usedByRun} blockedBecause={dirty ? 'Save your edits or undo them first: restoring replaces what is open.' : undefined} />
               </div>
             ) : (
               <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-slate-500"><Loader2 size={14} className="mr-2 animate-spin" /> Opening the editor…</div>}>
@@ -495,6 +535,9 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
               onStarted={started}
               onPickRun={(runId) => { setActiveRunId(runId); setReplayAt(undefined) }}
               onReplay={replay}
+              used={used.data ?? undefined}
+              onOpenProcedure={(contentName) => { setUsedByRun(contentName); setView('history') }}
+              onOpenAgent={(slug, version) => void navigate({ to: '/agents/agent/$slug/$part', params: { slug, part: 'history' }, search: { version } })}
               onCheckProposed={() => setView('checks')}
             />
           </div>

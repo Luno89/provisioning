@@ -147,7 +147,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'D3',
         does: 'With no default model yet, they are asked for one; in v1 the way is a model on their own machine.',
-        screen: { on: 'instance', component: `${UI}/models/components/FirstModel.tsx#FirstModel` },
+        screen: { on: 'instance', component: `${UI}/home/components/FirstSteps.tsx#FirstSteps` },
         code: ['apps/frontend/src/features/models/api.ts#setDefaultModel'],
         job: 'Make a model the default',
         decisions: ['v1', 'cluster-on-demand', 'agents-on-the-host'],

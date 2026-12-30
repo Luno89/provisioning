@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LocalAgentDevice } from '../../machines'
 import { subscriptionRows } from './subscriptions'
 
-const device = (over: Partial<LocalAgentDevice>): LocalAgentDevice => ({ id: 'desk', name: 'desk', rootDir: '/koala', createdAt: 't', online: true, agents: [], manualAgents: [], agentSignIns: {}, ...over })
+const device = (over: Partial<LocalAgentDevice>): LocalAgentDevice => ({ id: 'desk', name: 'desk', rootDir: '/koala', createdAt: 't', online: true, agents: [], manualAgents: [], agentSignIns: {}, hiddenFolders: [], ...over })
 
 describe('the coding agents a person\'s subscriptions come through', () => {
   it('lists each machine\'s agents with the machine and how many models each brings', () => {

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import path from 'path';
 import { machineAgentProblem, type MachineAgent, type MachineAgentState, type ManualMachineAgent } from '@koala/engine-core';
 import { JOIN_LAST_STAGE, type MachineJoinView } from '@koala/engine-core/machine-join';
 import type { MachineProgress } from '@koala/engine-core/machine-progress';
@@ -114,24 +115,65 @@ export function machineAgentsFrom(raw: unknown): MachineAgent[] {
   });
 }
 
+export interface HomeReach {
+  hidden: string[];
+  writable: string[];
+}
+
+const MOST_HIDDEN = 100;
+const LONGEST_FOLDER = 500;
+const MOST_PLACES_SAID = 500;
+const LONGEST_PLACE_SAID = 600;
+const PROGRAMS_NEED = ['/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64'];
+const PROGRAMS_NEED_ALL_OF = ['/dev', '/etc', '/proc'];
+const WHOLE_FOLDER = /^(~|~\/[^\0\r\n]*|\/[^\0\r\n]*)$/;
+
+const tidyFolder = (folder: string): string => path.posix.normalize(folder.trim()).replace(/(.)\/$/, '$1');
+
+const everyProgramNeeds = (folder: string): boolean =>
+  folder === '/' || folder === '/usr' || PROGRAMS_NEED.includes(folder) || PROGRAMS_NEED_ALL_OF.some((kept) => folder === kept || folder.startsWith(`${kept}/`));
+
+export function hiddenFoldersProblem(raw: unknown): string | null {
+  if (!Array.isArray(raw)) return 'send the hidden folders as a list';
+  if (raw.length > MOST_HIDDEN) return `at most ${MOST_HIDDEN} folders can be hidden`;
+  for (const folder of raw as unknown[]) {
+    if (typeof folder !== 'string' || !folder.trim()) return 'each hidden folder is a path, like ~/clients';
+    if (folder.trim().length > LONGEST_FOLDER) return `a hidden folder's path is at most ${LONGEST_FOLDER} characters`;
+    if (!WHOLE_FOLDER.test(tidyFolder(folder))) return `write ${JSON.stringify(folder.trim())} as a full path, like ~/clients or /data/clients`;
+    if (everyProgramNeeds(tidyFolder(folder))) return `${tidyFolder(folder)} cannot be hidden: every program on the machine needs it`;
+  }
+  return null;
+}
+
+export const hiddenFoldersOf = (folders: readonly string[]): string[] => [...new Set(folders.map(tidyFolder))];
+
+function homeReachFrom(raw: unknown): HomeReach | undefined {
+  const { hidden, writable } = (raw && typeof raw === 'object' ? raw : {}) as { hidden?: unknown; writable?: unknown };
+  if (!Array.isArray(hidden) || !Array.isArray(writable)) return undefined;
+  const places = (said: unknown[]): string[] => said.slice(0, MOST_PLACES_SAID).flatMap((place) => short(place, LONGEST_PLACE_SAID) ?? []);
+  return { hidden: places(hidden), writable: places(writable) };
+}
+
 export interface MachineAgentsReport {
   agents: MachineAgent[];
   notSetUp?: string;
   confined?: true;
+  reach?: HomeReach;
   refused?: string;
 }
 
 export function machineAgentsReportFrom(raw: unknown): MachineAgentsReport | { unreadable: string } {
   if (!raw || typeof raw !== 'object') return { unreadable: 'it sent no report' };
-  const report = raw as { agents?: unknown; notSetUp?: unknown; confined?: unknown; refused?: unknown };
+  const report = raw as { agents?: unknown; notSetUp?: unknown; confined?: unknown; refused?: unknown; reach?: unknown };
   if (!Array.isArray(report.agents)) return { unreadable: 'its report names its agents in no list' };
   const notSetUp = short(report.notSetUp, 1000);
   const refused = short(report.refused, 1000);
+  const reach = homeReachFrom(report.reach);
   return {
     agents: machineAgentsFrom(report.agents),
     ...(notSetUp ? { notSetUp } : {}),
     ...(refused ? { refused } : {}),
-    ...(report.confined === true && !refused ? { confined: true as const } : {}),
+    ...(report.confined === true && !refused ? { confined: true as const, ...(reach ? { reach } : {}) } : {}),
   };
 }
 

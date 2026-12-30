@@ -20,7 +20,7 @@ const place = (over: Partial<Place> = {}): Place => ({ home, env: { PATH: '/usr/
 
 const ranArgs = async (reach: Partial<Parameters<ReturnType<typeof confinedOver>>[0]> = {}, env: Record<string, string> = {}) => {
   const processes = recordingProcesses(() => ({}));
-  await confinedOver(processes, place(env.PATH ? {} : { env: { PATH: '/usr/bin:/bin', ...env } }))({ workspace, ...reach }).run({ command: '/usr/bin/env', args: ['true'], cwd: workspace, env: { KEPT: 'yes', XDG_RUNTIME_DIR: '/run/user/1', DBUS_SESSION_BUS_ADDRESS: 'unix:x' } });
+  await confinedOver(processes, place({ env: { PATH: '/usr/bin:/bin', ...env } }))({ workspace, hides: [], ...reach }).run({ command: '/usr/bin/env', args: ['true'], cwd: reach.workspace ?? workspace, env: { KEPT: 'yes', XDG_RUNTIME_DIR: '/run/user/1', DBUS_SESSION_BUS_ADDRESS: 'unix:x' } });
   return processes.ran[0]!;
 };
 
@@ -39,12 +39,92 @@ describe('a program started for an agent', () => {
     expect(args.slice(args.indexOf('--'))).toEqual(['--', '/usr/bin/env', 'true']);
   });
 
-  it('is given an empty home and /tmp first, then only its sign-in folder and its workspace to write in', async () => {
+  const inHome = async (...names: string[]): Promise<void> => {
+    for (const name of names) {
+      await mkdir(path.dirname(path.join(home, name)), { recursive: true });
+      await (name.endsWith('/') ? mkdir(path.join(home, name), { recursive: true }) : writeFile(path.join(home, name), 'x'));
+    }
+  };
+  const shown = (args: readonly string[]): string[] => pairs(args, '--ro-bind-try').filter((one) => one.startsWith(`${home}/`)).map((one) => path.relative(home, one)).sort();
+
+  it('is given a /tmp and a home of its own first, then only its sign-in folder, the build caches that are there and its workspace to write in', async () => {
+    await inHome('.claude/other/kept', '.npm/', '.cargo/registry/', '.cargo/config.toml');
     const { args } = await ranArgs({ keeps: [path.join(home, '.claude')], hides: [path.join(home, '.claude', 'other')] });
-    expect(pairs(args, '--tmpfs')).toEqual(['/tmp', home, path.join(home, '.claude', 'other')]);
-    expect(pairs(args, '--bind')).toEqual([path.join(home, '.claude'), workspace]);
+    expect(pairs(args, '--tmpfs').slice(0, 2)).toEqual(['/tmp', home]);
+    expect(pairs(args, '--tmpfs').at(-1)).toBe(path.join(home, '.claude', 'other'));
+    expect(pairs(args, '--bind')).toEqual([path.join(home, '.cargo/registry'), path.join(home, '.npm'), path.join(home, '.claude'), workspace]);
     expect(args.indexOf('--tmpfs')).toBeLessThan(args.indexOf('--bind'));
     expect(args.slice(args.indexOf('--') - 2, args.indexOf('--'))).toEqual(['--remount-ro', '/']);
+  });
+
+  it('is shown the rest of the home to read, piece by piece, so a listed place is absent whether it is there yet or not', async () => {
+    await inHome('notes/todo.md', '.gitconfig', '.ssh/id_ed25519', '.ssh/id_ed25519.pub', '.ssh/known_hosts', '.config/gh/hosts.yml', '.config/mytool/settings.json', '.cargo/credentials.toml', '.cargo/bin/cargo', '.codex/auth.json', '.env');
+    const { args } = await ranArgs();
+    expect(shown(args)).toEqual(['.cargo/bin', '.config/mytool', '.gitconfig', '.ssh/id_ed25519.pub', '.ssh/known_hosts', 'koala', 'notes']);
+    expect(args).not.toContain(path.join(home, '.config/gh'));
+  });
+
+  it('is shown a link as a link, so what it leads to is reached only where that may be reached', async () => {
+    await inHome('dotfiles/ssh/id_ed25519', 'dotfiles/vimrc');
+    await symlink('dotfiles/vimrc', path.join(home, '.vimrc'));
+    await symlink(path.join(home, 'dotfiles/ssh'), path.join(home, '.ssh'));
+    const { args } = await ranArgs();
+    const link = args.indexOf(path.join(home, '.vimrc'));
+    expect(args.slice(link - 2, link + 1)).toEqual(['--symlink', 'dotfiles/vimrc', path.join(home, '.vimrc')]);
+    expect(shown(args)).toEqual(['dotfiles/vimrc', 'koala']);
+  });
+
+  it('is given a workspace, or a cache, that is reached through a link in the home', async () => {
+    await inHome('disk/koala/shop/', 'disk/cache/uv/');
+    await symlink(path.join(home, 'disk/koala'), path.join(home, 'work'));
+    await symlink(path.join(home, 'disk/cache'), path.join(home, '.cache'));
+    const { args } = await ranArgs({ workspace: path.join(home, 'work/shop') });
+    const bound = args.flatMap((arg, at) => (arg === '--bind' ? [args[at + 2]!] : []));
+    expect(bound).toEqual([path.join(home, 'disk/cache/uv'), path.join(home, 'disk/koala/shop')]);
+    const links = args.flatMap((arg, at) => (arg === '--symlink' && args[at + 2]!.startsWith(`${home}/`) ? [args[at + 2]!] : []));
+    expect(links.sort()).toEqual([path.join(home, '.cache'), path.join(home, 'work')]);
+    expect(pairs(args, '--chdir')).toEqual([path.join(home, 'work/shop')]);
+  });
+
+  it('is given its sign-in folder where the agent looks for it, when that is a link to a folder kept elsewhere in the home', async () => {
+    await inHome('dotfiles/claude/credentials.json');
+    await symlink('dotfiles/claude', path.join(home, '.claude'));
+    const { args } = await ranArgs({ keeps: [path.join(home, '.claude')] });
+    const at = args.indexOf('--bind');
+    expect(args.slice(at, at + 3)).toEqual(['--bind', path.join(home, '.claude'), path.join(home, '.claude')]);
+    expect(shown(args)).toEqual(['koala']);
+  });
+
+  it('is shown nothing of the home at all when all of it is hidden, and may write in no cache', async () => {
+    await inHome('notes/todo.md', '.npm/');
+    const { args } = await ranArgs({ hides: ['~'] });
+    expect(shown(args)).toEqual([]);
+    expect(pairs(args, '--bind')).toEqual([workspace]);
+  });
+
+  it('may not write in a folder on the PATH that its sign-in folder holds', async () => {
+    await inHome('.claude/local/bin/claude', '.claude/credentials.json');
+    const { args } = await ranArgs({ keeps: [path.join(home, '.claude')] }, { PATH: `/usr/bin:/bin:${path.join(home, '.claude/local/bin')}` });
+    const at = args.lastIndexOf(path.join(home, '.claude/local'));
+    expect(args.slice(at - 2, at + 1)).toEqual(['--ro-bind', path.join(home, '.claude/local'), path.join(home, '.claude/local')]);
+    expect(at).toBeGreaterThan(args.lastIndexOf(path.join(home, '.claude')));
+  });
+
+  it('is told where the person moved a build cache, and signs none of its commits with the person\'s key', async () => {
+    const processes = recordingProcesses(() => ({}));
+    await confinedOver(processes, place({ env: { PATH: '/usr/bin:/bin', CARGO_HOME: '/data/cargo', AWS_PROFILE: 'work' } }))({ workspace, hides: [] }).run({ command: '/usr/bin/env', args: [], env: { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_VALUE_0: '0' } });
+    const { env } = processes.ran[0]!;
+    expect(env).toMatchObject({ CARGO_HOME: '/data/cargo', GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_KEY_1: 'commit.gpgSign', GIT_CONFIG_VALUE_1: 'false', GIT_CONFIG_KEY_2: 'tag.gpgSign', GIT_CONFIG_VALUE_2: 'false' });
+    expect(env).not.toHaveProperty('AWS_PROFILE');
+  });
+
+  it('can read the cloud key file named in its own environment, and not one named only in the person\'s', async () => {
+    await inHome('key.json');
+    const key = path.join(home, 'key.json');
+    expect(shown((await ranArgs({}, { GOOGLE_APPLICATION_CREDENTIALS: key })).args)).toEqual(['koala']);
+    const processes = recordingProcesses(() => ({}));
+    await confinedOver(processes, place())({ workspace, hides: [] }).run({ command: '/usr/bin/env', args: [], env: { GOOGLE_APPLICATION_CREDENTIALS: key } });
+    expect(shown(processes.ran[0]!.args)).toEqual(['key.json', 'koala']);
   });
 
   it('is shown no part of /etc that holds the cluster\'s key or sudo\'s rules, and nothing of /run or /var', async () => {
@@ -88,16 +168,22 @@ describe('a program started for an agent', () => {
 describe('a program that cannot be confined', () => {
   const failing = async (over: { command?: string; workspace?: string; processes?: ReturnType<typeof recordingProcesses> }) => {
     const processes = over.processes ?? recordingProcesses(() => ({}));
-    const running = confinedOver(processes, place())({ workspace: over.workspace ?? workspace }).start({ command: over.command ?? '/usr/bin/env', args: [] });
+    const running = confinedOver(processes, place())({ workspace: over.workspace ?? workspace, hides: [] }).start({ command: over.command ?? '/usr/bin/env', args: [] });
     const failure = await running.ended.catch((err: unknown) => err);
     expect(failure).toBeInstanceOf(ProcessNotStarted);
     await expect(running.exited).rejects.toThrow((failure as Error).message);
     return { failure: failure as ProcessNotStarted, processes };
   };
 
+  it('is never started in a folder the person hid, and says so', async () => {
+    const processes = recordingProcesses(() => ({}));
+    await expect(confinedOver(processes, place())({ workspace, hides: ['~/koala'] }).run({ command: '/usr/bin/env', args: [] })).rejects.toThrow(`${workspace} is in ${path.join(home, 'koala')}, which you hid on this machine under Machines, so nothing is started there`);
+    expect(processes.ran).toEqual([]);
+  });
+
   it('is never started when bubblewrap is not on the machine, and says so', async () => {
     const { failure, processes } = await failing({ processes: recordingProcesses(() => undefined) });
-    expect(failure.message).toContain('bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it');
+    expect(failure.message).toContain('bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it; Machines says how to install it');
     expect(processes.ran.map((run) => run.command)).toEqual([BWRAP]);
   });
 
@@ -113,9 +199,9 @@ describe('a program that cannot be confined', () => {
     const processes = recordingProcesses(() => ({}));
     const within = path.join(home, 'koala');
     const linked = path.join(within, 'linked');
-    await expect(confinedOver(processes, place())({ workspace: linked, within }).run({ command: '/usr/bin/env', args: [] })).rejects.toThrow(`${linked} leads out of ${within}`);
+    await expect(confinedOver(processes, place())({ workspace: linked, within, hides: [] }).run({ command: '/usr/bin/env', args: [] })).rejects.toThrow(`${linked} leads out of ${within}`);
     expect(processes.ran).toEqual([]);
-    await confinedOver(processes, place())({ workspace, within }).run({ command: '/usr/bin/env', args: [] });
+    await confinedOver(processes, place())({ workspace, within, hides: [] }).run({ command: '/usr/bin/env', args: [] });
     expect(processes.ran).toHaveLength(1);
   });
 
@@ -140,7 +226,7 @@ describe('stopping a program started for an agent', () => {
       follow: () => { throw new Error('nothing is followed here'); },
       start: (): Followed => ({ pid: 40, stop: (signal) => { outer.push(signal ?? 'SIGKILL'); }, exited: ended.then(({ code }) => ({ code })), ended }),
     };
-    const followed = confinedOver(base, place({ childrenOf, signal: (pid, signal) => { inner.push([pid, signal]); } }))({ workspace }).start({ command: '/usr/bin/env', args: [] });
+    const followed = confinedOver(base, place({ childrenOf, signal: (pid, signal) => { inner.push([pid, signal]); } }))({ workspace, hides: [] }).start({ command: '/usr/bin/env', args: [] });
     return { followed, outer, inner, end };
   };
 

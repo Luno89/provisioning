@@ -2,9 +2,15 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PORT_EVIDENCE_FILE, againCommand, heldCommand, keepPortEvidence, scanned } from './port-evidence.js';
+import { PORT_EVIDENCE_FILE, againCommand, heldCommand, keepPortEvidence, rootPublicPorts, scanned } from './port-evidence.js';
 
 const EVIDENCE = 'KOALA_EVIDENCE_DIR';
+
+describe('the ports root opens to anyone', () => {
+  it('are the ones root\'s own scripts name, so the rehearsal and root\'s watch expect the same', () => {
+    expect(rootPublicPorts()).toEqual([22, 443]);
+  });
+});
 
 describe('what a port scan says', () => {
   it('reads each port as answered, with the address it was reached from and how long it took, or closed with why', () => {

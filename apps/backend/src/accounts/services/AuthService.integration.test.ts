@@ -3,14 +3,15 @@ import { AuthService as KeyedAuthService } from './AuthService.js';
 import { hashPassword } from '../../platform/lib/auth.js';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
+import { securityOver } from '../testing/security.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 
 const fresh = await emptiedEachTime();
 const CODE_KEY = 'the-data-key-codes-are-kept-with';
 
 class AuthService extends KeyedAuthService {
-  constructor(db: MongoDB, options: Omit<ConstructorParameters<typeof KeyedAuthService>[1], 'codeKey'> = {}) {
-    super(db, { codeKey: CODE_KEY, ...options });
+  constructor(db: MongoDB, options: Partial<ConstructorParameters<typeof KeyedAuthService>[1]> = {}) {
+    super(db, { codeKey: CODE_KEY, security: undefined, happenings: undefined, ...options });
   }
 }
 
@@ -81,26 +82,26 @@ describe('AuthService', () => {
   });
 
   it('locks an account after ten wrong passwords from strangers, tells its person once by email and push, and keeps the locked browser\'s own count apart', async () => {
-    const mailed: Array<{ to: string; subject: string; text: string }> = [];
-    const pushed: Array<{ ownerId: string; title: string; body: string }> = [];
+    const mailed = async () => (await dbMock.accounts.securityMails()).map((mail) => ({ to: mail.to, kind: mail.event.kind, address: mail.event.address }));
+    const pushed:Array<{ ownerId: string; title: string; body: string }> = [];
     let toldByPush!: () => void;
     const pushedOnce = new Promise<void>((done) => { toldByPush = done; });
     const authService = new AuthService(dbMock, {
-      mail: { available: () => ({ ok: true as const }), toAddress: async (to, message) => { mailed.push({ to, subject: message.subject, text: message.text ?? '' }); } },
+      ...securityOver(dbMock),
       push: { toPerson: async (ownerId, message) => { pushed.push({ ownerId, ...message }); toldByPush(); return 1; } },
     });
     const user = someone('user-7', { twoFactorEnabled: false, passwordHash: await hashPassword('the-real-password-1') });
+    await dbMock.accounts.saveUser(user);
     const answers: string[] = [];
-    for (let n = 0; n < 11; n += 1) answers.push((await authService.checkPassword(user.email, user, 'not-the-password-1', undefined, '198.51.100.4')).kind);
+    for (let n = 0; n < 11; n += 1) answers.push((await authService.checkPassword(user.email, user, 'not-the-password-1', undefined, { address: '198.51.100.4' })).kind);
     expect(answers.slice(0, 10)).toEqual(Array(10).fill('wrong'));
     expect(answers[10]).toBe('locked');
     await pushedOnce;
-    expect(mailed).toEqual([expect.objectContaining({ to: 'user-7@example.com', subject: 'Your Koala account is locked to other browsers' })]);
-    expect(mailed[0]!.text).toContain('10 times from 198.51.100.4');
+    expect(await mailed()).toEqual([{ to: 'user-7@example.com', kind: 'password-locked', address: '198.51.100.4' }]);
     expect(pushed).toEqual([expect.objectContaining({ ownerId: 'user-7', title: 'Your account is locked to other browsers' })]);
     expect(await authService.checkPassword(user.email, user, 'the-real-password-1', { account: user.email, id: 'own-browser' })).toEqual({ kind: 'ok' });
     for (let n = 0; n < 10; n += 1) await authService.checkPassword(user.email, user, 'not-the-password-1', { account: user.email, id: 'own-browser' });
-    expect(mailed).toHaveLength(1);
+    expect(await mailed()).toHaveLength(1);
     expect(pushed).toHaveLength(1);
   });
 

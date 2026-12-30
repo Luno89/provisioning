@@ -10,7 +10,7 @@ import { seededAgents, seededProcedures } from '../../extensions/seeds.js';
 
 const quiet = { validateStatus: () => true };
 
-type AgentView = { slug: string; mine: boolean; image?: unknown };
+type AgentView = { slug: string; mine: boolean; version: string; contentName: string; image?: unknown };
 type Answer = { agents: AgentView[]; agent: AgentView; problems: string[]; error: string };
 
 const PROCEDURES = seededProcedures();
@@ -34,11 +34,7 @@ const harness = (): Promise<Harness> => mountRouter({
   prefix: '/api/agents',
   router: (db) => agentsRouter({
     agents: new AgentService({
-      agents: directoryFromDatabase(db.engine),
-      records: {
-        save: (record) => db.engine.saveEnginePersona(record),
-        remove: (ownerId, slug) => db.engine.deleteEnginePersona(ownerId, slug),
-      },
+      agents: directoryFromDatabase(db),
       tools: async () => [...ENGINE_TOOL_SEEDS],
       procedures: async () => PROCEDURES,
       images: {
@@ -105,7 +101,8 @@ describe('the agents API', () => {
 
   it('deletes your copy, leaving the built-in, and refuses to delete one that was never yours', async () => {
     const { url, close } = await harness();
-    await axios.put(`${url('/api/agents/research')}`, { ...seededAgents().find((one) => one.slug === 'research')!, prompt: 'Mine.' });
+    const { contentName } = (await axios.get<Answer>(url('/api/agents/research'))).data.agent;
+    await axios.put(url(`/api/agents/research?from=${contentName}`), { ...seededAgents().find((one) => one.slug === 'research')!, prompt: 'Mine.' });
 
     const removed = await axios.delete(`${url('/api/agents/research')}`);
     const after = await axios.get<Answer>(`${url('/api/agents/research')}`);
@@ -115,5 +112,27 @@ describe('the agents API', () => {
     expect(removed.status).toBe(200);
     expect(after.data.agent).toMatchObject({ mine: false });
     expect(again.status).toBe(404);
+  });
+
+  it('refuses a save made from an older version, and keeps every version to open, compare and restore', async () => {
+    const { url, close } = await harness();
+    const first = (await axios.put<Answer>(url('/api/agents/digger'), digger())).data.agent;
+    await axios.put(url(`/api/agents/digger?from=${first.contentName}`), digger({ prompt: 'You dig deeper.' }));
+
+    const stale = await axios.put(url(`/api/agents/digger?from=${first.contentName}`), digger({ prompt: 'Mine.' }), quiet);
+    const listed = await axios.get<{ versions: { number: number }[] }>(url('/api/agents/digger/versions'));
+    const opened = await axios.get(url(`/api/agents/digger/versions/${first.contentName}`));
+    const compared = await axios.get(url('/api/agents/digger/versions/compare?before=1&after=2'));
+    await axios.delete(url('/api/agents/digger'));
+    const deleted = await axios.get<{ deleted: unknown[] }>(url('/api/agents'));
+    const restored = await axios.post<Answer>(url('/api/agents/digger/versions/1/restore'));
+    await close();
+
+    expect(stale).toMatchObject({ status: 409, data: { newest: { number: 2 }, since: [{ number: 2, by: { kind: 'person', id: TEST_USER.id } }] } });
+    expect(listed.data.versions.map((version) => version.number)).toEqual([2, 1]);
+    expect(opened.data).toMatchObject({ version: { number: 1 }, contents: { prompt: 'You dig.' } });
+    expect(compared.data).toMatchObject({ changed: ['The prompt: 1 line added, 1 line removed'] });
+    expect(deleted.data.deleted).toMatchObject([{ id: 'digger', last: 2 }]);
+    expect(restored.data.agent).toMatchObject({ version: '3', contentName: first.contentName });
   });
 });

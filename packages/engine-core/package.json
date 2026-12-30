@@ -71,6 +71,10 @@
       "types": "./src/web-pages.ts",
       "default": "./src/web-pages.ts"
     },
+    "./canonical": {
+      "types": "./src/canonical.ts",
+      "default": "./src/canonical.ts"
+    },
     "./downloaded-models": {
       "types": "./src/downloaded-models.ts",
       "default": "./src/downloaded-models.ts"

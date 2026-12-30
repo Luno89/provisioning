@@ -2,7 +2,9 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { DO_ONE_TASK_V2, type ProcedureDrawing } from '@koala/agent-engine/procedure'
 import { getRunDrawing, getWorkedBy, listStoryEndings, type RunDrawing, type WorkedBy } from './story-reads'
 import { getProcedure, listProcedures } from '../../engine/api/procedures'
+import { listVersions, openVersion } from '../../engine/api/definition-versions'
 import { readDocument } from '../../engine/api/documents'
+import { getRunUsed } from '../../engine/api/engine'
 import type { RunEnding } from '../../engine'
 import type { StoryReads, WorkedBy as BackendWorkedBy } from '../../../../../backend/src/projects/services/StoryReads'
 import { ownersPeople } from '../../../test/backend/projects'
@@ -24,7 +26,7 @@ for (const [project, tree] of [[shop, 't-shop'], [books, 't-books']] as const) {
   await backend.db.projects.saveBranch({ id: `b-${tree}`, ownerId: OWNER, treeId: tree, title: 'epic', createdAt: 't', updatedAt: 't' })
   await backend.db.projects.saveLeaf({ id: `l-${tree}`, ownerId: OWNER, branchId: `b-${tree}`, title: 'story', status: 'succeeded', claim: { evidence: 'x', commit: 'c'.repeat(40), files: ['answer.md'], at: 't' }, createdAt: 't', updatedAt: 't' })
 }
-await side.temporal.starter.start('AgentRunWorkflow', { workflowId: RUN, owner: OWNER, taskQueue: 'engine', memo: {}, args: [{ ticket: { runId: RUN, ownerId: OWNER }, procedure: DO_ONE_TASK_V2, inputs: {} }] } as never)
+await side.runs.start({ ownerId: OWNER, agentSlug: 'executor', procedureId: DO_ONE_TASK_V2.id, runId: RUN, message: 'Do the story.', startedBy: 'person' })
 await backend.db.engine.saveRunEnded({ runId: RUN, ownerId: OWNER, ended: { how: 'finished', at: 't' } } as never)
 
 describe('what works a project\'s stories, as its board reads it', () => {
@@ -37,6 +39,15 @@ describe('what works a project\'s stories, as its board reads it', () => {
     expect(await getWorkedBy('t-shop')).toMatchObject({ agent: { slug: expect.any(String) as string }, procedure: { id: expect.any(String) as string, name: expect.any(String) as string } })
     await expect(getProcedure(DO_ONE_TASK_V2.id)).rejects.toMatchObject({ response: { status: 403 } })
     await expect(listProcedures()).rejects.toMatchObject({ response: { status: 403 } })
+  })
+
+  it('opens to them no version of the agent or the procedure, nor which versions the run used', async () => {
+    await backend.signInOn({ id: shop, name: 'Shop' }, 'di@example.com')
+    for (const [kind, id] of [['agent', 'executor'], ['procedure', DO_ONE_TASK_V2.id]] as const) {
+      await expect(listVersions(kind, id)).rejects.toMatchObject({ response: { status: 403 } })
+      await expect(openVersion(kind, id, '1')).rejects.toMatchObject({ response: { status: 403 } })
+    }
+    await expect(getRunUsed(RUN)).rejects.toMatchObject({ response: { status: 403 } })
   })
 
   it('has nothing of a project the person is not on, and no file a story of theirs did not write', async () => {
@@ -52,6 +63,7 @@ describe('what works a project\'s stories, as its board reads it', () => {
     await backend.signIn()
     const drawing = await getRunDrawing(TURN, RUN)
     expect(drawing.withheld).toBe(false)
-    expect(drawing.procedure).toEqual(DO_ONE_TASK_V2)
+    expect(drawing.procedure.nodes).toEqual(DO_ONE_TASK_V2.nodes)
+    expect(drawing.procedure.flow).toEqual(DO_ONE_TASK_V2.flow)
   })
 })

@@ -9,7 +9,7 @@ import type { BoundConversation } from '../conversation-binding.js';
 import { machineChoiceId, type MachineChoice } from '@koala/agent-engine/procedure';
 import type { ProcedureRunInput, RunTicket } from '../temporal/contracts.js';
 import type { Principal } from '../../platform/index.js';
-import type { GrantRequest, GrantStartedBy, TalkRemembered } from '../../engine/index.js';
+import type { GrantRequest, GrantStartedBy, RunCopies, TalkRemembered } from '../../engine/index.js';
 
 export interface WorkflowStarter {
   start(
@@ -83,6 +83,7 @@ export { UnknownAgentError };
 
 export interface RunStarterOptions {
   registry: AgentRegistry;
+  copies: Pick<RunCopies, 'take' | 'keepForRun'>;
   principal: (ownerId: string) => Promise<Principal>;
   grants: { issue(request: GrantRequest): Promise<{ id: string }>; withdraw(id: string): Promise<void> };
   workflows: () => WorkflowStarter | undefined;
@@ -140,6 +141,8 @@ export function createRunStarter(options: RunStarterOptions) {
       const modelId = runnable.machine ? machineChoiceId(runnable.machine) : request.modelId;
 
       const runId = request.runId ?? newRunId();
+      const { copy, contentNames, procedure } = await options.copies.take({ ownerId: request.ownerId, registry: options.registry, runnable, ...(request.conversationId ? { conversationId: request.conversationId } : {}) });
+      await options.copies.keepForRun({ runId, ownerId: request.ownerId, copy, agentSlug: request.agentSlug, procedureId: procedure.id });
 
       const principal = request.asker ?? await options.principal(request.ownerId);
       const askedBy = request.asker && request.asker.id !== request.ownerId ? request.asker.id : undefined;
@@ -172,6 +175,7 @@ export function createRunStarter(options: RunStarterOptions) {
         ...(runnable.inPlace ? { inPlace: true } : {}),
         ...(request.modelReach ? { modelReach: request.modelReach } : {}),
         ...(request.sampling ? { sampling: request.sampling } : {}),
+        copy,
       };
 
       const given = Object.fromEntries(Object.entries(request.inputs ?? {})
@@ -179,7 +183,8 @@ export function createRunStarter(options: RunStarterOptions) {
 
       const input: ProcedureRunInput = {
         ticket,
-        procedure: runnable.procedure,
+        procedure,
+        contentNames,
         inputs: {
           ...given,
           ...(bound ?? {}),

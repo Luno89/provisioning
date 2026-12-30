@@ -11,7 +11,7 @@ export type GoTo = { url: string } | { waiting: string };
 
 export const projectPath = (projectId: string): string => apiPath`/projects/${projectId}`;
 
-export type RootPage = 'remove-account' | 'projects-on';
+export type RootPage = 'remove-account' | 'projects-on' | 'account';
 
 export class IdentityService {
   constructor(

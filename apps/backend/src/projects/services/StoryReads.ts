@@ -1,6 +1,5 @@
 import { drawingOf, withoutWording, type GroupDefinition, type HostOperation, type Procedure, type ProcedureDrawing } from '@koala/agent-engine/procedure';
 import type { DocumentRead, EngineStore } from '../../engine/index.js';
-import { workflowOfRun } from '../../platform/index.js';
 import type { AgentRegistry } from '../../engine-host/index.js';
 import { treeWorkspaceRunId } from '../../engine-host/sandboxes/workspace-repos.js';
 import type { Leaf } from '../lib/leaves.js';
@@ -9,7 +8,7 @@ import { groveAgentOf, resolveTreeType, type TreeTypeSpec } from '../lib/tree-ty
 type RunEnding = Awaited<ReturnType<EngineStore['getRunEndings']>>[number];
 
 export interface StoryReadsDeps {
-  startedWith(workflowId: string): Promise<unknown[] | undefined>;
+  procedureOfRun(ownerId: string, runId: string): Promise<Procedure | undefined>;
   vocabulary(ownerId: string): Promise<readonly { operations?: readonly HostOperation[] | undefined; groups?: readonly GroupDefinition[] | undefined }[]>;
   endings(ownerId: string, runIds: readonly string[]): Promise<RunEnding[]>;
   documents: { read(ownerId: string, workspace: string, path: string, at?: string): Promise<DocumentRead> };
@@ -28,14 +27,8 @@ export const runInTurn = (turnId: string, runId: string): boolean => runId === t
 export class StoryReads {
   constructor(private readonly deps: StoryReadsDeps) {}
 
-  private async procedureRun(ownerId: string, runId: string): Promise<Procedure | undefined> {
-    const [given] = await this.deps.startedWith(workflowOfRun(runId)) ?? [];
-    const input = given as { ticket?: { runId?: string; ownerId?: string }; procedure?: Procedure } | undefined;
-    return input?.ticket?.runId === runId && input.ticket.ownerId === ownerId ? input.procedure : undefined;
-  }
-
   async drawing(ownerId: string, runId: string, asOwner: boolean): Promise<ProcedureDrawing | undefined> {
-    const procedure = await this.procedureRun(ownerId, runId);
+    const procedure = await this.deps.procedureOfRun(ownerId, runId);
     if (!procedure) return undefined;
     const vocabulary = await this.deps.vocabulary(ownerId);
     const drawing = drawingOf(procedure, { operations: vocabulary.flatMap((one) => one.operations ?? []), groups: vocabulary.flatMap((one) => one.groups ?? []) });

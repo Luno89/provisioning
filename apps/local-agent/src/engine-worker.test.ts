@@ -37,6 +37,7 @@ beforeEach(() => {
 const options = (ready: string[], said: string[] = []): DeviceWorkerOptions => ({
   rootDir: '/home/ada/koala',
   deviceId: 'device-1',
+  hides: async () => [],
   address: 'koala.test:7233',
   tls: { ca: 'the install\'s own CA', serverName: 'temporal.koala.test' },
   token: 'access-1',

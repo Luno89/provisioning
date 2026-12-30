@@ -6,12 +6,7 @@ import McpServerExplorer from './McpServerExplorer'
 const params = vi.hoisted(() => ({ id: undefined as string | undefined, part: undefined as string | undefined }))
 const calls = vi.hoisted(() => ({ add: [] as unknown[], save: [] as unknown[], capture: [] as unknown[], agent: [] as unknown[] }))
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => params,
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params: linked }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params))
 
 const RUNS = { where: 'workspace' as const, install: [{ via: 'npm' as const, packages: ['@playwright/mcp'] }], start: 'playwright-mcp', port: 8931 }
 const SERVERS = [

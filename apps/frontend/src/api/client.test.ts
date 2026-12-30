@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { api, errorMessage, API_BASE, backendAddress, noneWhenMissing } from './client'
+import { api, errorMessage, everythingWrong, API_BASE, backendAddress, noneWhenMissing } from './client'
 
 describe('the shared api client', () => {
   it('carries credentials, so no call site has to remember to', () => {
@@ -31,6 +31,18 @@ describe('errorMessage', () => {
     expect(errorMessage(null)).toBe('Something went wrong.')
     expect(errorMessage({})).toBe('Something went wrong.')
     expect(errorMessage({ response: {} })).toBe('Something went wrong.')
+  })
+})
+
+describe('everythingWrong', () => {
+  it('says why something was refused and then each problem the server found', () => {
+    expect(everythingWrong({ response: { data: { error: 'The agent does not hold together', problems: ['it has no name', 'it has no prompt'] } } }))
+      .toEqual(['The agent does not hold together', 'it has no name', 'it has no prompt'])
+  })
+
+  it('is the message alone when the server listed no problems, or never answered', () => {
+    expect(everythingWrong({ response: { data: { error: 'Not today' } } })).toEqual(['Not today'])
+    expect(everythingWrong(new Error('Network Error'))).toEqual(['Network Error'])
   })
 })
 

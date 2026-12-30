@@ -33,7 +33,7 @@ export function MachineNow({ machine, measured }: { machine: MachineCard; measur
       {device?.online && device.agentsConfined && (
         <span
           className="inline-flex items-center gap-1 rounded border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400"
-          title="Coding agents and Koala's commands on this machine run inside bubblewrap: each reaches its own workspace and an agent its own sign-in folder, not your other files nor the machine's cluster"
+          title="Coding agents and Koala's commands on this machine run inside bubblewrap: each writes only its own workspace, an agent's own sign-in folder and your build caches, reads the rest of your home but the places hidden under Coding agents, and never reaches the machine's cluster"
         >
           <ShieldCheck size={10} /> in bubblewrap
         </span>

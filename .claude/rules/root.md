@@ -29,4 +29,8 @@ paths:
 - Headscale's tracked settings file stays as v2026.12.18 had it, since roots installed then edited it in place; a root gets its
   mesh address from `MESH_DOMAIN` in its compose settings, and a check of that address asks Headscale what it serves, never the
   file or the container's environment.
+- **Root's watch tells the operator itself**, by root's own mail server, never through root's backend. Anything Koala changes on
+  root outside `update.sh` has the watch record it, a port Koala opens is named in `listening.sh`, and what it tells is names and
+  paths, never contents.
+- A route whose path carries a credential is masked in the Caddyfile's logs, and no log of root's holds a query or a header.
 - Koala keeps no GitHub token.

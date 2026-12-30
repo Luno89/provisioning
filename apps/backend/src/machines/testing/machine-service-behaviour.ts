@@ -191,6 +191,37 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
     });
   });
 
+  describe('what of a home the agents of a machine reach', () => {
+    it('is shown as the machine last said it, and not at all once it says it runs none', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
+      const machines = service();
+      const reach = { hidden: ['~/.ssh'], writable: ['~/.npm'] };
+      await machines.recordAgents('mine', { confined: true, agents: [], reach });
+      expect((await machines.list('bo'))[0]).toMatchObject({ agentsReach: reach, hiddenFolders: [] });
+      await machines.recordAgents('mine', { refused: 'bubblewrap is not installed here', agents: [] });
+      expect((await machines.list('bo'))[0]).not.toHaveProperty('agentsReach');
+    });
+
+    it('leaves out the folders the person hides, which are kept, handed to the machine and told to it at once', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
+      const machines = service();
+      expect(await machines.setHiddenFolders('bo', 'mine', ['~/clients/', '~/clients'])).toMatchObject({ ok: true, value: { hiddenFolders: ['~/clients'] } });
+      expect(devices.tell).toHaveBeenCalledWith('mine', 'agents:changed');
+      expect(await machines.agentSettings('mine')).toEqual({ manual: [], signIns: {}, hiddenFolders: ['~/clients'] });
+      expect((await machines.list('bo'))[0]?.hiddenFolders).toEqual(['~/clients']);
+      expect(await machines.setHiddenFolders('bo', 'mine', [])).toMatchObject({ ok: true, value: { hiddenFolders: [] } });
+    });
+
+    it('is changed by its owner alone, and never to hide what every program needs', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
+      const machines = service();
+      expect(await machines.setHiddenFolders('cy', 'mine', ['~/clients'])).toEqual({ ok: false, status: 404, error: 'no such machine' });
+      expect(await machines.setHiddenFolders('bo', 'mine', ['/usr'])).toEqual({ ok: false, status: 400, error: '/usr cannot be hidden: every program on the machine needs it' });
+      expect(devices.tell).not.toHaveBeenCalled();
+      expect((await stored('mine'))?.hiddenFolders).toBeUndefined();
+    });
+  });
+
   describe('choosing how an agent signs in on a machine', () => {
     const signsIn = () => device({ id: 'mine', name: 'desk', agents: [
       { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }], noSession: 'Authentication required' },
@@ -204,8 +235,8 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
       expect(await machines.setAgentSignIn('bo', 'mine', 'antigravity', 'oauth-personal')).toMatchObject({ ok: true, value: { agentSignIns: { antigravity: 'oauth-personal' } } });
       expect(devices.tell).toHaveBeenCalledWith('mine', 'agents:changed');
       expect((await machines.list('bo'))[0]?.agentSignIns).toEqual({ antigravity: 'oauth-personal' });
-      expect(await machines.agentSettings('mine')).toEqual({ manual: [], signIns: { antigravity: 'oauth-personal' } });
-      expect(await machines.agentSettings('gone')).toEqual({ manual: [], signIns: {} });
+      expect(await machines.agentSettings('mine')).toEqual({ manual: [], signIns: { antigravity: 'oauth-personal' }, hiddenFolders: [] });
+      expect(await machines.agentSettings('gone')).toEqual({ manual: [], signIns: {}, hiddenFolders: [] });
       devices.status.mockReturnValue({ online: true });
       expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'antigravity' })).toBeUndefined();
     });
@@ -256,9 +287,10 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
   describe('machines come and go through root', () => {
     it('makes the command and removes a machine through the account side', async () => {
       accounts.createJoinCode.calledWith('bo').mockResolvedValue({ code: 'c', command: 'curl root', expiresAt: 'then' });
-      accounts.remove.calledWith('bo', 'mine').mockResolvedValue(true);
+      accounts.remove.mockResolvedValue(true);
       expect(await service().createJoinCode('bo')).toEqual({ code: 'c', command: 'curl root', expiresAt: 'then' });
-      expect(await service().remove('bo', 'mine')).toBe(true);
+      expect(await service().remove('bo', 'mine', { address: '203.0.113.4' })).toBe(true);
+      expect(accounts.remove).toHaveBeenCalledWith('bo', 'mine', { address: '203.0.113.4' });
     });
 
     it('says which projects go with a machine of the person\'s, and nothing of someone else\'s machine', async () => {

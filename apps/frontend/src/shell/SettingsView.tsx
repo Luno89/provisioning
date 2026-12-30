@@ -1,5 +1,5 @@
 import { settingsHash, settingsSectionsFor, useCan, useShellStore, type SettingsSection } from '../features/platform';
-import { ChangePassword, DeleteAccount, TwoFactorSettings } from '../features/accounts';
+import { ChangePassword, DeleteAccount, Security, TwoFactorSettings } from '../features/accounts';
 import { People } from '../features/accounts';
 import { Invites } from '../features/accounts';
 import { InstanceAddresses } from '../features/accounts';
@@ -7,7 +7,7 @@ import { InstanceUpdates, InstanceWatch } from '../features/instances';
 import { Notifications } from '../features/accounts';
 import { OtherSessions, SignedInSessions } from '../features/accounts';
 import { OwnFiles } from '../features/files'
-import { KoalaPeople } from '../features/projects'
+import { CollaboratorSignIns, KoalaPeople } from '../features/projects'
 import { CloudAccounts, DriveConnection, GoogleDriveCard, KoalaSection, ProvisioningCard } from '../features/infrastructure';
 import { KoalaMachine } from '../features/machines';
 import { ModelProviders } from '../features/models';
@@ -56,6 +56,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
                   <TwoFactorSettings />
                   <SignedInSessions />
                   <OtherSessions />
+                  <Security />
                   <DeleteAccount />
                 </>
               )}
@@ -71,6 +72,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
               {section === 'people' && (
                 <>
                   {can('manage-people') && <KoalaPeople />}
+                  {can('manage-people') && <CollaboratorSignIns />}
                   {can('manage-accounts') && <People />}
                   {can('manage-accounts') && <Invites />}
                 </>

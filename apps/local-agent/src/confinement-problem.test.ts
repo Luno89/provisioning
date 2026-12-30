@@ -44,7 +44,7 @@ describe('whether this machine can confine what an agent runs', () => {
   it('says AppArmor keeps bubblewrap from working, and that running the join again lets it', async () => {
     const { problem } = await check(refused, { '/etc/os-release': UBUNTU, [USERNS_FILES.appArmor]: '1\n' });
     expect(problem).toContain('AppArmor keeps bubblewrap from making a sandbox here (bwrap: setting up uid map: Permission denied)');
-    expect(problem).toContain('run the command from My Machines again');
+    expect(problem).toContain('run the command from Machines again');
   });
 
   it('says user namespaces are turned off, with the command that turns them on', async () => {

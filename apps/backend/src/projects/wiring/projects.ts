@@ -8,7 +8,7 @@ import { PROJECT_REMOVAL_PROGRESS_QUERY, type ProjectRemovalStep } from '../lib/
 import { ProjectRepoService } from '../services/ProjectRepoService.js';
 import { ProjectChannelService } from '../services/ProjectChannelService.js';
 import { ItemChatService } from '../services/ItemChatService.js';
-import { ConversationNoticeService, type DocumentService, type WorkspaceBuildService, type extensionServiceFor } from '../../engine/index.js';
+import { ConversationNoticeService, type DocumentService, type RunCopies, type WorkspaceBuildService, type extensionServiceFor } from '../../engine/index.js';
 import { projectSecretsFor } from '../services/ProjectSecretsService.js';
 import { TreeHomeService } from '../services/TreeHomeService.js';
 import { ProjectRemovalService, temporalPurges, type RestoredNeeds } from '../services/ProjectRemovalService.js';
@@ -174,6 +174,7 @@ export interface ProjectsWiringDeps {
   presence: ProjectPresence;
   designFiles: DesignFiles;
   documents: Pick<DocumentService, 'read'>;
+  runCopies: Pick<RunCopies, 'procedureOfRun'>;
 }
 
 export interface ProjectsWiring {
@@ -287,7 +288,7 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   tenant.use('/api/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }));
   tenant.use('/api', boardRouter({ db: db.projects, items: new GroveItemService({ store: db.projects }), projectReach: deps.projectReach, changed: notifyGroveChanged(io) }));
   const storyReads = new StoryReads({
-    startedWith: (workflowId) => temporalBridge.startedWith(workflowId),
+    procedureOfRun: (ownerId, runId) => deps.runCopies.procedureOfRun(ownerId, runId),
     vocabulary: async (ownerId) => (await deps.extensions.list(ownerId)).map((state) => state.extension),
     endings: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds),
     documents: deps.documents,

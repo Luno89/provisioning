@@ -97,7 +97,7 @@ describe('the browsers an account has signed in on', () => {
     const browser = await set.known(requestWith(cookie));
     const req = Object.assign(requestWith(cookie, { password: 'the-password', code: ' 123456 ' }), { user, session: { confirmation: { proof: 'a-fresh-sign-in', until: 1 } } });
     expect(await set.confirmed(req)).toEqual({ status: 403, error: 'Enter your password to do this' });
-    expect(authService.confirmProblem).toHaveBeenCalledWith(user, { password: 'the-password', code: '123456' }, browser, '198.51.100.4');
+    expect(authService.confirmProblem).toHaveBeenCalledWith(user, { password: 'the-password', code: '123456' }, browser, { address: '198.51.100.4' });
     expect(authService.rootSignInProblem).not.toHaveBeenCalled();
   });
 

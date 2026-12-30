@@ -90,7 +90,7 @@ import { testClusterAccess } from '../../../../backend/src/infrastructure/testin
 import { releaseDecider } from '../../../../backend/src/releases/services/release-decider'
 import { changesIn } from '../../../../backend/src/releases/services/repo-changes'
 import { testDataDir } from '../../../../backend/src/platform/testing/data-dir'
-import { runsActingAsTheirOwner } from '../../../../backend/src/engine/testing/run-grants'
+import { copiesIn, runsActingAsTheirOwner } from '../../../../backend/src/engine/testing/run-grants'
 import { DependencyStates } from '../../../../backend/src/platform/services/DependencyStates'
 
 export interface PaperWorkflow {
@@ -243,7 +243,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   await bridge.start()
   const gitea = outsideThisTier<GiteaService>('Gitea')
   const extensions = extensionServiceFor(db)
-  const agents = directoryFromDatabase(db.engine, { hidden: (ownerId) => extensions.hidden(ownerId) })
+  const agents = directoryFromDatabase(db, { hidden: (ownerId) => extensions.hidden(ownerId) })
   const registry = createStoredAgentRegistry({
     agents,
     procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
@@ -252,8 +252,10 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     accountDefault: async (ownerId) => accountDefaultOf(await db.accounts.getUserById(ownerId)),
   })
   const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(site.io) })
+  const copies = copiesIn(db.engine)
   const runs = createRunStarter({
     ...runsActingAsTheirOwner(),
+    copies,
     registry,
     turns,
     workflows: () => temporal.starter,
@@ -356,7 +358,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   api.use('/', storyReadsRouter({
     db: db.projects,
     reads: new StoryReads({
-      startedWith: (workflowId) => bridge.startedWith(workflowId),
+      procedureOfRun: (ownerId, runId) => copies.procedureOfRun(ownerId, runId),
       vocabulary: async (ownerId) => (await extensions.list(ownerId)).map((state) => state.extension),
       endings: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds),
       documents: outsideThisTier<DocumentService>('Gitea'),

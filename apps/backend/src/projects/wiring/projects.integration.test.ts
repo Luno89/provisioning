@@ -146,7 +146,7 @@ describe('a tree on an instance, for its owner', () => {
 
   it('is drawn from the copy of the procedure its run was started with, whatever is saved since, and names what works it', async () => {
     const asks = { ...ASKS_A_PERSON, id: 'asks-first', name: 'Asks first' };
-    said(await api(`/procedures/${asks.id}`, 'PUT', asks), 200);
+    const { contentName } = said(await api<{ contentName: string }>(`/procedures/${asks.id}`, 'PUT', asks), 200);
     said(await api('/agents/first-asker', 'PUT', { ...ASKER, slug: 'first-asker', name: 'First asker', procedure: asks.id }), 200);
     await koala.db.projects.saveTreeType({ id: 'drawn-shop', ownerId: OWNER, label: 'A drawn shop', summary: 'It asks first.', language: 'node', produces: 'service', doneMeans: 'It sells.', files: [], agent: 'first-asker' });
     const tree = await treeOf('Drawn scales', 'drawn-shop');
@@ -155,7 +155,7 @@ describe('a tree on an instance, for its owner', () => {
 
     const turnId = await asksOnce(tree);
     const later = { ...asks, version: '2', nodes: asks.nodes.map((node) => (node.id === 'ask' ? { ...node, settings: { prompt: 'Something else?' } } : node)) };
-    said(await api(`/procedures/${asks.id}`, 'PUT', later), 200);
+    said(await api(`/procedures/${asks.id}?from=${contentName}`, 'PUT', later), 200);
 
     const drawing = said(await api<{ procedure: { id: string; nodes: { id: string; settings: { prompt?: string } }[] }; withheld: boolean }>(`/turns/${turnId}/runs/${turnId}/procedure`), 200);
     expect(drawing.procedure.id).toBe('asks-first');

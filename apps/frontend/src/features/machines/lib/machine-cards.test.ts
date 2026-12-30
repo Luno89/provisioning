@@ -5,7 +5,7 @@ import type { LocalAgentDevice } from '../api'
 import { gpusSaid, machineAt, machineCards, runningSaid } from './machine-cards'
 
 const device = (id: string, name: string, more: Partial<LocalAgentDevice> = {}): LocalAgentDevice => ({
-  id, name, rootDir: '/home/me/koala', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, ...more,
+  id, name, rootDir: '/home/me/koala', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, hiddenFolders: [], ...more,
 })
 
 const cluster = (id: string, machineId: string | undefined, name = id): Cluster => ({ id, name, status: 'healthy', ...(machineId ? { machineId } : {}) })

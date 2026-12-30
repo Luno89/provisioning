@@ -16,22 +16,28 @@ import { MemoryPlatformStore } from './memory-store.js';
 
 export function memoryDatabase(): Database {
   const shared: Collections = new Map();
+  let earlier: Promise<unknown> = Promise.resolve();
   return {
     init: async () => undefined,
     close: async () => undefined,
     ping: async () => undefined,
     reportReachTo: () => undefined,
-    async transaction(work) {
-      const before = new Map([...shared].map(([name, rows]) => [name, new Map([...rows].map(([key, row]) => [key, structuredClone(row)]))]));
-      try {
-        return await work({});
-      } catch (failure) {
-        for (const [name, rows] of shared) {
-          rows.clear();
-          for (const [key, row] of before.get(name) ?? []) rows.set(key, row);
+    transaction(work) {
+      const alone = async () => {
+        const before = new Map([...shared].map(([name, rows]) => [name, new Map([...rows].map(([key, row]) => [key, structuredClone(row)]))]));
+        try {
+          return await work({});
+        } catch (failure) {
+          for (const [name, rows] of shared) {
+            rows.clear();
+            for (const [key, row] of before.get(name) ?? []) rows.set(key, row);
+          }
+          throw failure;
         }
-        throw failure;
-      }
+      };
+      const done = earlier.then(alone, alone);
+      earlier = done;
+      return done;
     },
     platform: new MemoryPlatformStore(),
     accounts: new MemoryAccountsStore(shared),

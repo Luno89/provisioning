@@ -5,14 +5,26 @@ import { ExtensionService, extensionServiceFor } from '../services/ExtensionServ
 import { INSTALLED_EXTENSIONS, platformCatalogue, platformGroups } from '../../extensions/installed.js';
 import { PROCEDURE_SCHEMA, defineGroup, type Procedure } from '@koala/agent-engine/procedure';
 import type { ProcedureSource } from '../lib/procedure-source.js';
+import { ProcedureSaves, procedureSavesFor, type ProcedureSaveStore } from '../services/ProcedureSaves.js';
 
 let db: Database;
 let service: ExtensionService;
 
+const boundStore = ({ engine }: Database): ProcedureSaveStore => ({
+  addDefinitionVersion: (version, replaces, tx) => engine.addDefinitionVersion(version, replaces, tx),
+  getDefinitionVersions: (ownerId, kind, id, tx) => engine.getDefinitionVersions(ownerId, kind, id, tx),
+  getDefinitionHeads: (ownerId, kind, tx) => engine.getDefinitionHeads(ownerId, kind, tx),
+  keepDefinitionContents: (contents, tx) => engine.keepDefinitionContents(contents, tx),
+  getDefinitionContents: (ownerId, name) => engine.getDefinitionContents(ownerId, name),
+  getProcedure: (ownerId, id, tx) => engine.getProcedure(ownerId, id, tx),
+  saveProcedure: (source, tx) => engine.saveProcedure(source, tx),
+  deleteProcedure: (ownerId, id, tx) => engine.deleteProcedure(ownerId, id, tx),
+});
+
 export function extensionServiceBehaviour(make: () => Promise<Database>): void {
   beforeEach(async () => {
     db = await make();
-    service = new ExtensionService({ store: db.engine, installed: INSTALLED_EXTENSIONS, now: () => 'now' });
+    service = new ExtensionService({ store: db.engine, saves: procedureSavesFor(db), installed: INSTALLED_EXTENSIONS, now: () => 'now' });
   });
 
   describe('an owner\'s extensions', () => {
@@ -90,6 +102,7 @@ export function extensionServiceBehaviour(make: () => Promise<Database>): void {
     beforeEach(() => {
       service = new ExtensionService({
         store: db.engine,
+        saves: procedureSavesFor(db),
         installed: INSTALLED_EXTENSIONS,
         catalogue: platformCatalogue,
         sharedGroups: platformGroups,
@@ -134,6 +147,32 @@ export function extensionServiceBehaviour(make: () => Promise<Database>): void {
       const saved = JSON.parse((await db.engine.getProcedures('u1')).find((source) => source.id === 'greeter')!.source) as Procedure;
       expect(saved.nodes.find((node) => node.id === 'shout')?.group).toBe('loud.shout@2');
       expect((await service.groups('u1')).map((group) => group.id)).toEqual(['loud.shout@1', 'loud.shout@2']);
+    });
+
+    it('makes a new numbered version of each procedure it moves on, saying which operation moved it, and keeps the one before', async () => {
+      await service.create('u1', { id: 'loud', title: 'Loud' });
+      await service.publish('u1', 'loud', 'shout', shout());
+      await db.engine.saveProcedure(using(1));
+      await service.publish('u1', 'loud', 'shout', shout());
+
+      expect(await db.engine.getProcedure('u1', 'greeter')).toMatchObject({ version: '2' });
+      const versions = await procedureSavesFor(db).versions.list({ ownerId: 'u1', kind: 'procedure', id: 'greeter' });
+      expect(versions).toMatchObject([
+        { number: 2, by: { kind: 'operation', operation: 'loud.shout@2' }, from: versions[1]?.name, changed: ['"shout" now runs loud.shout@2, and ran loud.shout@1'] },
+        { number: 1, by: { kind: 'kept' } },
+      ]);
+    });
+
+    it('publishes nothing and moves nothing when one of the procedures could not be saved', async () => {
+      await service.create('u1', { id: 'loud', title: 'Loud' });
+      await service.publish('u1', 'loud', 'shout', shout());
+      await db.engine.saveProcedure(using(1));
+      const saves = new ProcedureSaves({ store: { ...boundStore(db), saveProcedure: async () => { throw new Error('the disk is full'); } }, transaction: (work) => db.transaction(work) });
+
+      await expect(new ExtensionService({ store: db.engine, saves, installed: INSTALLED_EXTENSIONS }).publish('u1', 'loud', 'shout', shout())).rejects.toThrow('the disk is full');
+      expect((await service.groups('u1')).map((group) => group.id)).toEqual(['loud.shout@1']);
+      expect(await db.engine.getProcedure('u1', 'greeter')).toEqual(using(1));
+      expect(await procedureSavesFor(db).versions.list({ ownerId: 'u1', kind: 'procedure', id: 'greeter' })).toEqual([]);
     });
 
     it('refuses a version that would break a procedure using it, and says which', async () => {

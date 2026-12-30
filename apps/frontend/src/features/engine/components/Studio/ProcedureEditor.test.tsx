@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RESEARCH_V2, type Procedure } from '@koala/agent-engine/procedure'
@@ -24,8 +24,11 @@ const { PREPARE } = vi.hoisted(() => ({
 
 const navigate = vi.fn(async () => undefined)
 
+const blocker = vi.hoisted(() => ({ options: undefined as { shouldBlockFn: () => boolean; disabled: boolean } | undefined }))
+
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
+  useBlocker: (options: { shouldBlockFn: () => boolean; disabled: boolean }) => { blocker.options = options; return { status: 'idle' } },
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }))
 
@@ -42,7 +45,7 @@ vi.mock('../../api/procedures', async () => {
   return {
     ...actual,
     getProcedure: vi.fn(),
-    listProcedures: vi.fn(async () => ({ procedures: [], unreadable: [] })),
+    listProcedures: vi.fn(async () => ({ procedures: [], unreadable: [], deleted: [] })),
     checkProcedureOnServer: vi.fn(async () => []),
     getTrackRecords: vi.fn(async () => [{
       modelKey: 'tabby', modelLabel: 'Tabbyapi-Production', runs: 3, successes: 2,
@@ -59,18 +62,28 @@ vi.mock('../../api/engine', async () => {
     ...actual,
     listEngineAgents: vi.fn(async () => [{ slug: 'research', name: 'Research', description: '', loop: 'research', tools: [], canDelegateTo: [], inputs: null, mine: false }]),
     startRun: vi.fn(async () => ({ runId: 'run-1', agentSlug: 'research', loopId: 'research' })),
+    listRunTraces: vi.fn(async () => []),
+    getRunUsed: vi.fn(async () => null),
     listExtensions: vi.fn(async () => [{ id: 'grove', title: 'Grove', describe: 'Trees of work.', version: '1', requires: [], operations: [PREPARE], groups: [], tools: [], personas: [], procedures: [] }]),
   }
 })
 
 vi.mock('../../../models/components/ModelSelector/ModelSelector', () => ({ default: () => <div>model</div> }))
 
+vi.mock('../../api/definition-versions', async () => ({
+  ...(await vi.importActual<typeof import('../../api/definition-versions')>('../../api/definition-versions')),
+  listVersions: vi.fn(async () => []),
+  openVersion: vi.fn(),
+}))
+
 const api = await import('../../api/procedures')
 const engine = await import('../../api/engine')
+const versions = await import('../../api/definition-versions')
 
+let client: QueryClient
 const open = (procedure: Procedure, mine = true) => {
-  vi.mocked(api.getProcedure).mockResolvedValue({ procedure, mine })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.mocked(api.getProcedure).mockResolvedValue({ procedure, mine, contentName: 'as-opened' })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <div style={{ width: 1400, height: 900 }}>
@@ -82,7 +95,172 @@ const open = (procedure: Procedure, mine = true) => {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(api.saveProcedure).mockImplementation(async (procedure) => ({ saved: true, procedure: { ...procedure, version: '2' }, problems: [] }))
+  vi.mocked(api.saveProcedure).mockImplementation(async (procedure) => ({ saved: true, procedure: { ...procedure, version: '2' }, contentName: 'as-saved', problems: [] }))
+})
+
+const savedElsewhere = async (procedure: Procedure): Promise<void> => {
+  vi.mocked(versions.listVersions).mockResolvedValue([
+    { number: 2, name: 'as-elsewhere', at: '2026-12-29T10:00:00.000Z', by: { kind: 'agent', agent: 'agent-builder', runId: 'r-1' }, from: 'as-opened', changed: ['The name went from "Fresh" to "Elsewhere"'] },
+    { number: 1, name: 'as-opened', at: '2026-12-28T10:00:00.000Z', by: { kind: 'person', id: 'u1' }, changed: ['It is new'] },
+  ])
+  vi.mocked(api.getProcedure).mockResolvedValue({ procedure, mine: true, contentName: 'as-elsewhere' })
+  await act(async () => { await client.invalidateQueries({ queryKey: api.procedureKeys.one(procedure.id) }) })
+}
+
+const ELSEWHERE: Procedure = { ...starterProcedure('fresh', 'Elsewhere'), version: '2' }
+
+describe('a procedure saved elsewhere while it is open', () => {
+  it('shows the newest at once when nothing is unsaved', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    await screen.findByRole('heading', { name: 'Fresh' })
+    await savedElsewhere(ELSEWHERE)
+    expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Saved elsewhere' })).toBeNull()
+  })
+
+  it('keeps unsaved edits, says who saved what since, and saves on top of the newest only once told to', async () => {
+    open({ ...starterProcedure('fresh', 'Fresh'), version: '1' })
+    await userEvent.click(await screen.findByTitle(/^A piece of text you write/))
+    await savedElsewhere(ELSEWHERE)
+
+    const notice = await screen.findByRole('region', { name: 'Saved elsewhere' })
+    await waitFor(() => expect(notice).toHaveTextContent('Koala, as agent-builder'))
+    expect(notice).toHaveTextContent('Version 2 was saved while you were editing version 1')
+    expect(notice).toHaveTextContent('The name went from "Fresh" to "Elsewhere"')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await userEvent.click(within(notice).getByRole('button', { name: 'See what changed' }))
+    expect(within(notice).getByLabelText('What changed since the version you edited')).toHaveTextContent('Elsewhere')
+    expect(within(notice).getByText(/The name went from "Elsewhere" to "Fresh"/)).toBeInTheDocument()
+
+    await userEvent.click(within(notice).getByRole('button', { name: 'Keep my edits, on top of version 2' }))
+    expect(screen.queryByRole('region', { name: 'Saved elsewhere' })).toBeNull()
+    expect(screen.getByText(/unsaved changes/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.saveProcedure).toHaveBeenCalled())
+    expect(vi.mocked(api.saveProcedure).mock.calls[0]![1]).toBe('as-elsewhere')
+    expect(vi.mocked(api.saveProcedure).mock.calls[0]![0].nodes.map((node) => node.kind)).toEqual(['finish', 'text'])
+  })
+
+  it('drops the edits and opens the newest when told to', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    await userEvent.click(await screen.findByTitle(/^A piece of text you write/))
+    await savedElsewhere(ELSEWHERE)
+    await userEvent.click(await screen.findByRole('button', { name: 'Drop my edits and open version 2' }))
+    expect(screen.getByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument()
+    expect(screen.queryByText(/unsaved changes/)).toBeNull()
+  })
+
+  it('offers the same when the server refused the save because it moved on', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    await userEvent.click(await screen.findByTitle(/^A piece of text you write/))
+    vi.mocked(api.saveProcedure).mockResolvedValueOnce({ saved: false, problems: [], movedOn: { error: 'This procedure was saved again since the version you edited.', newest: { number: 2, name: 'as-elsewhere', mine: true }, since: [] } })
+    vi.mocked(api.getProcedure).mockResolvedValue({ procedure: ELSEWHERE, mine: true, contentName: 'as-elsewhere' })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This procedure was saved again since the version you edited.')
+    expect(await screen.findByRole('button', { name: 'Keep my edits, on top of version 2' })).toBeInTheDocument()
+  })
+
+  it('keeps the edits of a copy that was deleted elsewhere, and saves them as a copy again once told to', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    await userEvent.click(await screen.findByTitle(/^A piece of text you write/))
+    vi.mocked(api.saveProcedure).mockResolvedValueOnce({ saved: false, problems: [], movedOn: { error: 'Your copy was deleted since you opened it. Nothing of yours was saved.', since: [] } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep my edits' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.saveProcedure).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.saveProcedure).mock.calls[1]![1]).toBeUndefined()
+  })
+})
+
+describe('the versions of the procedure being edited', () => {
+  it('says which contents each save was made from', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    await userEvent.click(await screen.findByTitle(/^A piece of text you write/))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('status')
+    await userEvent.click(screen.getByTitle(/^A piece of text you write/))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.saveProcedure).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.saveProcedure).mock.calls.map((call) => call[1])).toEqual(['as-opened', 'as-saved'])
+  })
+
+  it('opens its history beside the canvas, and will not restore over unsaved edits', async () => {
+    vi.mocked(versions.listVersions).mockResolvedValue([
+      { number: 2, name: 'as-opened', at: '2026-12-29T10:00:00.000Z', by: { kind: 'person', id: 'u1' }, from: 'old', changed: ['Moved 1 step about'] },
+      { number: 1, name: 'old', at: '2026-12-28T10:00:00.000Z', by: { kind: 'person', id: 'u1' }, changed: ['It is new'] },
+    ])
+    open(starterProcedure('fresh', 'Fresh'))
+    await userEvent.click(await screen.findByRole('button', { name: 'History' }))
+    expect(await screen.findByRole('button', { name: 'Restore version 1' })).toBeEnabled()
+    expect(screen.getByText('in use now')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Canvas' }))
+    await userEvent.click(await screen.findByTitle(/^A piece of text you write/))
+    await userEvent.click(screen.getByRole('button', { name: 'History' }))
+    expect(await screen.findByRole('button', { name: 'Restore version 1' })).toBeDisabled()
+  })
+
+  it('asks before leaving only while something is unsaved', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    await screen.findByTitle(/^A piece of text you write/)
+    expect(blocker.options).toMatchObject({ disabled: true })
+    await userEvent.click(screen.getByTitle(/^A piece of text you write/))
+    expect(blocker.options!.disabled).toBe(false)
+    expect(blocker.options!.shouldBlockFn()).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('status')
+    expect(blocker.options!.shouldBlockFn()).toBe(false)
+  })
+
+  it('opens exactly the version a run used', async () => {
+    vi.mocked(engine.getRunUsed).mockResolvedValue({ procedure: { id: 'research', name: 'as-run' }, agent: { id: 'research', name: 'as-agent', number: 4 }, agents: [], tools: [], servers: [] })
+    vi.mocked(versions.openVersion).mockResolvedValue({ name: 'as-run', contents: { id: 'research', name: 'As the run had it' } })
+    open(RESEARCH_V2, true)
+    await userEvent.click(await screen.findByRole('button', { name: 'Run' }))
+    await userEvent.type(screen.getByLabelText('Run message'), 'what is new?{Enter}')
+    await userEvent.click(await screen.findByRole('button', { name: 'procedure (never saved under a number)' }))
+    expect(await screen.findByLabelText(/^What the run used.*whole$/)).toHaveTextContent('As the run had it')
+    expect(versions.openVersion).toHaveBeenCalledWith('procedure', 'research', 'as-run')
+    expect(engine.getRunUsed).toHaveBeenCalledWith('run-1')
+
+    await userEvent.click(screen.getByRole('button', { name: 'agent research v4' }))
+    expect(navigate).toHaveBeenCalledWith({ to: '/agents/agent/$slug/$part', params: { slug: 'research', part: 'history' }, search: { version: 'as-agent' } })
+  })
+
+  it('has nothing to save while nothing changed, by its button or by Ctrl+S', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await userEvent.click(screen.getByTitle(/^A piece of text you write/))
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await screen.findByRole('status')
+    expect(vi.mocked(api.saveProcedure).mock.calls.map(([sent]) => sent.nodes.length)).toEqual([starterProcedure('fresh', 'Fresh').nodes.length + 1])
+  })
+
+  it('says nothing changed when what it sends is what is already saved', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    vi.mocked(api.saveProcedure).mockImplementationOnce(async (procedure) => ({ saved: true, procedure: { ...procedure, version: '1' }, contentName: 'as-opened', problems: [], unchanged: true }))
+    await userEvent.click(await screen.findByTitle(/^A piece of text you write/))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Nothing changed, so it is still version 1')
+  })
+})
+
+describe('a built-in, opened to read', () => {
+  it('shows its name, what it does and its limits as fields that cannot be typed in, and says why', async () => {
+    open(RESEARCH_V2, false)
+    expect(await screen.findByLabelText('Name')).toBeDisabled()
+    expect(screen.getByLabelText(/^What it does/)).toBeDisabled()
+    for (const limit of screen.getAllByRole('spinbutton')) expect(limit).toBeDisabled()
+    expect(screen.getByText('This is a built-in. Make your own copy to change its name, what it does or its limits.')).toBeInTheDocument()
+  })
+
+  it('lets the same fields of your own copy be changed', async () => {
+    open(RESEARCH_V2, true)
+    expect(await screen.findByLabelText('Name')).toBeEnabled()
+    expect(screen.queryByText(/This is a built-in\. Make your own copy/)).toBeNull()
+  })
 })
 
 describe('the procedure editor when the Koala cannot read what it offers', () => {

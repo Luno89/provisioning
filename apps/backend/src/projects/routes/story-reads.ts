@@ -39,7 +39,7 @@ export function storyReadsRouter({ db, reads, aboutBuilds }: StoryReadsRouterDep
     if ('status' in reached) return refused(res, reached);
     if (!runInTurn(turnId, runId)) return res.status(404).json({ error: 'This work has no such run.' });
     const drawing = await reads.drawing(reached.ownerId, runId, reached.ownerId === userOf(req).id);
-    return drawing ? res.json(drawing) : res.status(404).json({ error: 'Koala no longer keeps the steps this run worked by.' });
+    return drawing ? res.json(drawing) : res.status(404).json({ error: 'Koala kept no copy of the steps this run worked by.' });
   }));
 
   router.get('/turns/:turnId/endings', asyncRoute(async (req: Request, res: Response) => {

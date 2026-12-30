@@ -13,6 +13,8 @@ ROOT_READY_SH="${HERE}/root-ready.sh"
 LISTENING_SH="${HERE}/listening.sh"
 HEADSCALE_KEY_SH="${HERE}/headscale-key.sh"
 BACKEND_ENV="apps/backend/.env"
+WATCH_UNITS=/etc/systemd/system
+UPDATING=/run/koala-watch/updating
 FORCE=0
 TARGET_REF=""
 REACHED=()
@@ -75,12 +77,34 @@ published() {
   curl -fsS "http://${REGISTRY}/v2/${IMAGE_REPO}/tags/list" 2>/dev/null | grep -q "\"$1\""
 }
 
+watch_update_begins() {
+  [ -f "${WATCH_UNITS}/koala-watch-record.service" ] || return 0
+  systemctl start koala-watch-check.service || warn "root's watch could not look at root before this update: journalctl -u koala-watch-check.service says why"
+  install -d -m 755 "$(dirname "$UPDATING")"
+  echo "$$" > "$UPDATING"
+}
+
+watch_update_ended() {
+  [ -f "${WATCH_UNITS}/koala-watch-record.service" ] && [ -f "$UPDATING" ] || return 0
+  if systemctl start koala-watch-record.service; then
+    ok "root's watch has recorded root as this update leaves it, and tells what changes from here"
+  else
+    warn "root's watch did not record root as this update leaves it, so it will tell what the update changed: journalctl -u koala-watch-record.service says why"
+  fi
+  rm -f "$UPDATING"
+}
+
+update_ends() {
+  rm -f "$BINDINGS" "$VERIFY"
+  watch_update_ended
+}
+
 release_helpers() {
   local here
   here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
   BINDINGS="$(mktemp)"
   VERIFY="$(mktemp)"
-  trap 'rm -f "$BINDINGS" "$VERIFY"' EXIT
+  trap update_ends EXIT
   cp "${here}/cdktf-bindings.sh" "$BINDINGS" || die "cdktf-bindings.sh must sit beside update.sh"
   cp "${here}/verify-release.sh" "$VERIFY" || die "verify-release.sh must sit beside update.sh"
 }
@@ -479,6 +503,7 @@ main() {
   work_in_flight
   previous_release
   snapshot
+  watch_update_begins
   release_to_run
   data_runs_on_release
   check_out_release

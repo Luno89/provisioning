@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type AccountMachine, type LocalAgentDevice, type MachineJoinCode, createMachineJoinCode, createMyJoinCode, deleteLocalAgentDevice, dismissMachineJoin, getMachineRemoval, installMachineAdapter, listLocalAgentDevices, listMachineModels, listMyMachines, putKoalaOn, removeMachineModel, setMachineAgentSignIn, setMachineAgents } from './api'
+import { type AccountMachine, type LocalAgentDevice, type MachineJoinCode, createMachineJoinCode, createMyJoinCode, deleteLocalAgentDevice, dismissMachineJoin, getMachineRemoval, installMachineAdapter, listLocalAgentDevices, listMachineModels, listMyMachines, putKoalaOn, removeMachineModel, setHiddenFolders, setMachineAgentSignIn, setMachineAgents } from './api'
 import { startBackend } from '../../test/backend/site'
 import { machinesOf, type Machines } from '../../test/backend/machines'
 import type { AccountMachine as RootMachine, MachineAccounts } from '../../../../backend/src/machines/services/MachineAccounts'
@@ -54,6 +54,13 @@ describe('Machines, as the browser asks for it', () => {
   it('refuses an agent list that is not one, with the reason the page shows', async () => {
     const [device] = await listLocalAgentDevices()
     await expect(setMachineAgents(device!.id, [{ id: '', command: '', args: [] }])).rejects.toMatchObject({ response: { status: 400, data: { error: anyOf(String) } } })
+  })
+
+  it('keeps the folders the person hides and answers with the machine as it now is, with the reason when one cannot be hidden', async () => {
+    const [device] = await listLocalAgentDevices()
+    expect(await setHiddenFolders(device!.id, ['~/clients'])).toMatchObject({ id: device!.id, hiddenFolders: ['~/clients'] })
+    await expect(setHiddenFolders(device!.id, ['/usr'])).rejects.toMatchObject({ response: { status: 400, data: { error: '/usr cannot be hidden: every program on the machine needs it' } } })
+    await expect(setHiddenFolders('nobody', [])).rejects.toMatchObject({ response: { status: 404, data: { error: 'no such machine' } } })
   })
 
   it('keeps how an agent signs in on the machine and answers with the machine as it now is, refusing a way the agent does not offer', async () => {

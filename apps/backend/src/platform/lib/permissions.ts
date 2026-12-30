@@ -111,9 +111,9 @@ export const COLLABORATOR_ROLE: ProjectRole = { id: 'collaborator', name: 'Colla
 
 export interface Actions {
   install: 'administer' | 'manage-accounts' | 'see-all-work' | 'use-operator-credentials' | 'open-platform-namespaces' | 'see-platform-dependencies' | 'set-up-again' | 'use';
-  'instance-settings': 'change' | 'manage-people';
+  'instance-settings': 'change' | 'manage-people' | 'see-sign-ins';
   koala: 'set-up-again';
-  account: 'remove' | 'see-sessions';
+  account: 'remove' | 'see-sessions' | 'see-security-events';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
   deployment: 'see' | 'change' | 'use' | 'run';
   machine: 'see' | 'change';
@@ -178,6 +178,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   'instance-settings': {
     change: { who: ['instance-owner'], hidden: false, said: 'Only the owner of this instance changes its settings.' },
     'manage-people': { who: ['instance-owner'], hidden: false, said: 'Only the owner of this Koala manages the people on it.' },
+    'see-sign-ins': { who: ['instance-owner'], hidden: true, said: 'Not found' },
   },
   koala: {
     'set-up-again': OWN('Koala not found'),
@@ -185,6 +186,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   account: {
     remove: { who: ['self', 'operator'], hidden: false, said: 'Only an admin can remove someone else\'s account' },
     'see-sessions': { who: ['self'], hidden: true, said: 'Not found' },
+    'see-security-events': { who: ['self'], hidden: true, said: 'Not found' },
   },
   cluster: {
     see: { who: ['owner', 'owners-space'], hidden: true, said: 'Cluster not found' },

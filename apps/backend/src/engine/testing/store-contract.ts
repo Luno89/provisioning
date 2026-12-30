@@ -5,6 +5,7 @@ import type { EngineEvent } from '@koala/agent-engine';
 import type { RunEffort } from '@koala/agent-engine/procedure';
 import type { AuthoredExtension } from '../lib/authored-extensions.js';
 import { type Conversation, type ConversationMessage, NoNoteToAskError } from '../lib/conversations.js';
+import type { DefinitionVersion, NewDefinitionVersion } from '../lib/definition-versions.js';
 import type { McpServerRecord } from '../lib/mcp-servers.js';
 import { MARK_MESSAGE_CHARS, type TurnLogEntry } from '../lib/turn-log.js';
 import type { PoisoningSignal } from '../lib/poisoning.js';
@@ -53,6 +54,8 @@ const tool = (name: string, ownerId?: string): ToolDefinition => ({
 });
 
 const procedure = (id: string, ownerId?: string): ProcedureSource => ({ id, ...(ownerId ? { ownerId } : {}), version: '1', source: `{"id":"${id}"}`, updatedAt: at(0) });
+
+const kept = (id: string, over: Partial<NewDefinitionVersion> = {}): NewDefinitionVersion => ({ ownerId: 'owner-1', kind: 'procedure', id, name: 'contents-1', at: at(1), by: { kind: 'person', id: 'owner-1' }, changed: [], ...over });
 
 const image = (id: WorkspaceImageSpec['id'], ownerId?: string): WorkspaceImageSpec => ({
   id, ...(ownerId ? { ownerId } : {}), image: `koala/${id}:1`, summary: `${id} image`, available: ['git'], absent: [], packageAccess: { env: [], egress: [] },
@@ -507,6 +510,16 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.getRunTraces('owner-2', 'run-1')).toEqual([]);
     });
 
+    it('keeps which copy a run works from, for its owner alone', async () => {
+      const store = await make();
+      const copy = { runId: 'run-1', ownerId: 'owner-1', copy: 'contents-1', agentSlug: 'koala', procedureId: 'chat' };
+      await store.saveCopyOfRun(copy);
+      await store.saveCopyOfRun(copy);
+      expect(await store.getCopyOfRun('owner-1', 'run-1')).toEqual(copy);
+      expect(await store.getCopyOfRun('owner-2', 'run-1')).toBeUndefined();
+      expect(await store.getCopyOfRun('owner-1', 'never')).toBeUndefined();
+    });
+
     it('keeps one effort per run and finds it by its run', async () => {
       const store = await make();
       await store.saveRunEffort(effort('run-1'));
@@ -537,7 +550,7 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
   });
 
   describe('handing runs to another owner', () => {
-    it('moves the named runs\' traces, turn log, effort, endings, grants and signals and counts what moved', async () => {
+    it('moves the named runs\' traces, copy, turn log, effort, endings, grants and signals and counts what moved', async () => {
       const store = await make();
       await store.saveRunTraces([trace('run-1', 1), trace('run-1', 2), trace('run-2', 1)]);
       await store.appendTurnLog(turn('run-1', 1, [started('run-1', 'koala')], { ownerId: 'space' }));
@@ -546,9 +559,11 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       await store.saveRunEffort(effort('run-1', { ownerId: 'space' }));
       await store.saveRunEnded({ runId: 'run-1', ownerId: 'space', ended: { how: 'finished', at: at(1) } });
       await store.saveRunGrant(grant('g1', { ownerId: 'space', runId: 'run-1' }));
+      await store.saveCopyOfRun({ runId: 'run-1', ownerId: 'space', copy: 'contents-1', agentSlug: 'koala', procedureId: 'chat' });
       await store.savePoisoningSignal(signal('s1', { ownerId: 'space', runId: 'run-1' }));
       await store.savePoisoningSignal(signal('s2', { ownerId: 'space', runId: 'run-2' }));
-      expect(await store.reownRuns('space', 'owner-1', ['run-1'])).toBe(8);
+      expect(await store.reownRuns('space', 'owner-1', ['run-1'])).toBe(9);
+      expect(await store.getCopyOfRun('owner-1', 'run-1')).toMatchObject({ copy: 'contents-1' });
       expect((await store.getRunTraces('owner-1', 'run-1')).map((found) => found.sequence)).toEqual([1, 2, 3, 4]);
       expect(await store.getTurnLog('owner-1', 'run-1', 0)).toHaveLength(2);
       expect(await store.findRunEffort('run-1')).toMatchObject({ ownerId: 'owner-1' });
@@ -806,6 +821,68 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.getWorkspaceImages('owner-1')).toHaveLength(2);
       expect(await store.getWorkspaceImages()).toHaveLength(3);
       expect(await store.getWorkspaceImages('')).toHaveLength(3);
+    });
+  });
+
+  describe('the versions of a person\'s definitions', () => {
+    it('numbers each one after the highest there has been, or the one it replaces when that is higher, and lists them newest first', async () => {
+      const store = await make();
+      expect(await store.addDefinitionVersion(kept('research', { name: 'one' }), 5)).toEqual({ ...kept('research', { name: 'one' }), number: 6 });
+      expect((await store.addDefinitionVersion(kept('research', { name: 'two', from: 'one', at: at(2) }), 1)).number).toBe(7);
+      expect((await store.addDefinitionVersion(kept('chat'), 0)).number).toBe(1);
+      expect((await store.addDefinitionVersion(kept('research', { kind: 'agent' }), 0)).number).toBe(1);
+      expect((await store.addDefinitionVersion(kept('research', { ownerId: 'owner-2' }), 0)).number).toBe(1);
+      expect((await store.getDefinitionVersions('owner-1', 'procedure', 'research')).map((version) => [version.number, version.name, version.from])).toEqual([[7, 'two', 'one'], [6, 'one', undefined]]);
+      expect(await store.getDefinitionVersions('owner-1', 'procedure', 'never')).toEqual([]);
+    });
+
+    it('goes on counting for something deleted, and says which definitions ever had a version and what the last was', async () => {
+      const store = await make();
+      await store.saveProcedure(procedure('chat', 'owner-1'));
+      await store.addDefinitionVersion(kept('chat', { name: '$first' }), 0);
+      await store.deleteProcedure('owner-1', 'chat');
+      expect(await store.getDefinitionHeads('owner-1', 'procedure')).toEqual([{ ownerId: 'owner-1', kind: 'procedure', id: 'chat', last: 1, name: '$first', at: at(1) }]);
+      expect((await store.addDefinitionVersion(kept('chat'), 0)).number).toBe(2);
+      expect(await store.getDefinitionHeads('owner-1', 'agent')).toEqual([]);
+      expect(await store.getDefinitionHeads('owner-2', 'procedure')).toEqual([]);
+    });
+
+    it('gives saves made at the same time a number each', async () => {
+      const store = await make();
+      await store.addDefinitionVersion(kept('chat'), 0);
+      const numbers = await Promise.all(Array.from({ length: 5 }, async () => (await store.addDefinitionVersion(kept('chat'), 0)).number));
+      expect(numbers.sort()).toEqual([2, 3, 4, 5, 6]);
+    });
+
+    it('keeps contents once under their name, never changed by another writing the same name, each person their own', async () => {
+      const store = await make();
+      const contents = { ownerId: 'owner-1', name: 'abc', kind: 'agent' as const, contents: '{"prompt":"one"}' };
+      await store.keepDefinitionContents(contents);
+      await store.keepDefinitionContents({ ...contents, contents: '{"prompt":"two"}' });
+      expect(await store.getDefinitionContents('owner-1', 'abc')).toEqual(contents);
+      expect(await store.getDefinitionContents('owner-2', 'abc')).toBeUndefined();
+    });
+
+    it('keeps many contents at once, each once under its name, and gives back those asked for by name', async () => {
+      const store = await make();
+      const one = (name: string, ownerId = 'owner-1') => ({ ownerId, name, kind: 'tool' as const, contents: `{"of":"${name}"}` });
+      await store.keepDefinitionContents(one('a'));
+      await store.keepAllDefinitionContents([{ ...one('a'), contents: '{"of":"another"}' }, one('b'), one('c'), one('a', 'owner-2')]);
+      await store.keepAllDefinitionContents([]);
+      expect((await store.getDefinitionContentsNamed('owner-1', ['a', 'c', 'gone'])).sort((x, y) => x.name.localeCompare(y.name))).toEqual([one('a'), one('c')]);
+      expect(await store.getDefinitionContentsNamed('owner-2', ['a', 'b'])).toEqual([one('a', 'owner-2')]);
+      expect(await store.getDefinitionContentsNamed('owner-1', [])).toEqual([]);
+    });
+
+    it('tells whoever follows them of each new version, whole', async () => {
+      const store = await make();
+      let heard!: (version: DefinitionVersion) => void;
+      const told = new Promise<DefinitionVersion>((resolve) => { heard = resolve; });
+      const watching = store.watchDefinitionVersions((version) => heard(version));
+      await watching.ready;
+      await store.addDefinitionVersion(kept('chat'), 0);
+      expect(await told).toEqual({ ...kept('chat'), number: 1 });
+      await watching.close();
     });
   });
 

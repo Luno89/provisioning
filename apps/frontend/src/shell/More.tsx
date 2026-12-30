@@ -6,6 +6,7 @@ import { PageHeader } from '../shared/components/PageHeader';
 import { Row, Rows } from '../shared/components/Rows';
 import { menuFor, moreOf, type MenuLink } from './menu';
 import ProjectsOn from './ProjectsOn';
+import SeenByOwner from './SeenByOwner';
 import SignedIn from './SignedIn';
 import { useMenu } from './useMenu';
 
@@ -43,6 +44,7 @@ export default function More({ onSignOut }: { onSignOut: () => void }) {
               ))}
             </Rows>
           )}
+          <SeenByOwner />
           <ProjectsOn />
           <SignedIn onSignOut={onSignOut} />
         </Card>

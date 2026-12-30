@@ -1,19 +1,23 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { ignore } from '@koala/engine-core/failures';
 import { nodeRunner } from '@koala/engine-core/node-processes';
 import { ProcessNotStarted, SIGNALLED, type Followed, type Io, type Named, type ProcessResult, type ProcessRun, type Processes, type Streams } from '@koala/engine-core/processes';
+import { CACHE_SETTINGS } from './home-places.js';
+import { hiddenByPerson, hiddenPlaces, hiddenSaid, personHides, searchedFolders, writablePlaces } from './home-reach.js';
+import { homeView, maskedIn, programsIn } from './home-view.js';
 import { holdsMoreThanItself, isWithin, koalaFolders, programReach, ROOT_FOLDERS, SYSTEM_FOLDERS } from './program-reach.js';
 
 export const BWRAP = '/usr/bin/bwrap';
 
-export const NOT_INSTALLED = 'bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it; My Machines says how to install it';
+export const NOT_INSTALLED = 'bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it; Machines says how to install it';
 
 export interface Reach {
   workspace: string;
   within?: string | undefined;
   keeps?: readonly string[] | undefined;
-  hides?: readonly string[] | undefined;
+  hides: readonly string[];
   over?: readonly { from: string; at: string }[] | undefined;
 }
 
@@ -34,7 +38,10 @@ const ETC = [
 
 const NEVER_A_WORKSPACE = ['/dev', '/etc', '/proc', '/run', '/sys', '/var/run'];
 
-const NAMES_CERTIFICATES = ['SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'GOOGLE_APPLICATION_CREDENTIALS'];
+const NAMES_CERTIFICATES = ['SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS'];
+const NAMES_A_KEY = ['GOOGLE_APPLICATION_CREDENTIALS'];
+
+const UNSIGNED = { 'commit.gpgSign': 'false', 'tag.gpgSign': 'false' };
 
 const OWN_NAMESPACES = ['--unshare-user', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', '--die-with-parent', '--new-session', '--cap-drop', 'ALL'];
 
@@ -54,7 +61,7 @@ const rootFolder = (folder: string): string[] => {
   return lstatSync(folder).isSymbolicLink() ? ['--symlink', readlinkSync(folder), folder] : ['--ro-bind', folder, folder];
 };
 
-export const systemArgs = (home: string): string[] => [
+export const systemArgs = (): string[] => [
   ...OWN_NAMESPACES,
   ...SYSTEM_FOLDERS.flatMap((folder) => ['--ro-bind-try', folder, folder]),
   ...ROOT_FOLDERS.flatMap(rootFolder),
@@ -62,45 +69,63 @@ export const systemArgs = (home: string): string[] => [
   '--proc', '/proc',
   '--dev', '/dev',
   '--tmpfs', '/tmp',
-  '--tmpfs', home,
 ];
 
-function workspaceProblem({ workspace, within }: Reach, home: string): string | undefined {
+function workspaceProblem({ workspace, within, hides }: Reach, home: string): string | undefined {
   if (!existsSync(workspace)) return `the workspace ${workspace} is not on this machine`;
   const real = realpathSync(workspace);
   if (within !== undefined && !isWithin(realpathSync(within), real)) return `the workspace ${workspace} leads out of ${within}`;
   const realHome = realpathSync(home);
   const tooMuch = holdsMoreThanItself(real, realHome) || koalaFolders(realHome).some((folder) => isWithin(folder, real)) || NEVER_A_WORKSPACE.some((folder) => isWithin(folder, real));
-  return tooMuch ? `${workspace} cannot be an agent's workspace: it holds more of this machine than the work itself` : undefined;
+  if (tooMuch) return `${workspace} cannot be an agent's workspace: it holds more of this machine than the work itself`;
+  const hidden = hiddenByPerson(workspace, { home, hides });
+  return hidden === undefined ? undefined : `${workspace} ${hiddenSaid(hidden)}, so nothing is started there`;
 }
 
 const notStarted = (run: ProcessRun, why: string, code?: string): ProcessNotStarted => new ProcessNotStarted(run, Object.assign(new Error(why), code ? { code } : {}));
 
+export function configured(env: Named, settings: Readonly<Record<string, string>>): Named {
+  const count = Number(env['GIT_CONFIG_COUNT'] ?? '0');
+  const added = Object.entries(settings).flatMap(([key, value], at): Array<[string, string]> => [[`GIT_CONFIG_KEY_${count + at}`, key], [`GIT_CONFIG_VALUE_${count + at}`, value]]);
+  return { ...env, ...Object.fromEntries(added), GIT_CONFIG_COUNT: String(count + Object.keys(settings).length) };
+}
+
+const cacheSettings = (env: Named): Named => Object.fromEntries(CACHE_SETTINGS.flatMap((name) => (env[name] ? [[name, env[name]]] : [])));
+
+const namedIn = (env: Named, names: readonly string[]): string[] => names.flatMap((name) => env[name] || []);
+
 function confinedRun(run: ProcessRun, reach: Reach, place: Place): ProcessRun {
-  const { workspace, keeps = [], hides = [], over = [] } = reach;
+  const { workspace, keeps = [], hides, over = [] } = reach;
   const { home } = place;
   const problem = workspaceProblem(reach, home);
   if (problem) throw notStarted(run, problem);
   const env: Named = { ...place.env, ...run.env };
-  const program = programReach(run.command, run.args, { home, searched: env['PATH'] });
+  const asked = { home, env: place.env, hides };
+  const secrets = hiddenPlaces(asked);
+  const hidden = secrets.map(({ at }) => at);
+  const program = programReach(run.command, run.args, { home, searched: env['PATH'], hidden });
   if (!program.command) throw notStarted(run, `spawn ${run.command} ENOENT`, 'ENOENT');
-  const certificates = NAMES_CERTIFICATES.flatMap((name) => env[name] ?? []);
   const measured = env['NODE_V8_COVERAGE'];
   if (measured) mkdirSync(measured, { recursive: true });
+  const view = homeView(asked, secrets);
+  const reads = [...program.reads, ...namedIn(env, NAMES_CERTIFICATES), ...namedIn(run.env ?? {}, NAMES_A_KEY)].filter((read) => !view.sees(read));
+  const bound = (folder: string): string[] => ['--bind', folder, view.placed(folder)];
   return {
     ...run,
     command: BWRAP,
     cwd: undefined,
-    env: { ...OWN_ENV, ...run.env, ...NEVER_PASSED },
+    env: { ...OWN_ENV, ...cacheSettings(place.env), ...configured(run.env ?? {}, UNSIGNED), ...NEVER_PASSED },
     args: [
-      ...systemArgs(home),
-      ...[...program.reads, ...certificates].flatMap((read) => ['--ro-bind-try', read, read]),
-      ...program.links.flatMap(({ at, to }) => ['--symlink', to, at]),
-      ...(measured ? ['--bind', measured, measured] : []),
-      ...keeps.flatMap((keep) => ['--bind', keep, keep]),
-      ...hides.flatMap((hide) => ['--tmpfs', hide]),
-      '--bind', workspace, workspace,
-      ...over.flatMap(({ from, at }) => ['--ro-bind', from, at]),
+      ...systemArgs(),
+      ...view.args,
+      ...reads.flatMap((read) => ['--ro-bind-try', read, view.placed(read)]),
+      ...program.links.filter(({ at }) => !view.sees(at)).flatMap(({ at, to }) => ['--symlink', to, view.linked(at)]),
+      ...(measured ? bound(measured) : []),
+      ...writablePlaces(asked, secrets).flatMap(bound),
+      ...keeps.flatMap((keep) => [...bound(keep), ...maskedIn(keep, view, { home, hidden, keeps }), ...programsIn(keep, view, searchedFolders(env), home)]),
+      ...bound(workspace),
+      ...maskedIn(workspace, view, { home, hidden: personHides(asked), keeps }),
+      ...over.flatMap(({ from, at }) => ['--ro-bind', from, path.join(view.placed(workspace), path.relative(workspace, at))]),
       '--chdir', run.cwd ?? workspace,
       '--remount-ro', '/',
       '--', program.command, ...run.args,

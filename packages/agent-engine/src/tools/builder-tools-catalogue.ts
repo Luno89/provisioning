@@ -91,7 +91,9 @@ export const BUILDER_TOOLS: ToolDefinition[] = [
     summary: 'Save a procedure as your own copy. It checks the definition first and refuses to save anything with problems',
     guidance: 'Use this when you are asked to save or create a procedure. It checks the definition itself and '
       + 'refuses to store anything that does not check clean, so you do not need to check it first — if it comes '
-      + 'back refused, fix what it lists and call it again. The source must be clean JSON.',
+      + 'back refused, fix what it lists and call it again. The source must be clean JSON. '
+      + 'When the procedure exists already, read it first and send the version you read as "from": every save is kept '
+      + 'as a new version, and one made from an older version than the newest is refused.',
     binding: 'platform',
     effect: 'write',
     idempotent: true,
@@ -104,6 +106,7 @@ export const BUILDER_TOOLS: ToolDefinition[] = [
       { when: 'the definition has problems', says: 'not saved — it does not check clean, followed by the problems' },
       { when: 'the source defines no procedure', says: 'this source defines no procedure, so there is nothing to save' },
       { when: 'the run has no owner', says: 'this run has no owner to save a procedure for' },
+      { when: 'the procedure exists and "from" is missing or no longer the newest version', says: 'not saved, and which version is the newest' },
     ],
     parameters: {
       type: 'object',
@@ -111,6 +114,10 @@ export const BUILDER_TOOLS: ToolDefinition[] = [
         source: {
           type: 'string',
           description: 'The full procedure to save, as a JSON string or object in format 2: "schema": 2, "id", "version", "name", "budget", "start", "nodes", "wires" and "flow".',
+        },
+        from: {
+          type: 'number',
+          description: 'The number of the version you edited, which read_procedure answers as "version". Leave it out only for a procedure that does not exist yet.',
         },
       },
       required: ['source'],

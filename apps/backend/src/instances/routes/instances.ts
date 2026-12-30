@@ -9,7 +9,7 @@ import { appClientAboutOf, redirectUrisForHosts } from '../lib/app-client-hosts.
 import { backchannelLogoutUriOf } from '../lib/oidc.js';
 import { builtInSignInOf, signInClientOf } from '../../infrastructure/index.js';
 import { isDeletionProgress, type DeletionProgress } from '../../projects/index.js';
-import type { People } from '../../accounts/index.js';
+import type { People, SecurityEvents } from '../../accounts/index.js';
 
 export interface OwnerRemovalAtRoot {
   removing(ownerId: string): Promise<boolean>;
@@ -28,7 +28,7 @@ const answer = <T,>(res: Response, outcome: { ok: true; value: T } | { ok: false
 
 const notifyOf = (req: Request): unknown => ((req.body ?? {}) as { notifyWhenUnreachable?: unknown }).notifyWhenUnreachable;
 
-export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/:clientId/hosts', '/app-clients/deployment/:deploymentId', '/people', '/people/:personId', '/projects/:projectId/people', '/projects/:projectId/people/:personId', '/projects/:projectId/invites/:inviteId', '/projects/:projectId/deleted', '/apps/:app/people', '/apps/:app/people/:personId', '/apps/:app/invites/:inviteId'];
+export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/:clientId/hosts', '/app-clients/deployment/:deploymentId', '/people', '/people/sign-ins', '/people/:personId', '/projects/:projectId/people', '/projects/:projectId/people/:personId', '/projects/:projectId/invites/:inviteId', '/projects/:projectId/deleted', '/apps/:app/people', '/apps/:app/people/:personId', '/apps/:app/invites/:inviteId'];
 
 export type MyKoalaAction = 'set-up-again';
 
@@ -45,6 +45,7 @@ export function instancesRouter(deps: {
   ownerRemoval?: OwnerRemovalAtRoot | undefined;
   appClients?: Pick<RootProvider, 'createAppClient' | 'listAppClients' | 'revokeAppClient' | 'revokeDeploymentAppClients' | 'updateAppSignInClient' | 'getAppClientForInstance' | 'appLogoutsWaiting'> | undefined;
   people?: People | undefined;
+  security?: Pick<SecurityEvents, 'collaboratorSignIns'> | undefined;
 }): Router {
   const router = Router();
 
@@ -365,6 +366,15 @@ export function instancesRouter(deps: {
     const caller = await peopleCaller(req, res);
     if (!caller) return undefined;
     return res.json(await caller.people.everyoneOn(caller.instanceId));
+  }));
+
+  router.get('/people/sign-ins', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    if (!deps.security) return res.status(404).json({ error: 'this server keeps no accounts, so it knows of no sign-ins' });
+    const { before } = req.query;
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(await deps.security.collaboratorSignIns(caller.instanceId, typeof before === 'string' ? before : undefined));
   }));
 
   router.delete('/people/:personId', asyncRoute(async (req: Request, res: Response) => {

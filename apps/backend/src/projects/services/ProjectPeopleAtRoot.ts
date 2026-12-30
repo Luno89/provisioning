@@ -44,6 +44,10 @@ export class ProjectPeopleAtRoot {
     return this.root('GET', '/people', '');
   }
 
+  signIns<T>(before: string | undefined): Promise<AtRoot<T>> {
+    return this.root('GET', '/people', before === undefined ? '/sign-ins' : `/sign-ins?${new URLSearchParams({ before }).toString()}`);
+  }
+
   removeEverywhere<T>(personId: string): Promise<AtRoot<T>> {
     return this.root('DELETE', '/people', apiPath`/${personId}`);
   }

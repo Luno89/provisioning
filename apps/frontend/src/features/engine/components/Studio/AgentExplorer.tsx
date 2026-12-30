@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useNavigate, useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Bot } from 'lucide-react'
 import type { Agent } from '../../api/agents'
 import AgentEditor from './AgentEditor'
@@ -7,8 +7,10 @@ import AgentFile from './AgentFile'
 import Explorer, { type ExplorerGroup } from './Explorer'
 import { AGENT_FILES, isAgentFile, type AgentFileId } from './agent-files'
 import { blankAgent } from './agent-forms'
-import { useAgents, useProcedureList } from './shared'
+import DeletedDefinitions from './DeletedDefinitions'
+import { useAgents, useDefinitionSaves, useDeletedAgents, useProcedureList } from './shared'
 import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { useChanges, useLevel2Runs, useProposals, useScenarios } from '../../../checks'
 import { groupAgents } from '../../lib/agent-groups'
 import { modelsHash } from '../../../platform'
@@ -17,6 +19,7 @@ import { checksSummary, waitingFor } from '../../../checks'
 
 export default function AgentExplorer() {
   const { slug, part } = useParams({ strict: false }) as { slug?: string; part?: string }
+  const { version } = useSearch({ strict: false }) as { version?: string }
   const navigate = useNavigate()
   const agents = useAgents()
   const procedures = useProcedureList()
@@ -25,6 +28,7 @@ export default function AgentExplorer() {
   const proposals = useProposals()
   const changes = useChanges()
   const [fresh, setFresh] = useState<Agent>()
+  useDefinitionSaves()
 
   const all = agents.data ?? []
   const agent = all.find((one) => one.slug === slug)
@@ -100,13 +104,15 @@ export default function AgentExplorer() {
       ) : !file ? (
         <p className="text-sm text-slate-400">{agent.name} has no part called “{part}”.</p>
       ) : (
-        <AgentFile key={`${agent.slug}-${file}`} agent={agent} file={file} />
+        <AgentFile key={`${agent.slug}-${file}`} agent={agent} file={file} version={version} />
       )}
     </Explorer>
   )
 }
 
 function Welcome({ count }: { count: number }) {
+  const deleted = useDeletedAgents()
+  const unread = unreadOf({ 'deleted agents': deleted })
   return (
     <div className="space-y-6 pt-4">
       <div className="max-w-xl space-y-2 text-sm text-slate-400">
@@ -114,6 +120,10 @@ function Welcome({ count }: { count: number }) {
         <p>An agent is a procedure plus what it is allowed to touch: its prompt, the tools it is granted, the agents it can hand work to, and the workspace it runs in.</p>
         <p>The {count} agents on the left are grouped by how they are used. Open one to see what makes it up — each part opens here, like a file.</p>
         <p>Which model an agent runs on unless it names its own is set on <a href={modelsHash()} className="text-slate-200 underline">Models</a>.</p>
+      </div>
+      <div className="max-w-xl space-y-2 text-sm text-slate-400 empty:hidden">
+        {unread && <ReadFailed unread={unread} />}
+        <DeletedDefinitions kind="agent" deleted={deleted.data ?? []} />
       </div>
       <RunsOnItsOwn />
     </div>

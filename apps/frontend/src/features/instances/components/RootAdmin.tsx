@@ -7,6 +7,7 @@ import { Notifications } from '../../accounts'
 import { DependenciesSection } from './DependenciesSection'
 import { MailSection } from './MailSection'
 import { RootMonitoring } from './RootMonitoring'
+import { UnsentSecurityMail } from './UnsentSecurityMail'
 import { Button } from '../../../shared/components/Button'
 import { Card } from '../../../shared/components/Card'
 import { Standalone } from '../../../shared/components/Standalone'
@@ -37,6 +38,7 @@ export default function RootAdmin({ section, onLogout }: { section?: 'dependenci
         <ProjectInvites />
         <DependenciesSection />
         <MailSection />
+        <UnsentSecurityMail />
         <Notifications reach="Root's own alerts (its processes, its services, its disk and memory, its backups) reach every operator." />
         </div>
       </Card>

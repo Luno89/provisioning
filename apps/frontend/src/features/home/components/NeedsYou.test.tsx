@@ -257,6 +257,16 @@ describe('Needs you, on Home', () => {
     expect(within(signal).queryByText('What matched')).not.toBeInTheDocument()
   })
 
+  it('tells of a sandbox the egress proxy refused again and again, with the places, and offers nothing to retire', async () => {
+    const said = 'the sandbox of run run-7 (executor) asked 10 times for places it may not reach: evil.example:443'
+    shows([{ id: 'signal:sig3', kind: 'signal', signal: { id: 'sig3', kind: 'refused-out', severity: 'high', state: 'open', at: new Date().toISOString(), runId: 'run-7', tool: 'egress-proxy', said } }])
+    const signal = within(await screen.findByRole('list', { name: 'Needs you' })).getByTestId('poisoning-signal')
+    expect(signal).toHaveTextContent('A sandbox kept asking for places it may not reach')
+    expect(signal).toHaveTextContent(said)
+    expect(within(signal).queryByRole('button', { name: /Retire/ })).toBeNull()
+    expect(within(signal).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
+  })
+
   it('clears one failure, or all of them, and reads what needs the person again', async () => {
     shows(failures)
     fireEvent.click(await screen.findByRole('button', { name: 'Clear Tree run: Shop' }))

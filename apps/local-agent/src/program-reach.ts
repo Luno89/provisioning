@@ -11,6 +11,7 @@ export interface ReachedProgram {
 export interface ProgramPlace {
   home: string;
   searched: string | undefined;
+  hidden: readonly string[];
 }
 
 export const SYSTEM_FOLDERS = ['/usr', '/opt', '/nix', '/home/linuxbrew/.linuxbrew'] as const;
@@ -56,8 +57,10 @@ const ancestorsOf = (file: string): string[] => {
   return folder === file ? [] : [folder, ...ancestorsOf(folder)];
 };
 
+const agentsFolder = (home: string): string => path.join(home, '.local', 'share', 'koala', 'agents');
+
 function foldersOf(real: string, home: string): string[] {
-  const agents = path.join(home, '.local', 'share', 'koala', 'agents');
+  const agents = agentsFolder(home);
   if (isWithin(agents, real)) return [path.join(agents, path.relative(agents, real).split(path.sep)[0]!)];
   const ancestors = ancestorsOf(real);
   const environment = ancestors.find((folder) => existsSync(path.join(folder, 'pyvenv.cfg')));
@@ -76,7 +79,9 @@ const namedBy = (arg: string): string | undefined => {
 };
 
 export function programReach(command: string, args: readonly string[], place: ProgramPlace): ReachedProgram {
-  const { home, searched } = place;
+  const { home, searched, hidden } = place;
+  const holdsHidden = (folder: string): boolean => hidden.some((kept) => isWithin(folder, kept));
+  const isHidden = (file: string): boolean => !isWithin(agentsFolder(home), file) && [file, realpathSync(file)].some((one) => hidden.some((kept) => isWithin(kept, one)));
   const reads = new Set<string>();
   const links = new Map<string, string>();
   const inSystem = (file: string): boolean => [...SYSTEM_FOLDERS, ...ROOT_FOLDERS].some((folder) => isWithin(folder, file));
@@ -91,7 +96,7 @@ export function programReach(command: string, args: readonly string[], place: Pr
     if (interpretedBy) include(interpretedBy);
     if (real !== file && !inSystem(file)) links.set(file, real);
     if (inSystem(real)) return;
-    const folders = foldersOf(real, home).filter((folder) => !inSystem(folder) && !holdsMoreThanItself(folder, home));
+    const folders = foldersOf(real, home).filter((folder) => !inSystem(folder) && !holdsMoreThanItself(folder, home) && !holdsHidden(folder));
     for (const folder of folders) reads.add(folder);
     if (!folders.some((folder) => isWithin(folder, real))) reads.add(real);
   };
@@ -104,7 +109,7 @@ export function programReach(command: string, args: readonly string[], place: Pr
   if (found) include(found);
   for (const arg of args) {
     const file = namedBy(arg);
-    if (file) include(file);
+    if (file && !isHidden(file)) include(file);
   }
   const widest = [...reads].filter((read) => ![...reads].some((other) => other !== read && isWithin(other, read)));
   return {

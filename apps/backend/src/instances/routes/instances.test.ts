@@ -79,6 +79,22 @@ describe('an instance talking to root as itself', () => {
     expect(told).toEqual([{ ownerId: 'bo', progress }]);
   });
 
+  it('asks who signed in to it, further back on asking, as itself only and about itself only', async () => {
+    const asked: unknown[][] = [];
+    const security = { collaboratorSignIns: async (...about: unknown[]) => { asked.push(about); return { signIns: [] }; } };
+    const { people } = peopleAtRoot(memoryDatabase());
+    const { instances, router } = route({ security, people });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'bo' }));
+    instances.ownerOf.calledWith('inst-1', 'wrong').mockResolvedValue(no(401, 'unknown instance or credential'));
+    const answer = await (await on(router)).get(`${prefix}/people/sign-ins?before=here&instanceId=inst-2`, { headers: asInstance });
+    expect([answer.status, answer.data, answer.headers['cache-control']]).toEqual([200, { signIns: [] }, 'no-store']);
+    expect((await (await on(router)).get(`${prefix}/people/sign-ins`, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+    expect(asked).toEqual([['inst-1', 'here']]);
+    const without = route({ people });
+    without.instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'bo' }));
+    expect((await (await on(without.router)).get(`${prefix}/people/sign-ins`, { headers: asInstance })).status).toBe(404);
+  });
+
   it('reads no credential from a request that sends none', async () => {
     const { instances, router } = route();
     instances.watchAs.mockResolvedValue(no(401, 'unknown instance or credential'));

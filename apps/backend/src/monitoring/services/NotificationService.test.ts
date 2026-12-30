@@ -94,6 +94,24 @@ describe('emailing alerts', () => {
   });
 });
 
+describe('something that happened on root', () => {
+  const event: AlertEpisode = { ...episode, name: 'Root_security_event', summary: 'Someone signed in to root over SSH at 10:00' };
+
+  it('is pushed once as it is seen and not emailed, since root\'s own watch has mailed it already, and its passing is told to nobody', async () => {
+    const service = notifications(true);
+    expect(await service.alert(event, 'fired')).toBe(false);
+    expect(await service.alert(event, 'resolved')).toBe(false);
+    expect(push.toPerson).toHaveBeenCalledTimes(1);
+    expect(mail.toOwner).not.toHaveBeenCalled();
+  });
+
+  it('is not how the watch\'s own silence is told, which goes by email even to who wants only what is down', async () => {
+    const service = notifications(true);
+    await service.set('o', 'down');
+    expect(await service.alert({ ...episode, name: 'Root_watch_silent' }, 'fired')).toBe(true);
+  });
+});
+
 describe('pushing alerts', () => {
   it('pushes what the person chose to hear about to their devices, with or without email', async () => {
     mail.available.mockReturnValue({ ok: false, why: 'no mail' });
