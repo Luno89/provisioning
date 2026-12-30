@@ -290,6 +290,11 @@ straight into nftables, a Caddy setting loaded without a file, or changes to the
 - **A node port answering from outside**: kube-proxy's rules run before firewalld's, so root's k3s must keep
   `/etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml` (node ports only on 127.0.0.1 and the mesh).
   `scripts/root-node/harden-host.sh` writes it back and restarts k3s; `update.sh` runs it on every release.
+- **SELinux denied something**: `ausearch --input-logs -m AVC,USER_AVC,SELINUX_ERR -ts boot` should say `<no matches>`. Find what
+  asked for it and stop it asking, or give it what it needs; never set SELinux permissive. `sys_admin` denied to `firewalld`
+  on `pipe2` means root's processes hold more pipe memory than `fs.pipe-user-pages-soft` allows: Docker relays each
+  connection to a container's published port through 512 pages of it, so the kernel's own 16384 is 32 connections, and
+  `harden-host.sh` sets 262144, which is 512. See the connections with `ss -tnp | grep docker-proxy`.
 - **Logs**: `journalctl -u nowrinkles -f`, `journalctl -u nowrinkles-workers -f`, `docker logs nowrinkles-caddy`,
   `docker logs provisioning-headscale`.
 

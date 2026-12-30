@@ -47,9 +47,10 @@ fs.protected_fifos = 2
 fs.protected_regular = 2
 fs.suid_dumpable = 0
 net.ipv4.ip_nonlocal_bind = 1
+fs.pipe-user-pages-soft = 262144
 CONF
   sysctl --system >/dev/null
-  ok "kernel: no redirects or source routing, loose reverse-path checks, kernel pointers and dmesg hidden, ptrace limited, and the registry published on the mesh address before the mesh is up at boot"
+  ok "kernel: no redirects or source routing, loose reverse-path checks, kernel pointers and dmesg hidden, ptrace limited, the registry published on the mesh address before the mesh is up at boot, and pipe memory for 512 connections relayed to root's containers"
 }
 
 restic_for() {
