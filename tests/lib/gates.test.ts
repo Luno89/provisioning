@@ -521,6 +521,10 @@ describe('the order ship runs its steps in', () => {
     const stopped = ranInOrder(steps, outcome('setup:binaries'));
     expect(ran).toEqual(['setup:binaries']);
     expect(stopped.stopped).toBe(stoppedBy(steps[0]!));
+    ran.length = 0;
+    const first = ranInOrder(steps, outcome('test:unit'), true);
+    expect(ran).toEqual(['setup:binaries', 'test:unit']);
+    expect(first.stopped).toBe('typecheck and the unit tier failed, and this run stops at its first failure');
   });
 
   it('names a failed step\'s tests by the failures the step recorded while it ran, each with why', () => {

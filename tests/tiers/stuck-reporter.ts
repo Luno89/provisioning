@@ -1,5 +1,6 @@
 import { relative, resolve } from 'node:path';
 import type { Reporter, TestCase, TestModule, TestSuite, Vitest } from 'vitest/node';
+import { sayAtOnce } from '../lib/at-once.js';
 import { readTree, type Roots } from '../lib/process-tree.js';
 import { limitAsked, processKey, type Watched } from '../lib/stuck.js';
 import { stuckSaid, watchStuck, type Activity, type Ended, type StuckWatch } from '../lib/stuck-watch.js';
@@ -108,7 +109,7 @@ export default class StuckReporter implements Reporter {
   private stop(module: TestModule, worker: number | undefined, ended: Ended): void {
     this.watches.delete(module.id);
     if (worker !== undefined && readTree([worker]).processes.length === 0) return;
-    console.error(`\n${stuckSaid(ended)}`);
+    sayAtOnce({ lines: stuckSaid(ended).split('\n') }, process.env);
     if (worker !== undefined) {
       stoppedThisRun().push({ name: fileOf(module), ended, worker: true });
       stopTree(worker);

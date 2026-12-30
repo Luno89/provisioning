@@ -17,6 +17,8 @@ paths:
     each file starts through the dependency's product step, files side by side;
   - **container:** real programs (k3s, real images, Temporal, Caddy, MinIO, terraform);
   - **VM:** the daily run, root in a VM with this computer joining it as a person's machine.
+- **What failed last time runs alone first**: no long run starts anything long while a test file that failed on this branch has not
+  passed on the code checked out.
 - **One suite run by hand runs alone**: `npm run test:<name>-live` runs on the commit checked out whatever the layers below did
   there, says which have not passed, and its pass counts toward no ship, soak or release. A suite a gate starts is still held to
   every lower layer having run on the commit.

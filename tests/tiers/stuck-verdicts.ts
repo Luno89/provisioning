@@ -13,6 +13,15 @@ export const stoppedThisRun = (): Stopped[] => ((globalThis as unknown as Holder
 export const failureOf = (ended: Ended, at: string): Failure => ({ at, why: stuckSaid(ended), ...(ended.how === 'stuck' ? { stuck: true as const } : {}) });
 
 export const GATE_FAILURES = 'KOALA_GATE_FAILURES';
+export const GATE_BRANCH = 'KOALA_GATE_BRANCH';
+
+export type FailedWhere = Pick<Failure, 'branch' | 'commit'>;
+
+export function failedWhere(env: NodeJS.ProcessEnv): FailedWhere {
+  const branch = env[GATE_BRANCH];
+  const commit = env.KOALA_GATE_COMMIT;
+  return branch && commit ? { branch, commit } : {};
+}
 
 export function keepStopped(env: NodeJS.ProcessEnv, name: string, ended: Ended): void {
   const names = env.KOALA_FAILED_NAMES;
@@ -20,5 +29,5 @@ export function keepStopped(env: NodeJS.ProcessEnv, name: string, ended: Ended):
   const file = env[GATE_FAILURES];
   if (!file) return;
   const failures: Failures = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Failures : {};
-  writeFileSync(file, `${JSON.stringify(withFailure(failures, name, failureOf(ended, new Date().toISOString())), null, 1)}\n`);
+  writeFileSync(file, `${JSON.stringify(withFailure(failures, name, { ...failureOf(ended, new Date().toISOString()), ...failedWhere(env) }), null, 1)}\n`);
 }
