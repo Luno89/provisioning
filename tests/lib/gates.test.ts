@@ -151,6 +151,7 @@ describe('the gates', () => {
     expect(scripts['setup:binaries']).toBe('bash scripts/setup-binaries.sh');
     const binaries = readFileSync(new URL('../../scripts/setup-binaries.sh', import.meta.url), 'utf8');
     expect(binaries).not.toMatch(/\.env|npm ci|cdktf|docker info/);
+    expect(binaries.match(/.*bin\/terraform -version.*/g)).toEqual([expect.stringContaining('CHECKPOINT_DISABLE=1 ./bin/terraform -version')]);
     expect(readFileSync(new URL('../../scripts/setup.sh', import.meta.url), 'utf8')).toContain('bash scripts/setup-binaries.sh');
   });
 
@@ -520,6 +521,10 @@ describe('the order ship runs its steps in', () => {
     const stopped = ranInOrder(steps, outcome('setup:binaries'));
     expect(ran).toEqual(['setup:binaries']);
     expect(stopped.stopped).toBe(stoppedBy(steps[0]!));
+    ran.length = 0;
+    const first = ranInOrder(steps, outcome('test:unit'), true);
+    expect(ran).toEqual(['setup:binaries', 'test:unit']);
+    expect(first.stopped).toBe('typecheck and the unit tier failed, and this run stops at its first failure');
   });
 
   it('names a failed step\'s tests by the failures the step recorded while it ran, each with why', () => {

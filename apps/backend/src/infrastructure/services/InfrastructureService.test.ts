@@ -8,6 +8,7 @@ import { CommandFailedError } from '../../platform/index.js';
 import { mock } from 'vitest-mock-extended';
 import { failureOf } from '@koala/engine-core/failures';
 import { InfrastructureService, TerraformStopped, terraformPlacesFor } from './InfrastructureService.js';
+import { CONTACTS_NOBODY } from 'cdktf-infra/contacts-nobody';
 import type { StateLocks } from './StateLocks.js';
 
 const folders: string[] = [];
@@ -78,6 +79,21 @@ describe('where Terraform keeps what it works with', () => {
   it('runs no Terraform at all where it is off, saying why', async () => {
     const service = new InfrastructureService(terraformPlacesFor({ off: 'this process applies no stacks' }, '/data'), recordingProcesses(() => ({})));
     await expect(service.deploy('platform-egress')).rejects.toThrow('this process applies no stacks');
+  });
+});
+
+describe('whom a stack\'s commands contact', () => {
+  it('sends no crash report from the CDKTF settings every stack is applied with', async () => {
+    const { cdktfDir } = terraformPlacesFor({ kind: 'local' }, '/data');
+    expect((JSON.parse(await readFile(path.join(cdktfDir, 'cdktf.json'), 'utf8')) as { sendCrashReports: unknown }).sendCrashReports).toBe('false');
+  });
+
+  it('tells CDKTF to report to nobody, whatever the caller\'s own settings say', async () => {
+    const { service, processes, logFile } = await infra(() => ({ stdout: 'applied\n' }));
+    await service.deploy('platform-egress', { logFile, env: { CHECKPOINT_DISABLE: '' } });
+    await service.destroy('platform-egress', { logFile });
+    expect(processes.ran.map((run) => run.args[1])).toEqual(['deploy', 'destroy']);
+    for (const run of processes.ran) expect(run.env).toMatchObject(CONTACTS_NOBODY);
   });
 });
 
@@ -167,6 +183,7 @@ describe('a stack whose state is kept in the cluster', () => {
       const { service, processes, logFile, kept } = await keptState({ pulls: ['', KEPT] });
       await service.deploy('platform-egress', { logFile });
       expect(steps(processes.ran)).toEqual(['npx cdktf synth --output', 'terraform init -input=false', 'terraform state pull', 'terraform state push', 'terraform state pull', 'npx cdktf deploy platform-egress']);
+      for (const run of processes.ran) expect(run.env).toMatchObject(CONTACTS_NOBODY);
       expect(processes.ran.find((run) => run.args[1] === 'push')?.args).toEqual(['state', 'push', '-force', kept]);
       expect(processes.ran.at(-1)?.args).toContain('--skip-synth');
       expect(existsSync(kept)).toBe(false);

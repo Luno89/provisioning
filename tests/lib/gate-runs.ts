@@ -1,11 +1,12 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { git, gitOut, readRecord, writeRecord } from './gate-records.js';
 import { here } from './processes.js';
 import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { failedSaid, overBudgetIn, timingKept, timingSaid, WORST_SHOWN } from './run-summary.js';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { changedBesidesLedger, failedDuring, failedFilesDuring, judgeVulnerabilities, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, voidedResults, voidSaid, type InOrder, type JudgedVulnerability, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { changedBesidesLedger, failedDuring, failedFilesDuring, judgeVulnerabilities, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, voidedResults, voidSaid, type InOrder, type JudgedVulnerability, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { minutesSince } from './app-image.js';
 import { gatesDir, WORLD_A_VARIABLE } from './suite-contract.js';
 import { auditFileOf, auditHolds, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
@@ -19,21 +20,24 @@ import { endedFooter, runs } from './running-logs.js';
 import { showGrowing } from './show-growing.js';
 import { MEASURED_STACK } from './e2e-env.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
+import { GATE_BRANCH, GATE_FAILURES } from '../tiers/stuck-verdicts.js';
+import { saidBeside, STOP_AT_FIRST } from './at-once.js';
 import { watchQuiet } from './quiet-watch.js';
+import { branchOf } from './standing.js';
 import { urlsHidden } from './shown-url.js';
 import { untilFileSays } from '@koala/environments/testing/watch-file';
 
-const gitOut = (repo: string, args: string[]): string =>
-  execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-
-export const git = (repo: string, args: string[]): string => gitOut(repo, args).trim();
+export { git, readRecord, writeRecord };
 
 export function timingsFileOf(repo: string): string {
   mkdirSync(gatesDir(repo), { recursive: true });
   return timingRecordOf(repo);
 }
 
-const timingEnv = (repo: string, commit: string): Record<string, string> => ({ KOALA_GATE_TIMINGS: timingsFileOf(repo), KOALA_GATE_COMMIT: commit });
+const timingEnv = (repo: string, commit: string): Record<string, string> => ({ KOALA_GATE_TIMINGS: timingsFileOf(repo), KOALA_GATE_COMMIT: commit, [GATE_BRANCH]: branchOf(repo) });
+
+export const gateEnv = (repo: string, commit: string): Record<string, string> =>
+  ({ KOALA_GATE_COMMIT: commit, [GATE_BRANCH]: branchOf(repo), [GATE_FAILURES]: join(ledgerCheckout(repo), FAILURES_FILE) });
 
 export const TIMING_LINES = 'timings.txt';
 
@@ -46,16 +50,6 @@ export function timingOf(repo: string, commit: string, logs: string): string[] {
   const kept = join(logs, TIMING_LINES);
   writeFileSync(kept, timingKept(over, slower));
   return timingSaid(over, slower, kept, WORST_SHOWN);
-}
-
-export function readRecord(repo: string, commit: string): GateRecord | undefined {
-  const file = join(gatesDir(repo), `${commit}.json`);
-  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as GateRecord) : undefined;
-}
-
-export function writeRecord(repo: string, record: GateRecord): void {
-  mkdirSync(gatesDir(repo), { recursive: true });
-  writeFileSync(join(gatesDir(repo), `${record.commit}.json`), `${JSON.stringify(record, null, 2)}\n`);
 }
 
 export function codeCommitOf(repo: string, commit: string): string {
@@ -317,6 +311,7 @@ export interface StepHooks {
   onFail?: (failed: StepFailed) => void;
   room?: (repo: string) => void;
   logs?: string;
+  stopAtFirst?: boolean;
 }
 
 export const GATE_LOGS = 'tests/.gate-logs';
@@ -345,12 +340,12 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     }
     console.log(`\n━━ ${index + 1}/${steps.length} ${step.name} (npm ${args.filter((arg) => arg !== '--silent').join(' ')}); what it says is kept in ${log}`);
     const started = Date.now();
-    const watch = watchQuiet({ progress: true });
+    const watch = watchQuiet({ progress: true, said: saidBeside(log) });
     const before = failuresNow();
     const out = openSync(log, 'a');
     let result;
     try {
-      result = spawnSync('npm', args, { cwd: repo, stdio: ['inherit', out, out], env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: failuresFile, ...watch.env } });
+      result = spawnSync('npm', args, { cwd: repo, stdio: ['inherit', out, out], env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), [GATE_FAILURES]: failuresFile, [STOP_AT_FIRST]: hooks.stopAtFirst ? '1' : undefined, ...watch.env } });
     } finally {
       watch.stop();
       closeSync(out);
@@ -379,7 +374,7 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     const kept = { name: step.name, script: step.script, minutes, at: new Date().toISOString() };
     hooks.onPass?.(kept);
     return { passed: kept };
-  });
+  }, hooks.stopAtFirst);
 }
 
 export interface RoundResult { step: GateStep; passed: boolean; minutes: number; seconds: number; log: string; notRun?: string; voided?: string }

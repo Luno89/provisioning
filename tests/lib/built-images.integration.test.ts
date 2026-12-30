@@ -5,21 +5,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { localCommands } from '@koala/provision';
 import { containersOn, throwawayLabel } from '@koala/provision/testing';
-import { appImageInputs, appImageOf, heldImages, holdImage, reusedImage, sweepBuiltImages, sweptReport, type Marks } from './built-images.js';
+import { appImageInputs, appImageOf, heldImages, holdImage, reusedImage, sweepBuiltImages, sweptReport, usedTags, type Marks } from './built-images.js';
 import { freshPlaces } from './fresh-places.js';
-import { here } from './processes.js';
+import { dockerSaid as docker, here } from './processes.js';
 import { gatesDir } from './suite-contract.js';
 import { until, waiting } from './until.js';
 
 const aPlace = freshPlaces('built-images-');
 const mine: string[] = [];
 const containers = containersOn(localCommands(process.env));
-
-async function docker(...args: string[]): Promise<string> {
-  const run = await here.run({ command: 'docker', args });
-  if (run.code !== 0) throw new Error(`docker ${args.join(' ')} failed: ${run.stderr}`);
-  return run.stdout.trim();
-}
 
 afterEach(async () => {
   for (const label of mine.splice(0)) {
@@ -117,7 +111,9 @@ describe('the sweep of the images Koala built here', () => {
     expect(await Promise.all([tagged('1'), tagged('5'), nameless].map(world.there))).toEqual([false, false, false]);
     expect(await Promise.all([tagged('2'), tagged('3'), tagged('4'), appImageOf(world.head, world.marks), foreign].map(world.there))).toEqual([true, true, true, true, true]);
     expect(existsSync(join(gatesDir(world.repo), 'image-holds', String(dead)))).toBe(false);
-    expect(sweptReport(swept, false).at(-1)).toMatch(/^Docker's images took \S+ and now take \S+\. Its build cache is kept, so the next build downloads nothing again: \S+, of which no image uses \S+ \(\S+ before\)$/);
+    expect(sweptReport(swept, false).at(-1)).toMatch(/^Docker's images took \S+ and now take \S+; every image that was downloaded is kept$/);
+    expect([swept.sizes[tagged('1')], swept.sizes[tagged('3')], swept.sizes[nameless]].every((size) => /^[\d.]+[kMG]?B$/.test(size ?? ''))).toBe(true);
+    expect(await usedTags(world.repo, world.marks)).toEqual({ [tagged('4')]: `process ${process.pid} is using it`, [appImageOf(world.head, world.marks)]: `it is the image of the head of ${world.repo}` });
   });
 
   it('only names what it would remove when asked to remove nothing', async () => {

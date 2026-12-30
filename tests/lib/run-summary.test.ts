@@ -116,6 +116,15 @@ describe('the summary a ship or a soak ends on', () => {
     expect(said).toContain('1 passed, 2 carried, 3 not run');
   });
 
+  it('lists what took much longer than usual before any step\'s pass or failure, and says nothing of it when nothing did', () => {
+    const rows = summaryRows(steps.slice(0, 2), { kept: [passed('setup:binaries', 1)], failed: [failed('test:unit', ['a.test.ts: broke'])] }, ['setup:binaries', 'test:unit'], {});
+    const slow = ['tests/coupling/shell-trace.integration.test.ts took 64.7 min, usually 66 s over its last 5 runs', 'the unit layer of apps/backend took 12.0 min, usually 90 s over its last 5 runs'];
+    const said = summarySaid('ship', 'a'.repeat(40), rows, 100, ['its logs'], slow).split('\n');
+    expect(said.slice(0, 4)).toEqual(['━━ what this ship of aaaaaaaaaaaa found, in 100 min', '  ‼ much slower than usual:', `      ${slow[0]}`, `      ${slow[1]}`]);
+    expect(said[4]).toContain('✓ passed');
+    expect(summarySaid('ship', 'a'.repeat(40), rows, 100, [], [])).not.toContain('much slower');
+  });
+
   it('names a failed VM suite\'s log beside its cause', () => {
     const book: StepBook = { kept: [], failed: [failed('test:release-live', ['✗ root moves onto the release (root-on-previous) failed', '[seed] failed: MongoServerError: An existing index has the same name'], { minutes: 15.9, log: '/repo/tests/.vm-logs/test-release-live-1.log' })] };
     const said = summarySaid('soak', 'a'.repeat(40), summaryRows(RELEASE_STEPS.slice(-1), book, ['test:release-live'], {}), 20, []);
