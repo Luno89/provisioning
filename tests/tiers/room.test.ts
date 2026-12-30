@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { runSteps } from '@koala/provision';
 import { fakeCommands, memoryReporter, stepFailureOf } from '@koala/provision/testing';
-import { dockerRooms, KUBELET, type Place } from './room.js';
+import type { Computer } from '../lib/memory.js';
+import { dockerRooms, KUBELET, MemoryShortError, roomInMemory, type Place } from './room.js';
 
 const GB = 1024 ** 3;
 const docker = (store = 'io.containerd.snapshotter.v1', address = '/run/containerd/containerd.sock') => fakeCommands((command) => {
@@ -42,5 +43,30 @@ describe('the room where Docker keeps what it builds', () => {
     const steps = await dockerRooms(commands, 'a build', 6 * GB, places({ '/data/images': root(9), [KUBELET]: root(9), '/data/docker': home(200) }));
     expect((await stepFailureOf(runSteps(steps, { commands }, memoryReporter()))).why)
       .toBe('only 9.0 GB is free in /data/images, and 11.0 GB is needed for a build, with 5.0 GB of it left over, below which a cluster on that filesystem stops its pods; using it: Images (37.75GB), Build Cache (23.71GB); npm run images:sweep frees what Koala left there and no longer uses');
+  });
+});
+
+describe('the room in this computer\'s memory', () => {
+  const machine = (availableMB: number) => (): Computer => ({
+    memory: { availableMB, totalMB: 64078 },
+    programs: [{ name: 'this computer\'s cluster', holdsMB: 9216 }, { name: 'the VM world-a-root', holdsMB: 1024, givenMB: 12288 }],
+  });
+
+  it('refuses what asks for more than there is, with the figures and who holds the most, so a person knows what to stop', async () => {
+    const refused = await roomInMemory('world A (mesh-live, routing-live)', 40960, machine(30720), memoryReporter()).catch((err: unknown) => err);
+    expect(refused).toBeInstanceOf(MemoryShortError);
+    expect(String(refused)).toBe('MemoryShortError: only 30.0 GB is free in this computer\'s memory (swap not counted), and 40.0 GB is needed for world A (mesh-live, routing-live); using it: the VM world-a-root (12.0 GB), this computer\'s cluster (9.0 GB)');
+  });
+
+  it('lets what fits go on, saying the figures', async () => {
+    const reporter = memoryReporter();
+    await roomInMemory('restore-live', 24576, machine(24576), reporter);
+    expect(reporter.reported).toEqual([{ kind: 'started', id: 'memory-room' }, { kind: 'already-done', id: 'memory-room' }]);
+  });
+
+  it('keeps a failure to read the memory as what it is, never as too little of it', async () => {
+    const unreadable = (): Computer => { throw new Error('/proc/meminfo has no MemAvailable'); };
+    const failed = await roomInMemory('restore-live', 1, unreadable, memoryReporter()).catch((err: unknown) => err);
+    expect(String(failed)).toBe('Error: /proc/meminfo has no MemAvailable');
   });
 });

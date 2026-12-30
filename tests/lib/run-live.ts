@@ -7,7 +7,8 @@ import { DISK_TESTS, vmFolderOf } from '@koala/environments';
 import { fileURLToPath } from 'node:url';
 import { FAILURES_FILE, ledgerCheckout, withFailure, type Failures } from './audits.js';
 import { changedNow, git, pushedGates } from './gate-runs.js';
-import { startedByGate, suiteMeasuring, suiteStart } from './gates.js';
+import { FROM_CANDIDATE, memoryForSuite, startedByGate, suiteMeasuring, suiteStart } from './gates.js';
+import { roomInMemory } from '../tiers/room.js';
 import { startWorld } from '@koala/environments/testing';
 import { afterMeasuredSuite, beforeMeasuredSuite } from '../coupling/live.js';
 import { holdLiveRun } from '../tiers/live-hold.js';
@@ -62,7 +63,18 @@ async function main(script: string): Promise<void> {
   const measured = 'devStack' in measuring;
   if ('unmeasured' in measuring) console.log(measuring.unmeasured);
   if (measured) await beforeMeasuredSuite();
-  const removeWorld = await startWorld({ containers: true, sweep: !process.argv.includes('--from-candidate') });
+  const removeWorld = await startWorld({ containers: true, sweep: !process.argv.includes(FROM_CANDIDATE) });
+  const needsMB = memoryForSuite(script, process.env, process.argv);
+  if (needsMB > 0) {
+    try {
+      await roomInMemory(script, needsMB);
+    } catch (err) {
+      console.error(String(err));
+      await removeWorld();
+      await letMainMove();
+      process.exit(1);
+    }
+  }
   const file = fileURLToPath(new URL(`../${script}.ts`, import.meta.url));
   const folder = path.join(repo, 'tests', '.vm-logs', `${script}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   mkdirSync(folder, { recursive: true });
