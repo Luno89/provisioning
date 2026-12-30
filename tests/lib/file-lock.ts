@@ -16,7 +16,14 @@ export const running = (pid: number): boolean => {
   }
 };
 
-export const readIfThere = (file: string): string | undefined => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
+export const readIfThere = (file: string): string | undefined => {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
+  }
+};
 
 export async function locked<T>(lock: string, what: string, work: () => Promise<T>): Promise<T> {
   const hold = await holdFile(lock, `the lock on ${what}`, () => {

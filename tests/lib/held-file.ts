@@ -9,7 +9,7 @@ const TAKE = `while :; do exec 9>>"$1" || exit 1; flock -n -E ${WOULD_WAIT} 9; g
 
 export type FileHold = ChildProcessByStdio<Writable, Readable, Readable>;
 
-const notTaken =(what: string, code: number | null, said: string): string =>
+const notTaken = (what: string, code: number | null, said: string): string =>
   `${what} could not be taken: ${code === NOT_FOUND ? 'flock is not installed (util-linux gives it)' : `flock ended (${code})${said.trim() ? `: ${said.trim()}` : ''}`}`;
 
 export async function holdFile(file: string, what: string, waits: () => void | Promise<void>): Promise<FileHold> {
@@ -24,7 +24,7 @@ export async function holdFile(file: string, what: string, waits: () => void | P
     child.once('close', ended);
     lines.on('line', (line) => {
       if (line === 'waiting') {
-        void Promise.resolve(waits()).catch(failed);
+        void Promise.resolve().then(waits).catch(failed);
         return;
       }
       if (line !== 'held') return;
@@ -35,6 +35,9 @@ export async function holdFile(file: string, what: string, waits: () => void | P
       child.stderr.destroy();
       done();
     });
+  }).catch((err: unknown) => {
+    child.stdin.end();
+    throw err;
   });
   return child;
 }
