@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript (npm workspaces, vitest), Go 1.27 in a pinned `golang` image, `github.com/fluxcd/cli-utils` v1.2.2, client-go 0.37.2, k3s v1.36.4 (pins file `k3s-test-image`).
 
-**Spec:** `docs/superpowers/specs/2026-12-09-readiness-design.md` (and the POC findings it links). Read both.
+**Spec:** `docs/plans/readiness-design.md` (and the POC findings it links). Read both.
 
 ## Global Constraints
 
