@@ -28,28 +28,6 @@ export function validateEgressRules(egress: unknown): string | undefined {
   return undefined;
 }
 
-const HOSTNAME = /^(?=.{1,253}$)(?!-)[a-zA-Z0-9-]{1,63}(?<!-)(\.(?!-)[a-zA-Z0-9-]{1,63}(?<!-))*$/;
-
-export function validateLocalEgressRules(egress: unknown): string | undefined {
-  if (egress === undefined) return undefined;
-  if (!Array.isArray(egress)) return 'Egress must be a list of rules.';
-  for (const rule of egress) {
-    if (typeof rule !== 'object' || rule === null) return 'Each egress rule must be an object.';
-    const r = rule as Record<string, unknown>;
-    if (typeof r.host !== 'string' || r.host === '') return 'Each egress rule needs a host.';
-    if (!HOSTNAME.test(r.host)) return `"${r.host}" is not a valid hostname.`;
-    if (r.ports !== undefined) {
-      if (!Array.isArray(r.ports)) return 'Ports must be a list of numbers.';
-      for (const port of r.ports) {
-        if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
-          return `"${String(port)}" is not a valid port.`;
-        }
-      }
-    }
-  }
-  return undefined;
-}
-
 export const INTERNAL_RANGES = [
   '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/4', '240.0.0.0/4',
 ] as const;

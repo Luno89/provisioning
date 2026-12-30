@@ -271,8 +271,7 @@ export interface ProjectMetadata {
   roles: ProjectRole[];
   usesPoints?: boolean;
   createdAt: string;
-  executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string; egress?: LocalEgressRule[] };
-  executionApproval?: 'plan' | 'auto';
+  executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string };
   [key: string]: unknown;
 }
 
@@ -311,11 +310,6 @@ export interface LocalAgentDeviceMetadata {
   previousMetricsClient?: { secret: string; since: string } | undefined;
   keyReplacement?: { reason: string; failedAt: string } | undefined;
   [key: string]: unknown;
-}
-
-export interface LocalEgressRule {
-  host: string;
-  ports?: number[];
 }
 
 export interface PendingApprovalMetadata {

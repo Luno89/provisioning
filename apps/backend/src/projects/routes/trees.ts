@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, type Database, fieldsOf, ownedBy, principalFrom, PROJECT_ASKS } from '../../platform/index.js';
 import { groveSeenBy } from '../lib/grove-view.js';
-import { reachIn } from './grove-reach.js';
+import { idOf, reachIn, userOf } from './grove-reach.js';
 import { normaliseTreeInput } from '../lib/trees.js';
 import { readyTree } from '../services/tree-making.js';
 import type { TreeWorkspaces } from '../../engine-host/sandboxes/tree-workspaces.js';
@@ -36,11 +36,6 @@ export interface TreePullRequest {
   state: string;
   merged: boolean;
 }
-
-const idOf = (req: Request): string => String(req.params.id ?? '');
-
-const userOf = (req: Request): { id: string; email: string } =>
-  (req as unknown as { user: { id: string; email: string } }).user;
 
 export function treesRouter(deps: TreesRouterDeps): Router {
   const { db, workspaces, runs } = deps;

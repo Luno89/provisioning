@@ -11,7 +11,7 @@ const answered = (res: Response, outcome: Outcome<unknown>): Response =>
   (outcome.ok ? res.json(outcome.value) : res.status(outcome.status).json({ error: outcome.error }));
 
 export function localAgentsRouter(deps: {
-  machines: Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setAgentSignIn' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
+  machines: Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setAgentSignIn' | 'installAdapter' | 'goesWith' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
 }): Router {
   const { machines } = deps;
   const router = Router();
@@ -42,6 +42,12 @@ export function localAgentsRouter(deps: {
 
   router.delete('/:id/models/:cache/:folder', asyncRoute(async (req: Request, res: Response) => {
     answered(res, await machines.removeDownloadedModel(principalFrom(req), param(req, 'id'), param(req, 'cache'), param(req, 'folder')));
+  }));
+
+  router.get('/:id/removal', asyncRoute(async (req: Request, res: Response) => {
+    const going = await machines.goesWith(userOf(req).id, param(req, 'id'));
+    if (!going) return res.status(404).json({ error: 'Device not found' });
+    return res.json(going);
   }));
 
   router.delete('/:id', asyncRoute(async (req: Request, res: Response) => {

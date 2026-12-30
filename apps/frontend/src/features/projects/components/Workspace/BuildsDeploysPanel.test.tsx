@@ -40,7 +40,7 @@ function renderPanel(p: LinkedProject = project) {
 describe('BuildsDeploysPanel — what it reads', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('leaves where the work runs to the project\'s Settings, and asks for neither the machines nor the other projects', async () => {
+  it('says nothing of where the work runs, and asks for neither the machines nor the other projects', async () => {
     vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
 
     renderPanel()

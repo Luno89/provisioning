@@ -3,7 +3,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import ProjectSettings from './index'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
-import { pickTarget } from '../../../../test/execution-target'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as peopleApi from '../../api/people'
@@ -22,7 +21,6 @@ vi.mock('../../api/grove', async (orig) => ({
 vi.mock('../../api/projects', async (orig) => ({
   ...(await orig<typeof projectsApi>()),
   listProjects: vi.fn(),
-  patchProject: vi.fn(async () => ({})),
   turnPoints: vi.fn(async () => undefined),
   getProjectRemoval: vi.fn(async () => ({ project: { id: 'p1', name: 'shop' }, trees: [], apps: [], conversations: [], repositories: [] })),
 }))
@@ -74,13 +72,14 @@ describe('a tree\'s settings', () => {
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
   })
 
-  it('lets whoever may change a folder project with no repository pick where its work runs, and saves the pick', async () => {
+  it('says where a folder project\'s files are kept, and offers no pick of where its work runs', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'notes', ownerId: 'u1', can: ['change'], executionTarget: { kind: 'local-device', deviceId: 'dev-1' } }] as never)
     renderIt({ projectId: 'p1' })
-    expect(await screen.findByText('Where its work runs')).toBeInTheDocument()
-    await pickTarget('', 'My Laptop')
-    await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('p1', { executionTargetDeviceId: '' }))
+    expect(await screen.findByText('Where its files are kept')).toBeInTheDocument()
+    expect(await screen.findByTestId('files-place')).toHaveTextContent('/x on My Laptop')
+    expect(screen.queryByText('Where its work runs')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Execution target' })).toBeNull()
   })
 
   it('says whether the project counts points and turns them on and off, also with no plan yet', async () => {
@@ -100,19 +99,12 @@ describe('a tree\'s settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Request failed with status code 502')
   })
 
-  it('offers the same pick on a project that has a repository', async () => {
+  it('says nothing of a folder or of where the work runs on a project kept in a repository, and asks for no machines', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['change'], giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
     renderIt({ projectId: 'p1' })
-    await pickTarget('dev-1', 'Sandboxed cluster (default)')
-    await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('p1', { executionTargetDeviceId: 'dev-1' }))
-  })
-
-  it('offers no pick of where the work runs to someone who may not change the project, and asks for no machines', async () => {
-    vi.mocked(groveApi.listTrees).mockResolvedValue([])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['see', 'ask', 'see-builds'], giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
-    renderIt({ projectId: 'p1' })
     expect(await screen.findByText('Releases')).toBeInTheDocument()
+    expect(screen.queryByText('Where its files are kept')).toBeNull()
     expect(screen.queryByText('Where its work runs')).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Execution target' })).toBeNull()
     expect(machinesApi.listLocalAgentDevices).not.toHaveBeenCalled()

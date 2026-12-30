@@ -37,9 +37,7 @@ async function setUp(withRemoval = true, user: HarnessUser = TEST_USER) {
   const removal = mock<Pick<ProjectRemovalService, 'preview' | 'remove' | 'deleted' | 'restore' | 'purgeNow'>>();
   repos.createProject.mockImplementation(async (ownerId, input: NewProject) => db.projects.saveProjectInfo({
     id: 'made', name: input.name, ownerId, giteaOwner: 'koala-u', giteaRepo: input.repo, appType: 'gitapp', createdAt: 'now',
-    ...(input.targetClusterId ? { targetClusterId: input.targetClusterId } : {}),
-    ...(input.extra ?? {}),
-  }));
+    ...(input.targetClusterId ? { targetClusterId: input.targetClusterId } : {}),  }));
   clusters.getById.mockImplementation(async (id, principal: Principal) => {
     const found = id === koalasCluster.id ? koalasCluster : (await db.infrastructure.getClusters()).find((entry) => entry.id === id);
     return found && allowed(principal, 'deploy-to', clusterResource(found)) ? found : undefined;
@@ -107,7 +105,7 @@ describe('listing projects', () => {
   const KEPT: ProjectMetadata = {
     ...project, ownerId: 'ann', targetClusterId: 'anns-box', language: 'python', autoDeployOnBuild: true, deployEnv: 'SMTP_HOST=mail', needs: [{ service: 'postgres' }],
     webhookSecretEnc: 'sealed-hook', infisicalReaderEnc: 'sealed-reader', lastBuildStatus: 'failed', requiredSecrets: [{ key: 'API_KEY', source: 'person' }], channelId: 'channel-1',
-    executionTarget: { kind: 'local-device', deviceId: 'anns-laptop', path: '/home/ann/shop', egress: [{ host: 'registry.npmjs.org' }] }, executionApproval: 'plan', somethingLater: 'not said who sees it',
+    executionTarget: { kind: 'local-device', deviceId: 'anns-laptop', path: '/home/ann/shop' }, somethingLater: 'not said who sees it',
   };
   const listedTo = async (user: HarnessUser) => {
     const { db, routes } = await setUp(true, user);
@@ -140,15 +138,12 @@ describe('listing projects', () => {
     expect(await listedTo({ id: 'ann', email: 'ann@example.com' })).toEqual({ ...seen, status: 'build-failed', reason: 'pip could not find shop', can: anyActions() });
   });
 
-  it('answers the owner who makes or changes a project with that same view of it', async () => {
-    const { db, repos, routes } = await setUp();
+  it('answers the owner who makes a project with that same view of it', async () => {
+    const { repos, routes } = await setUp();
     repos.createProject.mockResolvedValue({ ...KEPT, ownerId: TEST_USER.id });
     const made = (await routes.post('/', { name: 'demo', giteaRepo: 'demo' })).data as Record<string, unknown>;
     expect(made).toMatchObject({ id: 'proj-1', targetClusterId: 'anns-box', can: anyActions() });
-    await db.projects.saveProjectInfo({ ...KEPT, ownerId: TEST_USER.id });
-    const changed = (await routes.patch('/proj-1', { executionApproval: 'auto' })).data as Record<string, unknown>;
-    expect(changed).toMatchObject({ id: 'proj-1', executionApproval: 'auto', can: anyActions() });
-    for (const answered of [made, changed]) expect(Object.keys(answered).filter((field) => ['webhookSecretEnc', 'infisicalReaderEnc', 'somethingLater'].includes(field))).toEqual([]);
+    expect(Object.keys(made).filter((field) => ['webhookSecretEnc', 'infisicalReaderEnc', 'somethingLater'].includes(field))).toEqual([]);
   });
 
   it('leaves out a project the moment its deletion is asked for, and one kept under Deleted projects', async () => {
@@ -224,10 +219,10 @@ describe('a project\'s runs', () => {
 });
 
 describe('making a project', () => {
-  it('asks for a name, and for a repository unless it runs on a machine of the person\'s', async () => {
+  it('asks for a name and a repository', async () => {
     const { routes } = await setUp();
     expect(plain(await routes.post('/', { giteaRepo: 'demo' }))).toEqual({ status: 400, body: { error: 'name is required' } });
-    expect(plain(await routes.post('/', { name: 'nothing' }))).toEqual({ status: 400, body: { error: 'giteaRepo is required unless the project runs on a registered local machine' } });
+    expect(plain(await routes.post('/', { name: 'nothing' }))).toEqual({ status: 400, body: { error: 'giteaRepo is required' } });
   });
 
   it('makes a project from a repository, opening its channel, and 201s it', async () => {
@@ -284,81 +279,24 @@ describe('making a project', () => {
   });
 });
 
-describe('making a project that runs on one of the person\'s machines', () => {
-  it('makes one with no repository, a local project with the device as its target', async () => {
-    const { db, repos, channels, routes } = await setUp();
-    await db.machines.saveLocalAgentDevice(device);
-    const answer = await routes.post('/', { name: 'local-only', executionTargetDeviceId: 'dev-1', executionApproval: 'auto' });
-    expect(answer.status).toBe(201);
-    expect(answer.data).toMatchObject({ giteaRepo: '', appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-1' }, executionApproval: 'auto' });
-    expect(repos.createProject).not.toHaveBeenCalled();
-    expect(channels.ensure).toHaveBeenCalledTimes(1);
-  });
+describe('where a project\'s work runs', () => {
+  const unkept = { executionTargetDeviceId: 'dev-1', executionTargetPath: 'apps/two', executionTargetEgress: [{ host: 'registry.npmjs.org' }], executionApproval: 'plan' };
 
-  it('keeps the folder and the egress rules it was given, and drops an approval that is not auto or plan', async () => {
-    const { db, routes } = await setUp();
-    await db.machines.saveLocalAgentDevice(device);
-    const answer = await routes.post('/', { name: 'demo', giteaRepo: 'demo', executionTargetDeviceId: 'dev-1', executionTargetPath: ' apps/two ', executionTargetEgress: [{ host: 'registry.npmjs.org', ports: [443] }], executionApproval: 'whenever' });
-    expect(answer.data).toMatchObject({ executionTarget: { kind: 'local-device', deviceId: 'dev-1', path: 'apps/two', egress: [{ host: 'registry.npmjs.org', ports: [443] }] } });
-    expect((answer.data as ProjectMetadata).executionApproval).toBeUndefined();
-  });
-
-  it('refuses a device that is not the caller\'s, an egress rule that is not a host, and a device and folder another project holds', async () => {
+  it('is not something a new project is asked: it needs a repository, whatever machine is named, and keeps no machine, approval or network rule', async () => {
     const { db, repos, routes } = await setUp();
-    await db.machines.saveLocalAgentDevice({ ...device, id: 'not-mine', ownerId: 'someone-else' });
     await db.machines.saveLocalAgentDevice(device);
-    expect(plain(await routes.post('/', { name: 'demo', giteaRepo: 'demo', executionTargetDeviceId: 'not-mine' }))).toEqual({ status: 400, body: { error: 'Unknown local execution device' } });
-    expect((await routes.post('/', { name: 'demo', giteaRepo: 'demo', executionTargetDeviceId: 'dev-1', executionTargetEgress: [{ host: 'not a host' }] })).status).toBe(400);
-    await db.projects.saveProjectInfo({ ...project, id: 'holder', giteaRepo: 'holder', executionTarget: { kind: 'local-device', deviceId: 'dev-1', path: 'apps/one' } });
-    expect((await routes.post('/', { name: 'demo2', giteaRepo: 'demo2', executionTargetDeviceId: 'dev-1', executionTargetPath: 'apps/one' })).status).toBe(409);
-    expect((await routes.post('/', { name: 'demo3', giteaRepo: 'demo3', executionTargetDeviceId: 'dev-1', executionTargetPath: 'apps/two' })).status).toBe(201);
-    expect(repos.createProject).toHaveBeenCalledTimes(1);
+    expect(plain(await routes.post('/', { name: 'local-only', ...unkept }))).toEqual({ status: 400, body: { error: 'giteaRepo is required' } });
+    expect(await db.projects.getProjects()).toEqual([]);
+    expect((await routes.post('/', { name: 'demo', giteaRepo: 'demo', ...unkept })).status).toBe(201);
+    expect(repos.createProject.mock.calls[0]![1]).toEqual({ name: 'demo', repo: 'demo', existing: true, autoDeployOnBuild: false, description: 'Provisioning project: demo' });
   });
 
-  it('ignores egress rules when no device is chosen', async () => {
-    const { routes } = await setUp();
-    const answer = await routes.post('/', { name: 'demo', giteaRepo: 'demo', executionTargetEgress: [{ host: 'registry.npmjs.org' }] });
-    expect((answer.data as ProjectMetadata).executionTarget).toBeUndefined();
-  });
-});
-
-describe('changing a project', () => {
-  it('lets a project pick up a device of the caller\'s, with its folder', async () => {
+  it('cannot be changed on a project either', async () => {
     const { db, routes } = await setUp();
+    await db.machines.saveLocalAgentDevice(device);
     await db.projects.saveProjectInfo(project);
-    await db.machines.saveLocalAgentDevice(device);
-    const answer = await routes.patch('/proj-1', { executionTargetDeviceId: 'dev-1', executionTargetPath: 'apps/one' });
-    expect(answer).toMatchObject({ status: 200, data: { executionTarget: { kind: 'local-device', deviceId: 'dev-1', path: 'apps/one' } } });
-  });
-
-  it('goes back to the cluster when the device is cleared', async () => {
-    const { db, routes } = await setUp();
-    await db.projects.saveProjectInfo({ ...project, executionTarget: { kind: 'local-device', deviceId: 'dev-1' } });
-    expect((await routes.patch('/proj-1', { executionTargetDeviceId: '' })).data).toMatchObject({ executionTarget: { kind: 'k8s' } });
-  });
-
-  it('lets a project keep its own device while changing its approval, and refuses one another project holds', async () => {
-    const { db, routes } = await setUp();
-    await db.machines.saveLocalAgentDevice(device);
-    await db.projects.saveProjectInfo({ ...project, executionTarget: { kind: 'local-device', deviceId: 'dev-1' } });
-    expect((await routes.patch('/proj-1', { executionTargetDeviceId: 'dev-1', executionApproval: 'plan' })).data).toMatchObject({ executionTarget: { kind: 'local-device', deviceId: 'dev-1' }, executionApproval: 'plan' });
-    await db.projects.saveProjectInfo({ ...project, id: 'proj-2', giteaRepo: 'other' });
-    expect((await routes.patch('/proj-2', { executionTargetDeviceId: 'dev-1' })).status).toBe(409);
-  });
-
-  it('refuses a device that is not the caller\'s and an egress rule that is not a host', async () => {
-    const { db, routes } = await setUp();
-    await db.projects.saveProjectInfo(project);
-    await db.machines.saveLocalAgentDevice({ ...device, id: 'not-mine', ownerId: 'someone-else' });
-    await db.machines.saveLocalAgentDevice(device);
-    expect((await routes.patch('/proj-1', { executionTargetDeviceId: 'not-mine' })).status).toBe(400);
-    expect((await routes.patch('/proj-1', { executionTargetDeviceId: 'dev-1', executionTargetEgress: [{ host: 'not a host' }] })).status).toBe(400);
-  });
-
-  it('404s a project that is not the caller\'s', async () => {
-    const { db, routes } = await setUp();
-    await db.projects.saveProjectInfo({ ...project, giteaRepo: 'theirs', ownerId: 'someone-else' });
-    expect(plain(await routes.patch('/proj-1', { executionTargetDeviceId: 'dev-1' }))).toEqual({ status: 404, body: { error: 'Project not found' } });
+    expect((await routes.patch('/proj-1', unkept)).status).toBe(404);
+    expect((await db.projects.getProjects())[0]).not.toHaveProperty('executionTarget');
   });
 });
 
@@ -371,17 +309,15 @@ describe('a project someone may see but not act on', () => {
     expect(((await routes.get('/')).data as ProjectMetadata[]).map((entry) => entry.id)).toEqual(['proj-1']);
     expect(((await routes.get('/proj-1/runs')).data as PipelineRunMetadata[]).map((entry) => entry.id)).toEqual(['run-1']);
     expect(plain(await routes.get('/proj-2/runs'))).toEqual({ status: 404, body: { error: 'Project not found' } });
-    expect(plain(await routes.patch('/proj-2', { autoDeployOnBuild: true }))).toEqual({ status: 404, body: { error: 'Project not found' } });
+    expect(plain(await routes.post('/proj-2/runs/run-1/promote'))).toEqual({ status: 404, body: { error: 'Project not found' } });
   });
 
-  it('is neither changed nor has a build put live by them', async () => {
+  it('has no build put live by them', async () => {
     const { db, bridge, routes } = await setUp(true, COLLABORATOR);
     await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
     await db.releases.savePipelineRunInfo(run());
     expect(plain(await routes.post('/proj-1/runs/run-1/promote'))).toEqual({ status: 403, body: { error: 'Your role on this project does not let you put its builds live.' } });
-    expect(plain(await routes.patch('/proj-1', { autoDeployOnBuild: true }))).toEqual({ status: 403, body: { error: 'Only the owner can change this project.' } });
     expect(bridge.promoteProjectBuild).not.toHaveBeenCalled();
-    expect((await db.projects.getProjects())[0]?.autoDeployOnBuild).toBeUndefined();
   });
 });
 

@@ -261,6 +261,13 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
       expect(await service().remove('bo', 'mine')).toBe(true);
     });
 
+    it('says which projects go with a machine of the person\'s, and nothing of someone else\'s machine', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine', name: 'laptop', ownerId: 'bo' }));
+      projects.keptOnlyOn.calledWith('bo', 'mine').mockResolvedValue([{ id: 'p1', name: 'laptop - koala' }, { id: 'p2', name: 'Notes' }]);
+      expect(await service().goesWith('bo', 'mine')).toEqual({ projects: [{ id: 'p1', name: 'laptop - koala' }, { id: 'p2', name: 'Notes' }] });
+      expect(await service().goesWith('ann', 'mine')).toBeUndefined();
+    });
+
     it('makes a machine that arrives its project, and forgets one that leaves: closes its connection, deletes its project and its cluster\'s records, root having told the machine', async () => {
       const machine = { id: 'mine', ownerId: 'bo', name: 'laptop', rootDir: '/home/me/koala', createdAt: '2026-01-01T00:00:00Z' };
       await service().adopt(machine);

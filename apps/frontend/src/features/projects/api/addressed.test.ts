@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'put', 'get', 'post', 'patch', 'delete'))
+vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'put', 'get', 'post', 'delete'))
 import {
   cancelLeaf, deleteBranch, deleteLeaf, deleteTree, getTreeModels, getTreeRun, getTreeWorkspace, getTreeWorkspaceFile, orderFeatures, orderStories,
   getTreeTypeDescription, releaseTreeWorkspace, retryLeaf, runTree, saveTreeWorkspaceFile, setTreeModel, settleLeaf, stopTreeRun, updateTreeType,
@@ -9,7 +9,7 @@ import { approvePlan, rejectPlan } from './plans'
 import { getProjectRooms, postChannelMessage } from './project-channel'
 import { deleteProjectFile, dropIntoRepository, getProjectFileContent, listProjectFiles, saveProjectFileContent } from './project-files'
 import {
-  askBuildAgain, deleteProject, getPipelineLog, getProjectRemoval, listProjectRuns, patchProject, promoteRun, purgeProject, restoreProject, withdrawBuild,
+  askBuildAgain, deleteProject, getPipelineLog, getProjectRemoval, listProjectRuns, promoteRun, purgeProject, restoreProject, turnPoints, withdrawBuild,
 } from './projects'
 import { dismissSecretRequest, submitSecret } from './secret-requests'
 import { api } from '../../../api/client'
@@ -21,7 +21,7 @@ const TREE = `/trees/${AWKWARD_SEGMENT}`
 const PROJECT = `/projects/${AWKWARD_SEGMENT}`
 
 const verbs = answeringApi(api, { rows: [] })
-const { get, post, put, patch, delete: del } = verbs
+const { get, post, put, delete: del } = verbs
 const ATTACHMENT = { fileId: 'f1', name: 'a.png', type: 'image/png' }
 
 describe('a tree and its work, asked about by an id whatever it carries', () => {
@@ -81,13 +81,13 @@ describe('a tree and its work, asked about by an id whatever it carries', () => 
 
 describe('a project, asked about by an id whatever it carries', () => {
   it('changes the project and its runs it names', async () => {
-    await patchProject(AWKWARD_ID, { name: 'n' })
+    await turnPoints(AWKWARD_ID, true)
     await listProjectRuns(AWKWARD_ID)
     await getPipelineLog(AWKWARD_ID)
     await askBuildAgain(AWKWARD_ID, AWKWARD_ID)
     await withdrawBuild(AWKWARD_ID, AWKWARD_ID)
     await promoteRun(AWKWARD_ID, AWKWARD_ID)
-    expect(patch).toHaveBeenCalledWith(PROJECT, { name: 'n' })
+    expect(put).toHaveBeenCalledWith(`${PROJECT}/points`, { on: true })
     expect(get).toHaveBeenCalledWith(`${PROJECT}/runs`)
     expect(get).toHaveBeenCalledWith(`/logs/pipeline/${AWKWARD_SEGMENT}`)
     expect(post).toHaveBeenCalledWith(`${PROJECT}/runs/${AWKWARD_SEGMENT}/ask`)

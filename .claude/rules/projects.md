@@ -42,6 +42,8 @@ paths:
   people, secrets and releases.
 - What worked a story is drawn from the copy its run was started with, never from the procedure as saved now. Someone who is not
   the owner gets its steps and where they lead without what is written in them, and only for a run of a project they are on.
+- A project kept in a machine's folder says only where its files are; no screen offers or claims where its work runs until Koala
+  runs it there. What warns of a removal and what removes read the same list.
 - A project's record leaves the server only as its view, where every field says which permission sees it.
 - Invites that would make an account are limited per person.
 - How a project's builds are released is a procedure its type names. A release that would lose something the person made waits for

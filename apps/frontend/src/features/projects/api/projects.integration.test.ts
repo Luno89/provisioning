@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { createProject, deleteProject, getProjectRemoval, listProjectRuns, listProjects, patchProject, promoteRun } from './projects'
+import { createProject, deleteProject, getProjectRemoval, listProjectRuns, listProjects, promoteRun, turnPoints } from './projects'
 import { getProjectRooms, postChannelMessage, type ProjectRooms } from './project-channel'
 import { openItemChat } from './item-chats'
 import { approvePlan, listPlans, listTreePlans, rejectPlan } from './plans'
@@ -14,6 +14,7 @@ import type { Wire } from '../../../test/backend/wire'
 import { anyOf, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
 import { deleteProjectWorkflowId, type ProjectRemovalPreview as BackendPreview } from '../../../../../backend/src/projects/lib/project-removal'
 import type { ProjectRemoval as BackendDeletion } from '../../../../../backend/src/platform/lib/types'
+import { COLLABORATOR_ROLE } from '../../../../../backend/src/platform/lib/permissions'
 import type { DeletionProgress as BackendProgress } from '../../../../../backend/src/projects/lib/project-deletion'
 import { PROJECT_DELETION as BACKEND_PROJECT_DELETION, type ProjectDeletionEvent as BackendEvent } from '../../../../../backend/src/projects/services/ProjectDeletionNotices'
 
@@ -38,18 +39,17 @@ describe('the deletion\'s socket event, as the browser listens for it', () => {
 })
 
 describe('a project, as the projects pages ask for it', () => {
-  let projectId = ''
+  const projectId = 'desk-work'
 
-  it('registers a project that runs on one of the person\'s machines the way the new project dialog sends it', async () => {
-    const made = await createProject({ name: 'Desk work', executionApproval: 'plan', executionTargetDeviceId: desk, executionTargetPath: 'work' })
-    expect(made).toMatchObject({ id: anyOf(String), name: 'Desk work', ownerId: owner.id, appType: 'local', executionApproval: 'plan', executionTarget: { kind: 'local-device', deviceId: desk, path: 'work' } })
-    projectId = made.id
+  it('still reads a project made earlier in a folder of a machine, with the folder its files are kept in', async () => {
+    await backend.db.projects.saveProject({ id: projectId, name: 'Desk work', ownerId: owner.id, appType: 'local', executionTarget: { kind: 'local-device', deviceId: desk, path: 'work' }, roles: [COLLABORATOR_ROLE], createdAt: now })
+    const listed = await listProjects<ProjectListProject>()
+    expect(listed.find((project) => project.id === projectId)).toMatchObject({ name: 'Desk work', executionTarget: { kind: 'local-device', deviceId: desk, path: 'work' } })
   })
 
-  it('refuses a project with no name, one on a machine that is not the person\'s, and a second project on the same machine folder', async () => {
-    await expect(createProject({ executionTargetDeviceId: desk })).rejects.toMatchObject({ response: { status: 400, data: { error: 'name is required' } } })
-    await expect(createProject({ name: 'Elsewhere', executionTargetDeviceId: 'not-mine' })).rejects.toMatchObject({ response: { status: 400, data: { error: 'Unknown local execution device' } } })
-    await expect(createProject({ name: 'Twice', executionTargetDeviceId: desk, executionTargetPath: 'work' })).rejects.toMatchObject({ response: { status: 409, data: { error: 'That machine (at that path) is already the execution target for another project.' } } })
+  it('refuses a project with no name, one with no repository whatever machine it names, and one deployed to someone else\'s cluster', async () => {
+    await expect(createProject({ giteaRepo: 'somewhere' })).rejects.toMatchObject({ response: { status: 400, data: { error: 'name is required' } } })
+    await expect(createProject({ name: 'Elsewhere', executionTargetDeviceId: desk })).rejects.toMatchObject({ response: { status: 400, data: { error: 'giteaRepo is required' } } })
     await expect(createProject({ name: 'Somewhere', giteaRepo: 'somewhere', targetClusterId: 'no-such-cluster' })).rejects.toMatchObject({ response: { status: 400, data: { error: 'Deploy to one of your own clusters.' } } })
   })
 
@@ -62,10 +62,6 @@ describe('a project, as the projects pages ask for it', () => {
   it('says on each project every action the browser knows, all of them for its owner, in the server\'s words', async () => {
     const listed = await listProjects<ProjectListProject>()
     expect(listed.find((project) => project.id === projectId)?.can).toEqual([...PROJECT_ACTIONS])
-  })
-
-  it('changes how its work is approved and reads the project back', async () => {
-    expect(await patchProject(projectId, { executionApproval: 'auto' })).toMatchObject({ id: projectId, executionApproval: 'auto' })
   })
 
   it('lists no builds for a project that has none, and refuses to promote a build it does not have', async () => {
@@ -108,14 +104,14 @@ describe('a project, as the projects pages ask for it', () => {
   })
 
   it('refuses a change to the project once its deletion has started, in the words the person reads, and still shows the deletion', async () => {
-    await expect(patchProject(projectId, { executionApproval: 'auto' })).rejects.toMatchObject({ response: { status: 409, data: { error: 'this project is being deleted' } } })
+    await expect(turnPoints(projectId, true)).rejects.toMatchObject({ response: { status: 409, data: { error: 'this project is being deleted' } } })
     expect(await getProjectRemoval(projectId)).toMatchObject({ name: 'Desk work', deletion: { mode: 'permanent', phase: 'deleting' } })
   })
 
   it('answers 404 to another person for every project route', async () => {
     await backend.signInAnother('second@koala.test')
     expect(await listProjects()).toEqual([])
-    await expect(patchProject(projectId, { executionApproval: 'plan' })).rejects.toMatchObject({ response: { status: 404, data: { error: 'Project not found' } } })
+    await expect(turnPoints(projectId, true)).rejects.toMatchObject({ response: { status: 404, data: { error: 'Project not found' } } })
     await expect(listProjectRuns(projectId)).rejects.toMatchObject({ response: { status: 404 } })
     await expect(getProjectRooms(projectId)).rejects.toMatchObject({ response: { status: 404 } })
     await expect(getProjectRemoval(projectId)).rejects.toMatchObject({ response: { status: 404 } })

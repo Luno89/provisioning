@@ -159,7 +159,7 @@ beforeEach(async () => {
   machines = new MachineService({
     store: db.machines,
     devices: { status: () => ({ online: false }), tell: () => false, ask: async () => undefined as never, drop: dropDevice },
-    projects: { register: async () => { throw new Error('not used'); }, removeFor: async () => undefined },
+    projects: { register: async () => { throw new Error('not used'); }, keptOnlyOn: async () => [], removeFor: async () => undefined },
     accounts: { createJoinCode: async () => { throw new Error('not used'); }, remove: async () => false },
     now: () => clock,
   });

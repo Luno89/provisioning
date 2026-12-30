@@ -28,7 +28,7 @@ export {
   secretValuesIn, STAGING_CA, zoneChanges,
 } from './lib/dns-issue-check.js';
 export { caddyDnsEnv, credentialEnvOf, credentialsFromEnv, dnsProviderNamed, rootCaddyImage } from './lib/dns-providers.js';
-export { egressReachProblem, validateLocalEgressRules } from './lib/egress-rules.js';
+export { egressReachProblem } from './lib/egress-rules.js';
 export { GITAPP_PULL_SECRET, gitappPullSecretArgs } from './lib/gitapp-pull.js';
 export { parseQuantity, planHostMemory, unsizedModel } from './lib/host-memory-plan.js';
 export type { HostMemoryPlan } from './lib/host-memory-plan.js';

@@ -1,4 +1,4 @@
-import { Box, Trees as TreesIcon, ShieldCheck, ShieldAlert, Terminal } from 'lucide-react'
+import { Box, Folder, Trees as TreesIcon, ShieldCheck } from 'lucide-react'
 import type { ProjectRow } from '../shared.js'
 import { ProjectStatusBadge } from './StatusBadge.js'
 import type { TalkProject } from '../api/talk.js'
@@ -48,19 +48,11 @@ export function ProjectCard({ row, onOpen, localAgents = [], talk }: {
           {localDeviceId && (
             <span
               className="text-[10px] font-mono text-blue-400 bg-blue-500/10 border border-blue-500/20 px-1.5 py-0.5 rounded flex items-center gap-1"
-              title="This project's work runs on a local machine, not a sandboxed cluster"
+              title="This project's files are kept in a folder on this machine"
             >
-              <Terminal size={10} />
-              Local machine: {localAgents.find((d) => d.id === localDeviceId)?.name ?? 'unknown'}
+              <Folder size={10} />
+              Files on {localAgents.find((d) => d.id === localDeviceId)?.name ?? 'a machine'}
               {localTarget?.path ? ` · ${localTarget.path}` : ''}
-            </span>
-          )}
-          {localDeviceId && row.project?.executionApproval !== 'auto' && (
-            <span
-              className="text-[10px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded flex items-center gap-1"
-              title="Each command needs your approval before it runs"
-            >
-              <ShieldAlert size={10} /> approval required
             </span>
           )}
           {row.tree && !row.project && (

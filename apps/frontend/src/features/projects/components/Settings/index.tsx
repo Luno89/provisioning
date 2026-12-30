@@ -15,9 +15,8 @@ import { TreeDeletePanel } from '../Workspace/TreeDeletePanel'
 import { ProjectDeletePanel } from '../Workspace/ProjectDeletePanel'
 import { TreeWorkspaceFilePanel } from '../Workspace/TreeWorkspaceFilePanel'
 import { TreeSandboxPanel } from '../Workspace/TreeSandboxPanel'
-import { ExecutionTarget } from '../Workspace/ExecutionTarget'
+import { FilesPlace } from '../Workspace/FilesPlace'
 import { PointsSwitch } from '../Board/Points'
-import { canOn } from '../../../platform'
 
 function Section({ title, children, danger = false }: { title: string; children: ReactNode; danger?: boolean }) {
   return (
@@ -85,9 +84,9 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
             </div>
           </Section>
         )}
-        {project && canOn(project, 'change') && (
-          <Section title="Where its work runs">
-            <ExecutionTarget project={project} />
+        {project?.executionTarget?.kind === 'local-device' && (
+          <Section title="Where its files are kept">
+            <FilesPlace folder={project.executionTarget} />
           </Section>
         )}
         {project && (

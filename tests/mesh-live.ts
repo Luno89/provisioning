@@ -478,6 +478,8 @@ async function main(): Promise<void> {
   const machineMeshIp = made(madeMachineMeshIp, 'the machine\'s mesh address');
   const projectsBefore = json<{ id: string; executionTarget?: { deviceId?: string } }[]>(await onKoala('/api/projects'));
   assert.ok(projectsBefore.some((project) => project.executionTarget?.deviceId === machine.id), 'the machine was added without a project');
+  const going = json<{ projects: { id: string }[] }>(await onKoala(`/api/mesh/local-agents/${machine.id}/removal`));
+  assert.deepEqual(going.projects.map((project) => project.id).sort(), projectsBefore.filter((project) => project.executionTarget?.deviceId === machine.id).map((project) => project.id).sort(), 'the warning before the removal does not name every project that goes with the machine');
   const removed = await onKoala(`/api/mesh/local-agents/${machine.id}`, { method: 'DELETE' });
   assert.equal(removed.status, 200, removed.body);
   await until('the machine\'s node leaving the mesh', async () => {

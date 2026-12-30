@@ -4,7 +4,7 @@ import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { MachineService, MachineView } from '../services/MachineService.js';
 import { localAgentsRouter } from './local-agents.js';
 
-type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setAgentSignIn' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
+type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setAgentSignIn' | 'installAdapter' | 'goesWith' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
 
 let machines: ReturnType<typeof mock<Machines>>;
 
@@ -77,6 +77,14 @@ describe('/api/mesh/local-agents', () => {
     expect(machines.remove).toHaveBeenCalledWith(PERSON.id, 'dev-delete-me');
     machines.remove.mockResolvedValueOnce(false);
     expect(await app.delete('/api/mesh/local-agents/dev-not-mine')).toMatchObject({ status: 404, data: { error: 'Device not found' } });
+  });
+
+  it('names every project that goes with a machine before it is removed, and says when there is no such machine', async () => {
+    machines.goesWith.mockResolvedValueOnce({ projects: [{ id: 'p1', name: 'laptop - koala' }, { id: 'p2', name: 'Notes' }] });
+    expect(await app.get('/api/mesh/local-agents/dev-1/removal')).toMatchObject({ status: 200, data: { projects: [{ id: 'p1', name: 'laptop - koala' }, { id: 'p2', name: 'Notes' }] } });
+    expect(machines.goesWith).toHaveBeenCalledWith(PERSON.id, 'dev-1');
+    machines.goesWith.mockResolvedValueOnce(undefined);
+    expect(await app.get('/api/mesh/local-agents/dev-not-mine/removal')).toMatchObject({ status: 404, data: { error: 'Device not found' } });
   });
 
   it('lists and removes downloaded models on a machine, forwarding the signed-in principal and refusals', async () => {

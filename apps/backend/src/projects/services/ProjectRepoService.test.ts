@@ -173,6 +173,19 @@ describe('a project with no repository', () => {
     expect((await db.projects.getTrees())[0]?.projectIds).toEqual(['other-device']);
   });
 
+  it('is named, with every other one kept only in a folder there, before its machine is removed', async () => {
+    const { db, repos } = setUp();
+    const target = { kind: 'local-device' as const, deviceId: 'dev-1' };
+    await db.projects.saveProject({ id: 'first', name: 'laptop - koala', ownerId: 'ann', appType: 'local', executionTarget: target, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'second', name: 'Notes', ownerId: 'ann', appType: 'local', executionTarget: { ...target, path: 'notes' }, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'theirs', name: 'T', ownerId: 'bo', appType: 'local', executionTarget: target, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'repo-backed', name: 'R', ownerId: 'ann', appType: 'gitapp', giteaOwner: 'o', giteaRepo: 'r', executionTarget: target, roles: [], createdAt: 't' });
+    const going = (await repos.keptOnlyOn('ann', 'dev-1')).map((project) => project.name);
+    expect(going).toEqual(['laptop - koala', 'Notes']);
+    await repos.removeFor('ann', 'dev-1');
+    expect((await db.projects.getProjects()).map((project) => project.name).filter((name) => going.includes(name))).toEqual([]);
+  });
+
   it('is nothing to remove when the machine made none', async () => {
     const { db, repos } = setUp();
     await db.projects.saveProject({ id: 'kept', name: 'K', ownerId: 'ann', appType: 'local', roles: [], createdAt: 't' });
@@ -249,11 +262,11 @@ describe('making a project with a repository', () => {
     expect((await db.projects.getProjects()).map((entry) => entry.id)).toEqual(['p1']);
   });
 
-  it('names the project for its repository when no name is given, and keeps the cluster and extras it was given', async () => {
+  it('names the project for its repository when no name is given, and keeps the cluster it was given', async () => {
     const { gitea, repos } = setUp();
     gitea.findRepo.mockResolvedValue(null);
-    const project = await repos.createProject('u1', { name: '  ', repo: 'shop', autoDeployOnBuild: false, targetClusterId: 'k3d-mine', extra: { executionApproval: 'auto' } });
-    expect(project).toMatchObject({ name: 'shop', targetClusterId: 'k3d-mine', autoDeployOnBuild: false, executionApproval: 'auto' });
+    const project = await repos.createProject('u1', { name: '  ', repo: 'shop', autoDeployOnBuild: false, targetClusterId: 'k3d-mine' });
+    expect(project).toMatchObject({ name: 'shop', targetClusterId: 'k3d-mine', autoDeployOnBuild: false });
     expect(gitea.createRepoForUser).toHaveBeenCalledWith('koala-u1', 'shop', { private: true });
     expect(gitea.seedTemplate).not.toHaveBeenCalled();
   });

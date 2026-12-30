@@ -19,7 +19,6 @@ export interface NewProject {
   autoDeployOnBuild: boolean;
   description?: string | undefined;
   starter?: { path: string; content: string }[] | undefined;
-  extra?: Partial<ProjectMetadata> | undefined;
 }
 
 const EDITOR_TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -92,8 +91,14 @@ export class ProjectRepoService {
     return project;
   }
 
+  async keptOnlyOn(ownerId: string, deviceId: string): Promise<{ id: string; name: string }[]> {
+    return (await this.db.projects.getProjects())
+      .filter((project) => project.ownerId === ownerId && project.appType === 'local' && project.executionTarget?.kind === 'local-device' && project.executionTarget.deviceId === deviceId)
+      .map(({ id, name }) => ({ id, name }));
+  }
+
   async removeFor(ownerId: string, deviceId: string): Promise<void> {
-    const made = (await this.db.projects.getProjects()).filter((project) => project.ownerId === ownerId && project.appType === 'local' && project.executionTarget?.kind === 'local-device' && project.executionTarget.deviceId === deviceId);
+    const made = await this.keptOnlyOn(ownerId, deviceId);
     if (!made.length) return;
     const ids = new Set(made.map((project) => project.id));
     for (const tree of await this.db.projects.getTrees()) {
@@ -137,7 +142,6 @@ export class ProjectRepoService {
         appType: 'gitapp',
         ...(target ? { targetClusterId: target } : {}),
         autoDeployOnBuild: input.autoDeployOnBuild,
-        ...input.extra,
         createdAt: new Date().toISOString(),
       } as ProjectMetadata);
     }

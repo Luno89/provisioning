@@ -10,11 +10,7 @@ import * as localAgentsApi from '../../../machines/api';
 vi.mock('../../api/grove', async (importOriginal) => ({ ...(await importOriginal<typeof groveApi>()), listTreeTypes: vi.fn(async () => []), createTree: vi.fn() }));
 vi.mock('../../api/projects', async (importOriginal) => ({ ...(await importOriginal<typeof projectsApi>()), createProject: vi.fn() }));
 vi.mock('../../api/people', async (importOriginal) => ({ ...(await importOriginal<typeof peopleApi>()), inviteToProject: vi.fn(async () => ({})) }));
-vi.mock('../../../machines/api', async (importOriginal) => ({ ...(await importOriginal<typeof localAgentsApi>()), listLocalAgentDevices: vi.fn() }));
-
-const machine = (over: Partial<localAgentsApi.LocalAgentDevice> = {}): localAgentsApi.LocalAgentDevice => ({
-  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, ...over,
-});
+vi.mock('../../../machines/api', async (importOriginal) => ({ ...(await importOriginal<typeof localAgentsApi>()), listLocalAgentDevices: vi.fn(async () => []) }));
 
 async function renderExisting(onOpen = vi.fn()): Promise<void> {
   render(
@@ -22,20 +18,13 @@ async function renderExisting(onOpen = vi.fn()): Promise<void> {
       <NewProject clusters={[{ id: 'c2', name: 'Rented' }]} onOpen={onOpen} onBack={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole('radio', { name: /^A folder or repository you already have/ }));
+  fireEvent.click(await screen.findByRole('radio', { name: /repository you already have/ }));
 }
 
-async function withLaptop(): Promise<void> {
-  vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([machine()]);
-  vi.mocked(projectsApi.createProject).mockResolvedValue({ id: 'p1' });
-  await renderExisting();
-  await screen.findByRole('option', { name: 'My Laptop' });
-}
-
-async function namedDemo(): Promise<void> {
-  await withLaptop();
+async function namedDemo(onOpen = vi.fn()): Promise<void> {
+  await renderExisting(onOpen);
   fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'demo' } });
-  fireEvent.change(screen.getByPlaceholderText('e.g. internal-dashboard'), { target: { value: 'demo' } });
+  fireEvent.change(screen.getByPlaceholderText('e.g. internal-dashboard'), { target: { value: 'demo-repo' } });
 }
 
 const sent = async (): Promise<Record<string, unknown>> => {
@@ -44,65 +33,25 @@ const sent = async (): Promise<Record<string, unknown>> => {
   return vi.mocked(projectsApi.createProject).mock.calls[0]![0] as Record<string, unknown>;
 };
 
-describe('a project from a folder or repository already there', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+describe('a project from a repository already there', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(projectsApi.createProject).mockResolvedValue({ id: 'p1' });
+  });
 
-  it('offers the person\'s machines as where its work runs, beside the sandboxed default, and marks one that is offline', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([machine(), machine({ id: 'dev-2', name: 'Old Desktop', online: false })]);
+  it('asks neither where its work runs nor for approval of each command, which Koala would not keep to, and reads no machines', async () => {
     await renderExisting();
-    expect(await screen.findByRole('option', { name: 'My Laptop' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Old Desktop (offline)' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Sandboxed cluster (default)' })).toBeInTheDocument();
+    expect(screen.queryByText(/work runs|Subfolder|runs directly out of/)).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /approval/i })).toBeNull();
+    expect(localAgentsApi.listLocalAgentDevices).not.toHaveBeenCalled();
   });
 
   it('registers a repository with the cluster it deploys to, and opens the project made', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([]);
-    vi.mocked(projectsApi.createProject).mockResolvedValue({ id: 'p1' });
     const onOpen = vi.fn();
-    await renderExisting(onOpen);
-    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'demo' } });
-    fireEvent.change(screen.getByPlaceholderText('e.g. internal-dashboard'), { target: { value: 'demo-repo' } });
+    await namedDemo(onOpen);
     fireEvent.change(screen.getByLabelText('Target cluster'), { target: { value: 'c2' } });
-    expect(await sent()).toEqual({ name: 'demo', executionApproval: 'plan', giteaRepo: 'demo-repo', createRepo: true, targetClusterId: 'c2', autoDeployOnBuild: true });
+    expect(await sent()).toEqual({ name: 'demo', giteaRepo: 'demo-repo', createRepo: true, targetClusterId: 'c2', autoDeployOnBuild: true });
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith('p1'));
-  });
-
-  it('sends the machine chosen and asks for approval of each command unless the box is cleared', async () => {
-    await namedDemo();
-    fireEvent.change(screen.getByDisplayValue('Sandboxed cluster (default)'), { target: { value: 'dev-1' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /require my approval/i }));
-    expect(await sent()).toMatchObject({ executionTargetDeviceId: 'dev-1', executionApproval: 'auto' });
-  });
-
-  it('asks for approval by default', async () => {
-    await namedDemo();
-    expect(await sent()).toMatchObject({ executionApproval: 'plan' });
-  });
-
-  it('asks for a folder in place of a repository once a machine is chosen, and sends no repository', async () => {
-    await withLaptop();
-    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'second-thing' } });
-    fireEvent.change(screen.getByDisplayValue('Sandboxed cluster (default)'), { target: { value: 'dev-1' } });
-    expect(screen.queryByText(/gitea repository name/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/subfolder on that machine/i)).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText(/leave blank for the machine's root/i), { target: { value: 'apps/two' } });
-    expect(await sent()).toEqual({ name: 'second-thing', executionApproval: 'plan', executionTargetDeviceId: 'dev-1', executionTargetPath: 'apps/two' });
-  });
-
-  it('says so when no machines are registered', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([]);
-    await renderExisting();
-    expect(await screen.findByText(/no machines registered yet/i)).toBeInTheDocument();
-  });
-
-  it('says the Koala could not read the machines instead of saying none are registered, and offers them once it answers again', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue([machine()]);
-    await renderExisting();
-    const failure = await screen.findByRole('alert');
-    expect(failure).toHaveTextContent('Koala could not read its machines: Request failed with status code 500');
-    expect(screen.queryByText(/no machines registered yet/i)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('option', { name: 'My Laptop' })).toBeInTheDocument();
   });
 
   it('invites the people named to the project made', async () => {
@@ -113,12 +62,9 @@ describe('a project from a folder or repository already there', () => {
   });
 
   it('says why the project was not made', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([]);
-    vi.mocked(projectsApi.createProject).mockRejectedValue(new Error('That machine (at that path) is already the execution target for another project.'));
-    await renderExisting();
-    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'demo' } });
-    fireEvent.change(screen.getByPlaceholderText('e.g. internal-dashboard'), { target: { value: 'demo' } });
+    vi.mocked(projectsApi.createProject).mockRejectedValue(new Error('Deploy to one of your own clusters.'));
+    await namedDemo();
     fireEvent.click(screen.getByRole('button', { name: 'Make the project' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('That machine (at that path) is already the execution target for another project.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Deploy to one of your own clusters.');
   });
 });

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../../api/client'
 import { appHash, appState, type Deployment } from '../../apps'
 import { ClusterPage } from '../../infrastructure'
@@ -8,10 +8,12 @@ import { Button, ButtonLink } from '../../../shared/components/Button'
 import { Card } from '../../../shared/components/Card'
 import ConfirmDelete from '../../../shared/components/ConfirmDelete'
 import { PageHeader } from '../../../shared/components/PageHeader'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { Row, Rows } from '../../../shared/components/Rows'
 import { State } from '../../../shared/components/State'
 import { Tabs } from '../../../shared/components/Tabs'
-import { deleteLocalAgentDevice, localAgentKeys, useMachineModelsLive, type LocalAgentDevice } from '../api'
+import { unreadOf } from '../../../shared/lib/unread'
+import { deleteLocalAgentDevice, getMachineRemoval, localAgentKeys, useMachineModelsLive, type LocalAgentDevice } from '../api'
 import { MACHINE_TABS, type MachineTab } from '../lib/machine-address'
 import { onlineSaid, type MachineCard, type Measured } from '../lib/machine-cards'
 import MachineAgents from './MachineAgents'
@@ -51,10 +53,16 @@ function Removal({ device, onRemoved, onKeep }: { device: LocalAgentDevice; onRe
       onRemoved()
     },
   })
+  const going = useQuery({ queryKey: localAgentKeys.removal(device.id), queryFn: () => getMachineRemoval(device.id), staleTime: 0 })
+  const unread = unreadOf({ [`projects that go with ${device.name}`]: going })
+  if (unread) return <ReadFailed unread={unread} className="mb-4" />
+  if (!going.data) return <p role="status" className="mb-4 text-sm text-slate-400">Reading what goes with {device.name}…</p>
+  const named = going.data.projects.map((project) => `“${project.name}”`).join(', ')
+  const goes = named ? `These projects are kept only in a folder on it, so they go too: ${named}.` : 'No project goes with it.'
   return (
     <div className="mb-4 space-y-2">
       <ConfirmDelete
-        prompt={`Remove ${device.name}? Its token stops working, it leaves the private network, the agent on it stops and deletes its token, and the project it was added with goes. Files in ${device.rootDir} stay on the machine.`}
+        prompt={`Remove ${device.name}? Its token stops working, it leaves the private network, and the agent on it stops and deletes its token. ${goes} Files in ${device.rootDir} stay on the machine.`}
         confirmLabel="Remove machine"
         pending={remove.isPending}
         onConfirm={() => remove.mutate()}

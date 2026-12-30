@@ -198,7 +198,7 @@ export function onlineMachines(store: MachineDeps['store'], over: Pick<MachineDe
     store,
     devices: { status: () => ({ online: true }) } as never,
     accounts: { createJoinCode: async () => { throw new Error('not used'); }, remove: async () => false },
-    projects: { register: async () => { throw new Error('not used'); } },
+    projects: { register: async () => { throw new Error('not used'); }, keptOnlyOn: async () => { throw new Error('not used'); } },
     ...over,
   });
 }

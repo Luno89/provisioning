@@ -162,7 +162,7 @@ export function NewProject({ clusters, onOpen, onBack }: {
               ))}
               {typesRead.isSuccess && (
                 <button type="button" role="radio" aria-checked={kind === EXISTING} onClick={() => { setKind(EXISTING); setPickedVersion(undefined) }} className={kindButton(kind === EXISTING)}>
-                  <span className="block text-sm font-semibold text-slate-100">A folder or repository you already have</span>
+                  <span className="block text-sm font-semibold text-slate-100">A repository you already have</span>
                   <span className="block text-xs leading-snug text-slate-400">Koala works in it where it is.</span>
                 </button>
               )}

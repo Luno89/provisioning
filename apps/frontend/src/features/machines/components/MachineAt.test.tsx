@@ -15,7 +15,7 @@ import { MachineAt } from './MachineAt'
 
 vi.mock('../api', async (orig) => (await import('../../../test/mocked-module')).withMocked(
   orig<typeof machinesApi>,
-  'listLocalAgentDevices', 'setMachineAgents', 'setMachineAgentSignIn', 'installMachineAdapter', 'deleteLocalAgentDevice', 'listMachineModels', 'removeMachineModel',
+  'listLocalAgentDevices', 'setMachineAgents', 'setMachineAgentSignIn', 'installMachineAdapter', 'getMachineRemoval', 'deleteLocalAgentDevice', 'listMachineModels', 'removeMachineModel',
 ))
 
 vi.mock('../../infrastructure/components/ClusterPage', () => {
@@ -117,24 +117,37 @@ describe('a machine\'s page', () => {
 
   it('removes a machine only once the person confirms, saying what goes and what stays, then goes back to Machines', async () => {
     vi.mocked(machinesApi.deleteLocalAgentDevice).mockResolvedValue({ ok: true } as never)
+    vi.mocked(machinesApi.getMachineRemoval).mockResolvedValue({ projects: [{ id: 'p1', name: 'My Laptop - x' }, { id: 'p2', name: 'Notes' }] })
     const { onBack } = show([machine()])
     fireEvent.click(await screen.findByRole('button', { name: 'Remove machine…' }))
+    expect(await screen.findByText(/leaves the private network/)).toHaveTextContent('These projects are kept only in a folder on it, so they go too: “My Laptop - x”, “Notes”. Files in /x stay on the machine.')
+    expect(machinesApi.getMachineRemoval).toHaveBeenCalledWith('dev-1')
     expect(machinesApi.deleteLocalAgentDevice).not.toHaveBeenCalled()
-    expect(screen.getByText(/leaves the private network/)).toBeDefined()
-    expect(screen.getByText(/Files in \/x stay on the machine/)).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Keep' }))
     expect(screen.queryByTestId('confirm-delete')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Remove machine…' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove machine' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove machine' }))
     await waitFor(() => expect(machinesApi.deleteLocalAgentDevice).toHaveBeenCalledWith('dev-1'))
     await waitFor(() => expect(onBack).toHaveBeenCalled())
   })
 
+  it('says no project goes with a machine that has none, and offers no removal while it cannot say which go', async () => {
+    vi.mocked(machinesApi.getMachineRemoval).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ projects: [] })
+    show([machine()])
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove machine…' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its projects that go with My Laptop: Request failed with status code 502')
+    expect(screen.queryByRole('button', { name: 'Remove machine' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(/leaves the private network/)).toHaveTextContent('No project goes with it.')
+    expect(screen.getByRole('button', { name: 'Remove machine' })).toBeInTheDocument()
+  })
+
   it('says why a machine could not be removed, and stays on its page', async () => {
     vi.mocked(machinesApi.deleteLocalAgentDevice).mockRejectedValue({ response: { data: { error: 'root is not answering since 10:02' } } })
+    vi.mocked(machinesApi.getMachineRemoval).mockResolvedValue({ projects: [] })
     const { onBack } = show([machine()])
     fireEvent.click(await screen.findByRole('button', { name: 'Remove machine…' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove machine' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove machine' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('root is not answering since 10:02')
     expect(onBack).not.toHaveBeenCalled()
   })

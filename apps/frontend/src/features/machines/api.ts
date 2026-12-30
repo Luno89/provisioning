@@ -34,6 +34,7 @@ export type {
 export const localAgentKeys = {
   list: () => ['local-agent-devices'] as const,
   mine: () => ['my-machines'] as const,
+  removal: (id: string) => ['local-agent-removal', id] as const,
   modelsAll: () => ['local-agent-models'] as const,
   models: (id: string) => ['local-agent-models', id] as const,
 }
@@ -96,6 +97,9 @@ export const setMachineAgentSignIn = (id: string, agentId: string, method: strin
 
 export const installMachineAdapter = (id: string, agentId: string): Promise<AdapterInstall> =>
   api.post<AdapterInstall>(apiPath`/mesh/local-agents/${id}/agents/${agentId}/install`, {}).then((r) => r.data)
+
+export const getMachineRemoval = (id: string): Promise<{ projects: { id: string; name: string }[] }> =>
+  api.get<{ projects: { id: string; name: string }[] }>(apiPath`/mesh/local-agents/${id}/removal`).then((r) => r.data)
 
 export const deleteLocalAgentDevice = (id: string) =>
   api.delete<unknown>(apiPath`/mesh/local-agents/${id}`).then((r) => r.data)

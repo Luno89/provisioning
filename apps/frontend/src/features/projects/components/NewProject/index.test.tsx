@@ -51,11 +51,11 @@ beforeEach(() => {
 })
 
 describe('the New project page', () => {
-  it('offers every kind of plan and a folder or repository the person already has, and makes nothing until one is picked', async () => {
+  it('offers every kind of plan and a repository the person already has, and makes nothing until one is picked', async () => {
     renderPage()
     expect(await screen.findByRole('heading', { name: 'New project' })).toBeInTheDocument()
     await screen.findByRole('radio', { name: /^Freeform project/ })
-    expect(screen.getAllByRole('radio').map((kind) => kind.textContent)).toEqual(['Freeform projectno assumptions', 'Research papera written answer', 'A folder or repository you already haveKoala works in it where it is.'])
+    expect(screen.getAllByRole('radio').map((kind) => kind.textContent)).toEqual(['Freeform projectno assumptions', 'Research papera written answer', 'A repository you already haveKoala works in it where it is.'])
     expect(screen.getByRole('button', { name: 'Make the project' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Back to Projects' }))
     expect(onBack).toHaveBeenCalled()
@@ -176,9 +176,9 @@ describe('the New project page', () => {
     expect(groveApi.createTree).not.toHaveBeenCalled()
   })
 
-  it('shows what was picked of a folder or repository already there', async () => {
+  it('shows what was picked of a repository already there', async () => {
     renderPage()
-    await named('Desk', 'A folder or repository you already have')
+    await named('Desk', 'A repository you already have')
     expect(screen.getByTestId('existing-source')).toBeInTheDocument()
     expect(screen.queryByLabelText(/Just for me/)).toBeNull()
   })

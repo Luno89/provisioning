@@ -26,7 +26,6 @@ const FIELD_SEEN_WITH: Readonly<Record<Declared<ProjectMetadata>, ProjectAction 
   roles: 'change',
   createdAt: 'change',
   executionTarget: 'change',
-  executionApproval: 'change',
   webhookSecretEnc: 'nobody',
   infisicalReaderEnc: 'nobody',
 };
