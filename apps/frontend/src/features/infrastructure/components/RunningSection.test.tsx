@@ -45,6 +45,9 @@ describe('Running now, on Home', () => {
     expect(screen.getAllByRole('button', { name: /^Stop / })).toHaveLength(2)
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop The bench, checking Koala: 14 of 22 checks' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it running' }))
+    expect(screen.queryByRole('button', { name: 'Yes, stop it' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop The bench, checking Koala: 14 of 22 checks' }))
     expect(runningApi.cancelRunning).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Yes, stop it' }))
     await waitFor(() => expect(runningApi.cancelRunning).toHaveBeenCalledWith('check-run-b1'))

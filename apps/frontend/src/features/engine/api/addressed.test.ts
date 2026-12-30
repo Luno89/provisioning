@@ -5,10 +5,13 @@ import { applyAction, getActionProgress, rejectAction } from './actions'
 import { deleteAgent, getAgent, restoreAgent, saveAgent, type Agent } from './agents'
 import { compareVersions, listVersions, openVersion } from './definition-versions'
 import { setAgentAutoMode, setConversationAutoMode, setTreeAutoMode } from './auto-mode'
-import { deleteChatConversation, getChatConversation, getConversationContext, patchChatConversation } from './chat-pack'
+import {
+  deleteChatConversation, deleteMessage, editMessage, getChatConversation, getConversationContext, markRoomRead, patchChatConversation, reactToMessage, unreactToMessage,
+} from './chat-pack'
 import { readDocument } from './documents'
 import {
-  acceptTask, answerRun, approveRunCall, cancelRun, deleteExtension, dropTask, publishOperation, removeOperation, setExtensionEnabled, updateExtension,
+  acceptTask, answerRun, approveRunCall, askKoalaIn, cancelRun, deleteExtension, dropTask, getRunUsed, listRunTraces, publishOperation, removeOperation,
+  setExtensionEnabled, updateExtension,
 } from './engine'
 import { deleteEngineTool, saveEngineTool, type EngineTool } from './engineTools'
 import { captureMcpServer, dismissMcpRequest, enableMcpRequest, removeMcpServer, saveMcpServer, setConversationServers } from './mcp'
@@ -84,6 +87,7 @@ const PROCEDURE = { id: AWKWARD_ID, title: 't' } as unknown as Procedure
 const DEPENDENCY = { name: AWKWARD_ID, summary: 's', provides: [], install: [] } satisfies WorkspaceDependency
 const GROUP = { id: 'g' } as unknown as GroupDefinition
 const EXTENSION = `/engine/extensions/${AWKWARD_SEGMENT}`
+const MESSAGE = `/conversations/${AWKWARD_SEGMENT}/messages/${AWKWARD_SEGMENT}`
 
 describe('the engine\'s catalogue and settings, changed by a name whatever it carries', () => {
   itAddresses(verbs, [
@@ -100,6 +104,15 @@ describe('the engine\'s catalogue and settings, changed by a name whatever it ca
     { does: 'turns auto mode off for the conversation it names', call: () => setConversationAutoMode(AWKWARD_ID, false), verb: 'put', sent: [`/auto-mode/conversations/${AWKWARD_SEGMENT}`, { on: false }], answer: { autoMode: false }, gives: false },
     { does: 'turns auto mode on for the tree it names', call: () => setTreeAutoMode(AWKWARD_ID, true), verb: 'put', sent: [`/auto-mode/trees/${AWKWARD_SEGMENT}`, { on: true }], answer: { autoMode: true }, gives: true },
     { does: 'reads what the conversation it names was told', call: () => getConversationContext(AWKWARD_ID), verb: 'get', sent: [`/conversations/${AWKWARD_SEGMENT}/context`], answer: { text: 't' }, gives: { text: 't' } },
+    { does: 'marks the room it names read up to the message', call: () => markRoomRead(AWKWARD_ID, 'm1'), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/read`, { upTo: 'm1' }], answer: { since: { at: 'then', messageId: 'm0', messages: 2 } }, gives: { at: 'then', messageId: 'm0', messages: 2 } },
+    { does: 'marks the whole room it names read', call: () => markRoomRead(AWKWARD_ID), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/read`, {}], answer: {}, gives: undefined },
+    { does: 'reacts to the message it names', call: () => reactToMessage(AWKWARD_ID, AWKWARD_ID, '👍'), verb: 'put', sent: [`${MESSAGE}/reactions/${encodeURIComponent('👍')}`, {}], gives: undefined },
+    { does: 'takes a reaction to the message it names back', call: () => unreactToMessage(AWKWARD_ID, AWKWARD_ID, '👍'), verb: 'delete', sent: [`${MESSAGE}/reactions/${encodeURIComponent('👍')}`], gives: undefined },
+    { does: 'edits the message it names', call: () => editMessage(AWKWARD_ID, AWKWARD_ID, 'better'), verb: 'patch', sent: [MESSAGE, { content: 'better' }], gives: undefined },
+    { does: 'removes the message it names', call: () => deleteMessage(AWKWARD_ID, AWKWARD_ID), verb: 'delete', sent: [MESSAGE], gives: undefined },
+    { does: 'asks Koala in the conversation it names, under a message id of its own', call: () => askKoalaIn(AWKWARD_ID, 'hi'), verb: 'post', sent: ['/engine/runs', { agent: 'koala', message: 'hi', inputs: { conversationId: AWKWARD_ID }, conversationId: AWKWARD_ID, messageId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown }], answer: { runId: 'r' }, gives: { runId: 'r' } },
+    { does: 'reads what each step of the run it names did', call: () => listRunTraces(AWKWARD_ID), verb: 'get', sent: [`/engine/runs/${AWKWARD_SEGMENT}/traces`], answer: { traces: [{ nodeId: 'n' }] }, gives: [{ nodeId: 'n' }] },
+    { does: 'reads the versions the run it names used', call: () => getRunUsed(AWKWARD_ID), verb: 'get', sent: [`/engine/runs/${AWKWARD_SEGMENT}/used`], answer: { used: { agents: [], tools: [], servers: [] } }, gives: { agents: [], tools: [], servers: [] } },
     { does: 'opens a document of the workspace it names on main', call: () => readDocument({ workspace: AWKWARD_ID, path: 'a b.md' }), verb: 'get', sent: [`/documents/${AWKWARD_SEGMENT}`, { params: { path: 'a b.md' } }] },
     { does: 'opens a document of the workspace it names at a commit', call: () => readDocument({ workspace: AWKWARD_ID, path: 'a.md', at: 'c1' }), verb: 'get', sent: [`/documents/${AWKWARD_SEGMENT}`, { params: { path: 'a.md', at: 'c1' } }] },
     { does: 'enables the extension it names', call: () => setExtensionEnabled(AWKWARD_ID, true), verb: 'put', sent: [`${EXTENSION}/enabled`, { enabled: true }], answer: [], gives: [] },

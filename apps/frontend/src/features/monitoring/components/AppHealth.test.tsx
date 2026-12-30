@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as monitoringApi from '../api/monitoring'
 import type { AppHealthView } from '../api/monitoring'
@@ -52,6 +52,25 @@ describe('an app\'s health', () => {
     expect(monitoringApi.removeAlertRule).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))
     await waitFor(() => expect(monitoringApi.removeAlertRule).toHaveBeenCalledWith('r1'))
+  })
+
+  it('lists what is firing on it now, with what is wrong and since when', async () => {
+    vi.mocked(monitoringApi.getAppHealth).mockResolvedValue({ ...view, firing: [
+      { key: 'down', name: 'AppProbeDown', summary: 'Books is not answering', about: { kind: 'app', deploymentId: 'books' }, severity: 'critical', clusterId: 'machine-koala', since: new Date(Date.now() - 3_600_000).toISOString() },
+      { key: 'disk', name: 'DiskFilling', summary: 'The disk Books is on is filling up', about: { kind: 'cluster' }, severity: 'warning', clusterId: 'machine-koala' },
+    ] })
+    show()
+    const firing = within(await screen.findByRole('list', { name: 'Firing alerts' })).getAllByRole('listitem')
+    expect(firing.map((one) => one.textContent)).toEqual(['Books is not answeringsince 1h ago', 'The disk Books is on is filling up'])
+  })
+
+  it('keeps an alert when the person thinks better of removing it', async () => {
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }))
+    expect(screen.queryByRole('button', { name: 'Remove it' })).toBeNull()
+    expect(screen.getByRole('list', { name: 'Alerts set' })).toHaveTextContent('Books has not answered for 5 minutes')
+    expect(monitoringApi.removeAlertRule).not.toHaveBeenCalled()
   })
 
   it('names itself no second time and offers no way back of its own, which the page it is on has', async () => {
