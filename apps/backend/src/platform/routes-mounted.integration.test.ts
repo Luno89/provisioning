@@ -55,7 +55,7 @@ const ROUTERS: Probe[] = [
   { path: '/api/plans', on: TENANT },
   { path: '/api/procedures', on: TENANT },
   { path: '/api/projects', on: TENANT },
-  { path: '/api/registry/search?q=routes', on: TENANT },
+  { path: '/api/registry/tags?repo=', on: TENANT },
   { path: '/api/release-settings/options', on: TENANT },
   { path: '/api/running', on: TENANT },
   { path: '/api/secret-requests', on: TENANT },

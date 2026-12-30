@@ -12,7 +12,7 @@ import { testAppSigningKey, testIdentityKey, testKeyEnv } from './keys.js';
 
 const BACKEND = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TSX = import.meta.resolve('tsx');
-const NOTHING_OUTSIDE = new URL('./nothing-outside.ts', import.meta.url).href;
+const NOTHING_OUTSIDE = new URL('./nothing-outside-preload.ts', import.meta.url).href;
 
 export interface LoopbackProcess {
   name: string;

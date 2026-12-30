@@ -1,5 +1,6 @@
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, get as httpGet } from 'node:http';
+import { get as httpsGet } from 'node:https';
 import { connect, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import './nothing-outside.js';
@@ -24,6 +25,13 @@ describe('a Koala started where nothing outside answers', () => {
     for (const opened of [() => connect(25, 'mx.nowhere.invalid'), () => connect({ port: 25, host: '192.88.99.1' })]) {
       const [failure] = await once(opened(), 'error') as [NodeJS.ErrnoException];
       expect(failure.code).toBe('ECONNREFUSED');
+    }
+  });
+
+  it('is refused when Node\'s own http and https ask, which name no pipe by a null path', async () => {
+    for (const asked of [() => httpGet('http://192.88.99.1/'), () => httpsGet('https://nowhere.invalid/')]) {
+      const [failure] = await once(asked(), 'error') as [NodeJS.ErrnoException];
+      expect(failure).toMatchObject({ code: 'ECONNREFUSED', message: expect.stringContaining('this test reaches nothing outside this computer') as string });
     }
   });
 
