@@ -21,7 +21,7 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `odoo-release-live` | 2026-12-28 16:42 | 2026-12-05 05:57 |
 | `ovh-live` | — | 2026-12-13 03:28 |
 | `radiance-agy-live` | 2026-12-18 17:43 | 2026-12-18 16:15 |
-| `release-live` | 2026-12-29 09:52, run alone | 2026-12-30 11:04 |
+| `release-live` | 2026-12-30 13:30, run alone | 2026-12-30 11:04 |
 | `restore-live` | 2026-12-28 18:16 | 2026-12-17 06:39 |
 | `root-metrics-live` | 2026-12-28 17:35 | 2026-12-05 15:59 |
 | `routing-live` | 2026-12-28 17:32 | 2026-12-05 21:15 |
