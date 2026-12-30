@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AgentEditor, { type AgentSection } from './AgentEditor'
 import { blankAgent, toolProblem } from './agent-forms'
 import { Queried } from '../../../../test/queried'
+import { refused } from '../../../../test/refused'
 import type { Agent, GrantableTool } from '../../api/agents'
 
 const navigate = vi.fn()
@@ -238,6 +239,35 @@ describe('editing an agent', () => {
     expect(vi.mocked(saveAgent).mock.calls[0]![0]).not.toHaveProperty('concludeAfterMinutes')
   })
 
+  it('saves its name, what it is for, the prompt, what it may do, its reply ceiling and what its workspace has', async () => {
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    await edit('koala')
+    const write = async (name: string, words: string) => {
+      await userEvent.clear(screen.getByLabelText(name))
+      await userEvent.type(screen.getByLabelText(name), words)
+    }
+    await write('Name', 'Kay')
+    await write('What it is for', 'Answers')
+    await write('Prompt', 'Be brief.')
+    await write('Reply ceiling, blank for the window', '900')
+    await write('Languages', 'node, python')
+    await userEvent.click(screen.getByLabelText('git'))
+    await userEvent.selectOptions(screen.getByLabelText('What it may do with its tools'), 'read')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalled())
+    expect(vi.mocked(saveAgent).mock.calls[0]![0]).toMatchObject({
+      slug: 'koala', name: 'Kay', description: 'Answers', prompt: 'Be brief.', maxEffect: 'read', model: { replyCeiling: 900 },
+      environment: { git: true, languages: ['node', 'python'] },
+    })
+  })
+
+  it('says why a copy could not be deleted', async () => {
+    vi.mocked(deleteAgent).mockRejectedValueOnce(refused(409, { error: 'Koala is running: stop it first.' }))
+    await edit('koala')
+    await userEvent.click(screen.getByRole('button', { name: 'Delete my copy' }))
+    expect(await screen.findByText('Koala is running: stop it first.')).toBeInTheDocument()
+  })
+
   it('only offers to delete an agent of your own', async () => {
     await edit('koala')
     await userEvent.click(screen.getByRole('button', { name: 'Delete my copy' }))
@@ -307,6 +337,9 @@ describe('an agent saved elsewhere while it is being edited', () => {
     await userEvent.type(screen.getByRole('textbox'), ' Mine.')
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(onClose).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(screen.getByRole('textbox')).toHaveValue('You do one thing. Mine.')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
     await userEvent.click(screen.getByRole('button', { name: 'Close and lose my edits' }))
     expect(onClose).toHaveBeenCalledTimes(2)
   })

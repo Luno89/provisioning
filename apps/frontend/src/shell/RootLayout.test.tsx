@@ -5,6 +5,9 @@ import { io } from 'socket.io-client';
 import App from '../App';
 import { disconnectShared, useShellStore } from '../features/platform';
 import * as clustersApi from '../features/infrastructure/api/clusters';
+import * as infrastructureApi from '../features/infrastructure/api/infrastructure';
+import * as monitoringApi from '../features/monitoring/api/monitoring';
+import * as machinesApi from '../features/machines/api';
 import * as deploymentsApi from '../features/apps/api/deployments';
 import * as credentialsApi from '../features/infrastructure/api/credentials';
 import * as authApi from '../features/platform/api';
@@ -24,11 +27,14 @@ import { signedInShell } from '../test/signed-in';
 import { DESKTOP_WIDTH, PHONE_WIDTH, pageIsWide } from '../test/width';
 
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
-vi.mock('../features/apps/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
+vi.mock('../features/infrastructure/api/infrastructure', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof infrastructureApi>, 'getInfrastructure', 'getClusterContents'));
+vi.mock('../features/monitoring/api/monitoring', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof monitoringApi>, 'getClusterHealth'));
+vi.mock('../features/machines/api', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof machinesApi>, { listLocalAgentDevices: [] }));
+vi.mock('../features/apps/api/deployments',async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof credentialsApi>, 'listProviders'));
 vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'projectsOnPlace', 'signInPlace'));
 vi.mock('../features/projects/api/talk', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof talkApi>, { getTalk: { projects: [] } }));
-vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'getSecurityEvents', 'joinProject', 'listProjectsOn', 'listSessions'));
+vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'getMyRemovalProgress', 'getRemovalPreview', 'getSecurityEvents', 'removeMyAccount', 'joinProject', 'listProjectsOn', 'listSessions'));
 vi.mock('../features/instances/api/identity',async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof identityApi>, 'getMyInstance'));
 vi.mock('../features/instances/api/instances', async (importOriginal) => ({
   ...(await importOriginal<typeof instancesApi>()),
@@ -352,6 +358,9 @@ describe('where a signed-out person goes', () => {
     show();
     expect(await screen.findByText(/Koala could not find where to sign in: Request failed with status code 502/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^sign in$/i })).toBeNull();
+    vi.mocked(authApi.signInPlace).mockResolvedValue({ url: START, providers: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument();
   });
 });
 
@@ -413,6 +422,25 @@ describe('signing out of a Koala', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(home));
     expect(useShellStore.getState().notifications).toEqual([]);
     act(() => { router.history.push('/'); });
+  });
+
+  it('signs out from the page of what is shared with someone at root', async () => {
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });
+    show('/projects-on');
+    expect(await screen.findByRole('heading', { name: 'Shared with you' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(assign.mock.calls).toEqual([[END]]));
+  });
+
+  it('signs out, or asks again, when Koala cannot tell whether this server holds their work', async () => {
+    vi.mocked(identityApi.getMyInstance).mockRejectedValue(new Error('Request failed with status code 502'));
+    show();
+    expect(await screen.findByText(/Koala could not tell whether this server holds your work: Request failed with status code 502/)).toBeInTheDocument();
+    const asked = vi.mocked(identityApi.getMyInstance).mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(vi.mocked(identityApi.getMyInstance).mock.calls.length).toBeGreaterThan(asked));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(assign.mock.calls).toEqual([[END]]));
   });
 
   it('signs out from More on a phone, where there is no sidebar to hold Sign out', async () => {
@@ -622,6 +650,68 @@ describe('a notice that says where to look', () => {
     expect(await screen.findByText('The bench found 1 regression: koala-cluster passed before and fail now. See Agents, under Checks of the agent each one is for.')).toBeInTheDocument();
     expect(screen.getByText('A proposed prompt change for koala has been compared on the bench (1 better, 0 worse). Review it on Agents → koala → Proposed changes.')).toBeInTheDocument();
     expect(screen.getByText('Alert: books has not answered for 5 minutes. See Home, under Needs you.')).toBeInTheDocument();
+  });
+
+  it('goes when the person dismisses it, leaving the others', async () => {
+    show();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    act(() => {
+      useShellStore.getState().pushNotification({ type: 'info', message: 'The first thing.' });
+      useShellStore.getState().pushNotification({ type: 'info', message: 'The second thing.' });
+    });
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Dismiss' }))[0]!);
+    expect(screen.queryByText('The first thing.')).toBeNull();
+    expect(screen.getByText('The second thing.')).toBeInTheDocument();
+  });
+});
+
+describe('a cluster\'s logs, opened over the page', () => {
+  it('close back to the machine\'s page they were opened from', async () => {
+    signedInShell();
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    vi.mocked(clustersApi.listClusters).mockResolvedValue([{ id: 'c2', name: 'edge', machineId: 'c2', status: 'healthy' }] as never);
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ monitoring: { clusters: [{ id: 'c2', name: 'edge', own: false }] } } as never);
+    vi.mocked(infrastructureApi.getClusterContents).mockResolvedValue({ clusterId: 'c2', readAt: 'now', reachable: true, can: [], finishedJobs: 0, measured: true, workloads: [], releases: [] } as never);
+    vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster: { id: 'c2', name: 'edge', state: 'ok', reasons: [], numbers: {}, history: { days: 10, kept: 10, applied: true, can: [] }, apps: 0, own: false }, lines: [], range: '24h', series: [], firing: [], episodes: [], apps: [] } as never);
+    vi.mocked(machinesApi.listLocalAgentDevices).mockResolvedValue([{ id: 'c2', name: 'edge', status: 'connected' }] as never);
+    show('/machines/c2/details');
+    fireEvent.click(await screen.findByRole('button', { name: 'Logs' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close dashboard' }));
+    expect(screen.queryByRole('button', { name: 'Close dashboard' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Logs' })).toBeInTheDocument();
+  });
+});
+
+describe('a release of an app, while its person is on another page', () => {
+  it('is said once when it is ready to preview, and with its reason when it failed', async () => {
+    signedInShell();
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    const emit = captureSocket();
+    show();
+    await screen.findByRole('navigation', { name: 'Main' });
+    const release = { id: 'r1', projectId: 'p1', commit: 'e5d23798aa', state: 'preview' };
+    act(() => { emit('odoo-release-updated', release); emit('odoo-release-updated', release); });
+    expect(await screen.findAllByText(/A new version \(e5d23798\) is ready to preview/)).toHaveLength(1);
+    act(() => { emit('odoo-release-updated', { ...release, id: 'r2', state: 'failed', reason: 'its tests did not pass' }); });
+    expect(await screen.findByText('A release of e5d23798 failed: its tests did not pass')).toBeInTheDocument();
+  });
+});
+
+describe('an account that was removed', () => {
+  it('is signed out here once its person has read that it is going', async () => {
+    signedInShell();
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'u1', email: 'u@example.com', confirmWith: 'password' } as never);
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    vi.mocked(accountsApi.getRemovalPreview).mockResolvedValue({ email: 'u@example.com', blockers: [] });
+    vi.mocked(accountsApi.removeMyAccount).mockResolvedValue({ state: { state: 'running', done: [] }, progress: 'p' });
+    vi.mocked(accountsApi.getMyRemovalProgress).mockResolvedValue({ removal: { startedAt: 'then', requestedBy: 'u1', state: { state: 'running', done: [] } }, progress: 'p' });
+    show('/remove-account');
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'u@example.com' } });
+    fireEvent.change(screen.getByLabelText('Your password'), { target: { value: 'my-own-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(useShellStore.getState().user).toBeNull();
+    expect(screen.queryByTestId('remove-account-page')).toBeNull();
   });
 });
 

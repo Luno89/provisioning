@@ -32,6 +32,8 @@ describe('the block picked on a page', () => {
     movedBy(two, -1)
     movedBy(two, -1)
     expect(words()).toEqual(['Two', 'One', 'Three'])
+    movedBy(two, 1)
+    expect(words()).toEqual(['One', 'Two', 'Three'])
     editor.destroy()
   })
 })

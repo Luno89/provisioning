@@ -135,11 +135,13 @@ describe('a bought server', () => {
     await saysItCouldNotRead('server order', 'Request failed with status code 500', () => screen.findByText('Waiting for OVHcloud to check the order'))
   })
 
-  it('offers to stop following while OVHcloud checks the order', async () => {
+  it('offers to stop following while OVHcloud checks the order, and stops following it on a click', async () => {
     vi.mocked(ordersApi.getServerOrder).mockResolvedValue({ ...order, state: 'waiting-check', said: 'Waiting for OVHcloud to check the order', orderId: 123456 })
+    vi.mocked(ordersApi.cancelServerOrder).mockClear().mockResolvedValue({ ...order, state: 'quote-cancelled', said: 'Cancelled' })
     wrap(<OrderDetail id="o1" />)
     expect(await screen.findByText(/Waiting for OVHcloud to check/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Stop following' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop following' }))
+    await waitFor(() => expect(ordersApi.cancelServerOrder).toHaveBeenCalledWith('o1'))
   })
 })
 

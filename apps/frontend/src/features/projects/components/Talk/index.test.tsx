@@ -23,7 +23,7 @@ vi.mock('../Strip/ProjectStrip', () => ({ default: () => null }))
 vi.mock('../Workspace/useTreeCards', () => ({ useTreeCards: () => ({ plans: [], count: 0, unreads: [] }) }))
 vi.mock('../LeafDetail', () => ({ default: () => null }))
 vi.mock('../People/ProjectMembers', () => ({ ProjectMembers: ({ projectId }: { projectId: string }) => <div data-testid="members">{projectId}</div> }))
-vi.mock('../Board/ItemChat', () => ({ ItemChat: ({ kind, id }: { kind: string; id: string }) => <div data-testid="item-chat">{`${kind} ${id}`}</div> }))
+vi.mock('../Board/ItemChat', () => ({ ItemChat: ({ kind, id, onOpenStory }: { kind: string; id: string; onOpenStory: (story: { leafId: string }) => void }) => <><div data-testid="item-chat">{`${kind} ${id}`}</div><button type="button" onClick={() => onOpenStory({ leafId: 'l1' })}>the story l1</button></> }))
 vi.mock('../../../engine/components/ChatSurface', () => ({ default: ({ conversationId, binding }: { conversationId: string; binding?: { treeId?: string; projectId?: string } }) => <div data-testid="chat">{`${conversationId} tree=${binding?.treeId} project=${binding?.projectId}`}</div> }))
 
 const shop = { id: 'p1', name: 'Shop', can: ['see', 'message', 'ask'] }
@@ -79,8 +79,18 @@ describe('a project\'s talk', () => {
     expect(onRoom).toHaveBeenLastCalledWith('feature-b1')
     fireEvent.click(rooms().getByRole('button', { name: 'Pricing ideas' }))
     expect(onRoom).toHaveBeenLastCalledWith('c1')
+    fireEvent.click(rooms().getByRole('button', { name: '# general' }))
+    expect(onRoom).toHaveBeenLastCalledWith('general')
     fireEvent.click(screen.getByRole('button', { name: 'Open the board' }))
     expect(onBoard).toHaveBeenLastCalledWith()
+  })
+
+  it('leads from an epic\'s room to the epic on the board, and from a story named in a room to that story\'s room', async () => {
+    renderTalk({ room: 'feature-b2' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Open on the board' }))
+    expect(onBoard).toHaveBeenLastCalledWith({ branchId: 'b2' })
+    fireEvent.click(screen.getByRole('button', { name: 'the story l1' }))
+    expect(onRoom).toHaveBeenLastCalledWith('story-l1')
   })
 
   it('opens a story\'s room with its epic and state above its chat, and leads to the story on the board', async () => {
@@ -162,6 +172,8 @@ describe('a project\'s talk', () => {
     await rooms().findByRole('button', { name: 'On the method' })
     expect(rooms().getAllByRole('button').map((button) => button.textContent)).toEqual(['The work', 'Method', 'Sampling', 'On the method', '+ New chat'])
     expect(rooms().getByRole('button', { name: 'The work' })).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(rooms().getByRole('button', { name: 'The work' }))
+    expect(onRoom).toHaveBeenLastCalledWith('general')
     expect(roomsApi.getProjectRooms).not.toHaveBeenCalledWith('t2')
     expect(screen.queryByTestId('members')).toBeNull()
   })
@@ -276,6 +288,14 @@ describe('a project\'s talk', () => {
       fireEvent.click(search.getByRole('button', { name: 'Close the search' }))
       expect(screen.queryByRole('search')).toBeNull()
       expect(screen.getByTestId('item-chat')).toBeInTheDocument()
+    })
+
+    it('is closed with Escape', async () => {
+      const search = await open()
+      fireEvent.keyDown(search.getByRole('searchbox', { name: 'What to look for' }), { key: 'a' })
+      expect(screen.getByRole('search')).toBeInTheDocument()
+      fireEvent.keyDown(search.getByRole('searchbox', { name: 'What to look for' }), { key: 'Escape' })
+      expect(screen.queryByRole('search')).toBeNull()
     })
 
     it('is there in every room of a project, and not on a plan that is its owner\'s alone', async () => {

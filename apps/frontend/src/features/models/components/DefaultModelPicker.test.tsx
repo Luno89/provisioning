@@ -5,6 +5,9 @@ import { DefaultModelPicker } from './DefaultModelPicker';
 import * as modelsApi from '../api';
 import * as credentialsApi from '../../infrastructure/api/credentials';
 import * as clustersApi from '../../infrastructure/api/clusters';
+import * as machinesApi from '../../machines/api';
+import { refused } from '../../../test/refused';
+import type { ModelProvider } from '../api';
 
 vi.mock('../api', async (orig) => ({
   ...(await orig<typeof modelsApi>()),
@@ -20,6 +23,10 @@ vi.mock('../../infrastructure/api/credentials', async (orig) => ({
 vi.mock('../../infrastructure/api/clusters', async (orig) => ({
   ...(await orig<typeof clustersApi>()),
   listClusters: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../machines/api', async (orig) => ({
+  ...(await orig<typeof machinesApi>()),
+  useLocalAgentDevices: () => ({ data: [{ id: 'd1', name: 'desk', rootDir: '/home/me', createdAt: 't', online: true, manualAgents: [], agents: [{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' }] }] }),
 }));
 
 const useDefaultModel = vi.mocked(modelsApi.useDefaultModel);
@@ -53,6 +60,50 @@ describe('a default that runs Koala\'s chats', () => {
     setup(false);
     expect(await screen.findByText((_, element) => element?.textContent === 'Currently: [TabbyAPI] Qwen/Qwen3-8B · Qwen-Tools')).toBeInTheDocument();
     expect(screen.queryByText(/cannot run Koala's chats/)).toBeNull();
+  });
+});
+
+describe('choosing the default', () => {
+  const chosen = async () => {
+    vi.mocked(modelsApi.listModels).mockResolvedValue([
+      { id: 'm1', name: 'OpenRouter · anthropic/opus', source: 'endpoint', sourceLabel: 'OpenRouter', model: 'anthropic/opus' },
+      { id: 'm2', name: 'OpenRouter · google/gemini', source: 'endpoint', sourceLabel: 'OpenRouter', model: 'google/gemini' },
+    ] as ModelProvider[]);
+    setup(false);
+    await screen.findByText('[OpenRouter] anthropic/opus');
+  };
+
+  it('saves the model picked, and says so', async () => {
+    vi.mocked(modelsApi.setDefaultModel).mockImplementation(async (id) => id);
+    await chosen();
+    fireEvent.click(screen.getByLabelText('Expand google'));
+    fireEvent.click(screen.getByText('gemini'));
+    await waitFor(() => expect(modelsApi.setDefaultModel).toHaveBeenCalledWith('m2'));
+    expect(await screen.findByText('Default model saved.')).toBeInTheDocument();
+  });
+
+  it('clears it, and says so', async () => {
+    vi.mocked(modelsApi.setDefaultModel).mockImplementation(async (id) => id);
+    await chosen();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the default' }));
+    await waitFor(() => expect(modelsApi.setDefaultModel).toHaveBeenCalledWith(null));
+    expect(await screen.findByText('Default cleared.')).toBeInTheDocument();
+  });
+
+  it('says why it could not be saved', async () => {
+    vi.mocked(modelsApi.setDefaultModel).mockRejectedValue(refused(409, { error: 'That model is no longer in your list.' }));
+    await chosen();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the default' }));
+    expect(await screen.findByText('That model is no longer in your list.')).toBeInTheDocument();
+  });
+
+  it('leads to Connections for a provider with no key yet, and to Machines for the person\'s machines', async () => {
+    vi.mocked(credentialsApi.listLlmProviders).mockResolvedValue([{ provider: 'groq', key: 'groq', label: 'Groq', needs: 'an API key', modelCount: 0, hasKey: false }] as never);
+    await chosen();
+    fireEvent.click(await screen.findByTitle(/^Set up Groq/));
+    expect(window.location.hash).toBe('#/settings/connections');
+    fireEvent.click(await screen.findByRole('button', { name: 'manage' }));
+    expect(window.location.hash).toBe('#/machines');
   });
 });
 

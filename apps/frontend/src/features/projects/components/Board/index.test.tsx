@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -180,6 +181,9 @@ describe('a project\'s board', () => {
     fireEvent.click(within(epic).getByRole('button', { name: 'Move “The field” down' }))
     await waitFor(() => expect(groveApi.orderFeatures).toHaveBeenCalledWith('t1', ['b2', 'b1']))
     await waitFor(() => expect(within(epic).getAllByTestId('feature-lane').map((lane) => lane.textContent?.slice(0, 9))).toEqual(['The proof', 'The field']))
+    fireEvent.click(within(epic).getByRole('button', { name: 'Move “The field” up' }))
+    await waitFor(() => expect(groveApi.orderFeatures).toHaveBeenLastCalledWith('t1', ['b1', 'b2']))
+    await waitFor(() => expect(within(epic).getAllByTestId('feature-lane').map((lane) => lane.textContent?.slice(0, 9))).toEqual(['The field', 'The proof']))
   })
 
   it('says the Koala could not read the projects, and shows the board once the person tries again and it answers', async () => {
@@ -212,7 +216,7 @@ describe('a project\'s board', () => {
     expect(screen.queryByText('This story is no longer on the board.')).toBeNull()
   })
 
-  it('gives each card of a column with more than one a handle to drag it by', async () => {
+  it('gives each card of a column with more than one a handle to drag it by, and still opens the one clicked', async () => {
     vi.mocked(groveApi.listLeaves).mockResolvedValue([
       { id: 'l1', branchId: 'b1', title: 'Module installs', status: 'pending', updatedAt: 't' },
       { id: 'l3', branchId: 'b1', title: 'Report prints', status: 'pending', updatedAt: 't' },
@@ -220,6 +224,9 @@ describe('a project\'s board', () => {
     renderBoard({ treeId: 't1' })
     expect(await screen.findByRole('button', { name: 'Move “Module installs”' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Move “Report prints”' })).toBeInTheDocument()
+    fireEvent.click(within(screen.getAllByTestId('story-card').find((card) => card.textContent?.includes('Report prints'))!).getByText('Report prints'))
+    expect(screen.getByTestId('story-page')).toHaveTextContent('Report prints')
+    expect(onOpen).toHaveBeenLastCalledWith({ branchId: 'b1', leafId: 'l3' })
   })
 })
 
@@ -291,6 +298,8 @@ describe('the backlog, the epics and points beside the board', () => {
     }
     enter('Credit notes', '8')
     await waitFor(() => expect(groveApi.setStoryPoints).toHaveBeenLastCalledWith('l3', 8))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Points of “Credit notes”' }), '{Control>}a{/Control}13{Enter}')
+    await waitFor(() => expect(groveApi.setStoryPoints).toHaveBeenLastCalledWith('l3', 13))
     enter('Order notes', '')
     await waitFor(() => expect(groveApi.setStoryPoints).toHaveBeenLastCalledWith('l4', null))
     vi.mocked(groveApi.setStoryPoints).mockRejectedValueOnce(new Error('Points are a whole number from 0 to 100.'))
@@ -370,6 +379,20 @@ describe('the backlog, the epics and points beside the board', () => {
     fireEvent.submit(form)
     await waitFor(() => expect(groveApi.addEpic).toHaveBeenCalledWith('t1', 'Reports'))
     await waitFor(() => expect(within(form).getByRole('textbox', { name: 'Epic' })).toHaveValue(''))
+    fireEvent.click(within(paperwork).getByRole('button', { name: 'Paperwork' }))
+    expect(screen.getByTestId('feature-page')).toHaveTextContent('Paperwork')
+    expect(onOpen).toHaveBeenLastCalledWith({ branchId: 'b1' })
+  })
+
+  it('adds an epic to the plan picked when the project has several', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([tree, { id: 't2', name: 'Reporting', projectIds: ['p1'] }] as never)
+    renderBoard({ projectId: 'p1' })
+    await view('Epics')
+    const form = within(screen.getByRole('form', { name: 'New epic' }))
+    fireEvent.change(form.getByRole('combobox', { name: 'Plan' }), { target: { value: 't2' } })
+    fireEvent.change(form.getByRole('textbox', { name: 'Epic' }), { target: { value: 'Weekly numbers' } })
+    fireEvent.click(form.getByRole('button', { name: 'New epic' }))
+    await waitFor(() => expect(groveApi.addEpic).toHaveBeenCalledWith('t2', 'Weekly numbers'))
   })
 
   it('lets a collaborator whose role works the board do all of it', async () => {

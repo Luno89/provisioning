@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TreeTypeEditor, type TreeTypeSection } from './TreeTypeEditor.js';
@@ -123,6 +124,19 @@ describe('editing a tree type', () => {
   it('refuses to enable Create until id, label, summary and doneMeans are filled', () => {
     renderEditor(undefined);
     expect(screen.getByRole('button', { name: /create/i })).toBeDisabled();
+  });
+
+  it('opens the network to an address on the ports typed, and leaves out what is no port', async () => {
+    vi.mocked(groveApi.updateTreeType).mockImplementation(async (_id, saved) => saved as TreeType);
+    renderEditor(treeType(), [treeType()], 'bindings');
+    await userEvent.click(screen.getByRole('button', { name: 'Add egress rule' }));
+    await userEvent.type(screen.getByPlaceholderText('10.0.0.0/8'), '10.1.0.0/16');
+    const ports = screen.getByPlaceholderText('ports (comma-sep)');
+    await userEvent.type(ports, '80, 443');
+    expect(ports).toHaveValue('80, 443');
+    await userEvent.type(ports, ', web');
+    await userEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(groveApi.updateTreeType).toHaveBeenCalledWith('mcp-server', expect.objectContaining({ egress: [{ cidr: '10.1.0.0/16', ports: [80, 443] }] })));
   });
 
   it('declares a secret the app needs from the vault, where it comes from and who it signs in as, and saves it', async () => {

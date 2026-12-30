@@ -1,8 +1,8 @@
 import { startTransition, useEffect, useState } from 'react';
-import { useRouter, type NavigateOptions } from '@tanstack/react-router';
+import { useRouter } from '@tanstack/react-router';
 import { parseHash, useShellStore, type ViewName } from '../features/platform';
 
-function useSafeRouter() {
+function useRouterPath(): string | null {
   const router = useRouter({ warn: false });
   const [pathname, setPathname] = useState(() => (router?.state?.location?.pathname as string) ?? null);
 
@@ -13,10 +13,7 @@ function useSafeRouter() {
     });
   }, [router]);
 
-  return {
-    pathname,
-    navigate: router ? (opts: NavigateOptions) => router.navigate(opts) : null,
-  };
+  return pathname;
 }
 
 export interface Menu {
@@ -27,7 +24,7 @@ export interface Menu {
 export function useMenu(): Menu {
   const view = useShellStore((s) => s.view);
   const setView = useShellStore((s) => s.setView);
-  const { pathname: routerPath, navigate } = useSafeRouter();
+  const routerPath = useRouterPath();
   const [currentHash, setCurrentHash] = useState(() => window.location.hash);
 
   useEffect(() => {
@@ -44,14 +41,10 @@ export function useMenu(): Menu {
 
   const go = (targetView: ViewName, address: string) => {
     startTransition(() => {
-      setView(targetView);
-      const path = address.replace(/^#/, '');
-      const hash = `#${path}`;
+      const hash = `#${address.replace(/^#/, '')}`;
       window.location.hash = hash;
+      setView(targetView);
       setCurrentHash(hash);
-      if (navigate) {
-        void navigate({ to: path as NonNullable<NavigateOptions['to']> });
-      }
     });
   };
 

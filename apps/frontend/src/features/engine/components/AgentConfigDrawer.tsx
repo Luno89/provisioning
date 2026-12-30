@@ -58,6 +58,11 @@ export function AgentConfigDrawer({
 
   if (!isOpen) return null;
 
+  const openAgents = () => {
+    onClose();
+    setShellView('agents');
+  };
+
   const commit = () => {
     if (!currentAgent) return;
     onSelectAgent(currentAgent.slug);
@@ -229,7 +234,7 @@ export function AgentConfigDrawer({
                     </div>
                   )}
                   <p className="text-[10px] text-slate-500 pt-1">
-                    Grants and workspace are managed on Agents — <button type="button" className="text-emerald-400 underline decoration-emerald-500/40 hover:text-emerald-300 cursor-pointer" onClick={() => setShellView('agents')}>open Agents</button> to change them.
+                    Grants and workspace are managed on Agents — <button type="button" className="text-emerald-400 underline decoration-emerald-500/40 hover:text-emerald-300 cursor-pointer" onClick={openAgents}>open Agents</button> to change them.
                   </p>
                 </div>
 
@@ -265,7 +270,7 @@ export function AgentConfigDrawer({
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setShellView('agents')}
+              onClick={openAgents}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--bark-700,#24332b)] hover:bg-[var(--bark-800,#1b2620)] text-slate-300 text-xs transition-colors cursor-pointer"
             >
               <ExternalLink size={13} />

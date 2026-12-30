@@ -27,7 +27,10 @@ describe('the mockups Koala made, among a project\'s files', () => {
     expect(white).toHaveTextContent('1 page')
     expect(within(green!).getByRole('link', { name: 'Open the room of Portal, Green' })).toHaveAttribute('href', '#/projects/p1/talk/c1')
     fireEvent.click(within(green!).getByRole('button', { name: 'Open Portal, Green' }))
-    expect(await within(await screen.findByRole('dialog', { name: 'Portal' })).findByRole('button', { name: 'Edit' })).toBeEnabled()
+    const opened = within(await screen.findByRole('dialog', { name: 'Portal' }))
+    expect(await opened.findByRole('button', { name: 'Edit' })).toBeEnabled()
+    fireEvent.click(opened.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Portal' })).toBeNull()
   })
 
   it('says which was approved, by whom and whether its story is being built, that the other was not chosen, and leads to no room that is gone', async () => {

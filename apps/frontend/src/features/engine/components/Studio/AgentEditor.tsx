@@ -17,6 +17,7 @@ import AutoModeSwitch from '../AutoModeSwitch'
 import { useAgentAutoMode } from '../../hooks/useAutoMode'
 import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
+import { ListField } from '../../../../shared/components/ListField'
 
 const field = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)]'
 
@@ -95,6 +96,11 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
         setProblems(everythingWrong(err))
       },
     })
+  }
+
+  const deleteCopy = () => {
+    setProblems([])
+    remove.mutate(draft.slug, { onError: (err) => setProblems(everythingWrong(err)) })
   }
 
   const staysBuiltIn = !base.mine && onlyToolsChanged(base, draft)
@@ -187,14 +193,11 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
           ))}
           <label className="flex items-center gap-1.5">
             Languages
-            <input
+            <ListField
               className={`${field} w-40`}
-              value={(draft.environment.languages ?? []).join(', ')}
+              value={draft.environment.languages ?? []}
               placeholder={languages.join(', ')}
-              onChange={(event) => set('environment', {
-                ...draft.environment,
-                languages: event.target.value.split(',').map((entry) => entry.trim()).filter(Boolean),
-              })}
+              onChange={(wanted) => set('environment', { ...draft.environment, languages: wanted })}
             />
           </label>
         </div>
@@ -373,7 +376,7 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
         {base.mine &&(!only || only === 'settings') && (
           <button
             type="button"
-            onClick={() => remove.mutate(draft.slug)}
+            onClick={deleteCopy}
             className="rounded-md border border-red-900 px-3 py-1.5 text-xs text-red-300 hover:bg-red-950/40"
           >
             Delete my copy

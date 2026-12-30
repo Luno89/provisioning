@@ -395,10 +395,13 @@ export function AppConfig({ deployment: currentDeployment, deployments, clusters
                      <div className="flex items-center justify-between">
                        <div>
                          <div className="text-sm font-bold text-slate-200">Web Search</div>
-                         <div className="text-xs text-slate-400 mt-0.5">Off by default the model has no internet access at all.</div>
+                         <div className="text-xs text-slate-400 mt-0.5">Turned off, the model has no internet access at all.</div>
                        </div>
                        <button
                          type="button"
+                         role="switch"
+                         aria-label="Web Search"
+                         aria-checked={configInputs.webuiEnableWebSearch}
                          onClick={() => setConfigInputs(prev => ({ ...prev, webuiEnableWebSearch: !prev.webuiEnableWebSearch }))}
                          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${configInputs.webuiEnableWebSearch ? 'bg-blue-600' : 'bg-slate-700'}`}
                        >

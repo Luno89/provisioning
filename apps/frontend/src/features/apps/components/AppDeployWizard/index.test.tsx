@@ -750,6 +750,146 @@ describe('the image an app without a pinned build is offered', () => {
   });
 });
 
+describe('what the person sets before deploying', () => {
+  const goesTo = async (user: ReturnType<typeof userEvent.setup>, there: () => HTMLElement | null) => {
+    while (!there()) await user.click(screen.getByRole('button', { name: /^Next/ }));
+  };
+  const deploysAs = async (user: ReturnType<typeof userEvent.setup>, onDeploy: ReturnType<typeof vi.fn>) => {
+    await goesTo(user, () => screen.queryByRole('button', { name: /Initiate Deployment/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    return onDeploy.mock.calls[0]![0] as Record<string, unknown>;
+  };
+  const retypes = async (user: ReturnType<typeof userEvent.setup>, label: RegExp, value: string) => {
+    await user.clear(screen.getByLabelText(label));
+    await user.type(screen.getByLabelText(label), value);
+  };
+
+  it('installs WordPress the way picked, with that way\'s own images, under the name typed', async () => {
+    const { user, onDeploy } = setup();
+    choose('wordpress');
+    await retypes(user, /^Instance Name/, 'shop');
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /^Native K8s/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/Docker Repository/)).toHaveValue('library/wordpress');
+    await user.click(screen.getByRole('button', { name: /Back$/ }));
+    await user.click(screen.getByRole('button', { name: /^Helm Chart/ }));
+    expect(await deploysAs(user, onDeploy)).toMatchObject({
+      name: 'shop', strategy: 'helm', odooRepo: 'bitnamilegacy/wordpress', odooTag: 'latest', pgRepo: 'bitnamilegacy/mariadb', pgTag: 'latest',
+    });
+  });
+
+  it('offers no way to install an app that has only the other', async () => {
+    const { user } = setup();
+    choose('odoo');
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByRole('button', { name: /^Helm Chart/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Native K8s/ })).toBeEnabled();
+  });
+
+  it('deploys the database repository typed and the tag picked for it, leaving the app\'s own image', async () => {
+    const page = { ...modelsApiEmptyPage, tags: ['11.4', '10.11'], total: 2 };
+    vi.mocked(modelsApi.useImageTags).mockReturnValue({ data: page, isLoading: false, isFetching: false } as never);
+    const { user, onDeploy } = setup();
+    choose('wordpress');
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    await goesTo(user, () => screen.queryByText('Component: Database'));
+    await retypes(user, /Docker Repository/, 'me/mariadb');
+    expect(vi.mocked(modelsApi.useImageTags).mock.lastCall?.[0]).toBe('me/mariadb');
+    await user.click(screen.getByRole('button', { name: '10.11' }));
+    expect(await deploysAs(user, onDeploy)).toMatchObject({ pgRepo: 'me/mariadb', pgTag: '10.11', odooRepo: 'library/wordpress' });
+  });
+
+  it('searches Hugging Face for the words typed', async () => {
+    const { user } = setup();
+    await walkToModelStep(user, 'vllm');
+    await user.type(screen.getByLabelText('Search Hugging Face Models'), 'mistral');
+    expect(vi.mocked(modelsApi.useModelSearch)).toHaveBeenLastCalledWith('vllm', 'mistral', true);
+  });
+
+  it('passes vLLM every argument set under Advanced', async () => {
+    const both: Cluster = { id: 'both', name: 'both', machineId: 'both', status: 'healthy', gpus: ['nvidia', 'amd'].map((vendor) => ({ vendor: vendor as 'nvidia' | 'amd', model: vendor, memoryMiB: 24576, count: 1, runtime: true })) };
+    const { user, onDeploy } = setup([both]);
+    choose('vllm');
+    await goesTo(user, () => screen.queryByLabelText(/^HuggingFace Model ID/));
+    await retypes(user, /^HuggingFace Model ID/, 'Qwen/Qwen2.5-0.5B-Instruct');
+    await user.selectOptions(screen.getByLabelText(/^GPU Vendor/), 'amd');
+    await user.click(screen.getByRole('button', { name: /Advanced vLLM/ }));
+    await user.type(screen.getByLabelText(/^GPU Memory Utilization/), '0.8');
+    await user.type(screen.getByLabelText(/^Served Model Name/), 'house');
+    await user.type(screen.getByLabelText(/^Max Concurrent Sequences/), '64');
+    await user.selectOptions(screen.getByLabelText(/^Data Type/), 'bfloat16');
+    await user.click(screen.getByLabelText('Enable Prefix Caching'));
+    await user.type(screen.getByLabelText('Additional Arguments'), '--swap-space 4');
+    expect(await deploysAs(user, onDeploy)).toMatchObject({
+      vllmGpuVendor: 'amd', vllmGpuMemUtil: 0.8, vllmServedModelName: 'house', vllmMaxNumSeqs: 64, vllmDtype: 'bfloat16', vllmEnablePrefixCaching: true, vllmExtraArgs: '--swap-space 4',
+    });
+  });
+
+  it('passes TabbyAPI every argument set under Advanced', async () => {
+    vi.mocked(modelsApi.useTabbyImageTags).mockReturnValue({ options: [{ tag: '', cached: false, label: 'the build Koala pins' }, { tag: 'nightly', cached: true, label: 'nightly' }], loading: false });
+    const two: Cluster = { id: 'two', name: 'two', machineId: 'two', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] };
+    const { user, onDeploy } = setup([two]);
+    choose('tabbyapi');
+    await goesTo(user, () => screen.queryByLabelText(/^Revision/));
+    await retypes(user, /^Revision/, '6.0bpw');
+    await user.selectOptions(screen.getByLabelText(/^GPU Count/), '1');
+    await user.click(screen.getByRole('button', { name: /Advanced TabbyAPI/ }));
+    await user.selectOptions(screen.getByLabelText('Cache Mode'), 'Q4');
+    await user.type(screen.getByLabelText('Max Concurrent Generations'), '4');
+    await user.selectOptions(screen.getByLabelText('Image Variant'), 'nightly');
+    await user.click(screen.getByLabelText('Reasoning Model'));
+    await user.click(screen.getByLabelText('Allow Inline Model Loading'));
+    await user.click(screen.getByLabelText('Require API Key'));
+    await user.type(screen.getByLabelText('Memory Limit (RAM)'), '48G');
+    await user.type(screen.getByLabelText('Shared Memory (/dev/shm)'), '8Gi');
+    await retypes(user, /^CPU Limit/, '6');
+    await user.type(screen.getByLabelText(/^Additional Config/), 'TABBY_MODEL_CHUNK_SIZE=4096');
+    expect(await deploysAs(user, onDeploy)).toMatchObject({
+      tabbyRevision: '6.0bpw', tabbyGpuCount: 1, tabbyCacheMode: 'Q4', tabbyMaxBatchSize: 4, tabbyImageTag: 'nightly', tabbyReasoning: false, tabbyInlineModelLoading: true, tabbyDisableAuth: false,
+      tabbyMemoryLimit: '48G', tabbyShmSize: '8Gi', tabbyCpuLimit: '6', tabbyExtraEnv: 'TABBY_MODEL_CHUNK_SIZE=4096',
+    });
+  });
+
+  it('downloads the TabbyAPI quantization picked among the model\'s branches', async () => {
+    vi.mocked(modelsApi.useHfBranches).mockReturnValue({ data: ['4.0bpw', '6.0bpw'], isFetching: false } as never);
+    const { user, onDeploy } = setup();
+    await walkToModelStep(user, 'tabbyapi');
+    await user.click(screen.getByRole('button', { name: '6.0bpw' }));
+    expect(await deploysAs(user, onDeploy)).toMatchObject({ tabbyRevision: '6.0bpw' });
+  });
+
+  it('takes a TabbyAPI image typed by hand when the ones there are could not be listed', async () => {
+    vi.mocked(modelsApi.useTabbyImageTags).mockReturnValue({ options: [], loading: false, unread: 'ghcr.io did not answer' });
+    const { user, onDeploy } = setup();
+    choose('tabbyapi');
+    await goesTo(user, () => screen.queryByRole('button', { name: /Advanced TabbyAPI/ }));
+    await user.click(screen.getByRole('button', { name: /Advanced TabbyAPI/ }));
+    expect(screen.getByText('ghcr.io did not answer')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Tag'), 'v3');
+    expect(await deploysAs(user, onDeploy)).toMatchObject({ tabbyImageTag: 'v3' });
+  });
+
+  it('gives Open WebUI the search engine picked with its key, or no search at all', async () => {
+    const { user, onDeploy } = setup();
+    choose('openwebui');
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    await goesTo(user, () => screen.queryByRole('switch', { name: 'Web Search' }));
+    const search = () => screen.getByRole('switch', { name: 'Web Search' });
+    expect(search()).toBeChecked();
+    await user.click(search());
+    expect(search()).not.toBeChecked();
+    expect(screen.queryByLabelText('Search Engine')).toBeNull();
+    await user.click(search());
+    expect(screen.queryByLabelText('API Key')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Search Engine'), 'brave');
+    await user.type(screen.getByLabelText('API Key'), 'brave-key');
+    expect(await deploysAs(user, onDeploy)).toMatchObject({ webuiEnableWebSearch: true, webuiWebSearchEngine: 'brave', webuiWebSearchApiKey: 'brave-key' });
+  });
+});
+
 describe('picking a model server backend for Open WebUI and Hermes', () => {
   const existing: Deployment[] = [
     { id: 'rad-1', name: 'radeon-chat', appType: 'radiance', clusterId: 'gpu1', status: 'running', radianceModel: 'Qwen/Qwen3-32B' },

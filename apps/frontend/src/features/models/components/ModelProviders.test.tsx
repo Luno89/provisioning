@@ -131,11 +131,28 @@ describe('the model providers\' keys, under Settings, Connections', () => {
     expect(window.location.search).toBe('')
     expect(window.location.hash).toBe('#/settings/connections')
     window.history.replaceState(null, '', '/')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('sends nothing when the person cancels, and does not keep the key they had typed', async () => {
+    show()
+    const groq = await card('Groq')
+    fireEvent.click(within(groq).getByRole('button', { name: 'Connect' }))
+    fireEvent.change(within(groq).getByLabelText('API Key'), { target: { value: 'gsk-half' } })
+    fireEvent.click(within(groq).getByRole('button', { name: 'Cancel' }))
+    expect(within(groq).queryByLabelText('API Key')).toBeNull()
+    fireEvent.click(within(groq).getByRole('button', { name: 'Connect' }))
+    expect(within(groq).getByLabelText('API Key')).toHaveValue('')
+    expect(credentialsApi.saveLlmCredentials).not.toHaveBeenCalled()
   })
 
   it('removes a provider only after asking', async () => {
     show()
     const openrouter = await card('OpenRouter')
+    fireEvent.click(within(openrouter).getByRole('button', { name: 'Remove OpenRouter' }))
+    fireEvent.click(within(openrouter).getByRole('button', { name: 'Keep it' }))
+    expect(within(openrouter).queryByRole('button', { name: 'Remove it' })).toBeNull()
     fireEvent.click(within(openrouter).getByRole('button', { name: 'Remove OpenRouter' }))
     expect(credentialsApi.deleteLlmCredentials).not.toHaveBeenCalled()
     fireEvent.click(within(openrouter).getByRole('button', { name: 'Remove it' }))

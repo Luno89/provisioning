@@ -40,7 +40,7 @@ import {
   listEngineTools,
   saveEngineTool,
   type EngineTool,
-  type WorkspaceBuildFailure,
+  type SavedTool,
 } from '../../api/engineTools'
 
 import { errorMessage, everythingWrong } from '../../../../api/client'
@@ -203,15 +203,15 @@ export function useEngineTools() {
   return useQuery({ queryKey: engineToolKeys.all, queryFn: listEngineTools })
 }
 
-export function useSaveEngineTool(onSaved?: (outcome: { rebuilding: string[]; failed: WorkspaceBuildFailure[] }) => void) {
+export function useSaveEngineTool(onSaved?: (outcome: SavedTool) => void) {
   const client = useQueryClient()
 
   return useMutation({
     mutationFn: (tool: EngineTool) => saveEngineTool(tool),
-    onSuccess: ({ rebuilding, failed }) => {
+    onSuccess: (outcome) => {
       void client.invalidateQueries({ queryKey: engineToolKeys.all })
       void client.invalidateQueries({ queryKey: agentKeys.all })
-      onSaved?.({ rebuilding, failed })
+      onSaved?.(outcome)
     },
   })
 }

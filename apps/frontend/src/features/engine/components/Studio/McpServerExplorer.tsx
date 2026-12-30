@@ -9,6 +9,7 @@ import { ToolNotesPanel } from '../../../checks'
 import NeedsPicker from '../NeedsPicker'
 import { unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
+import { ListField } from '../../../../shared/components/ListField'
 import { errorMessage, useAddMcpServer, useAgents, useCaptureMcpServer, useRemoveMcpServer, useSaveAgent, useSaveMcpServer } from './shared'
 import {
   PLACE_TITLES, declaredKind, formOf, isOffered, placeOf, runsOf, statusText, withOffered, withToolSaid, type WorkspaceForm,
@@ -65,7 +66,7 @@ export default function McpServerExplorer() {
       unread={toolbox.unread}
     >
       {!id || adding !== undefined ? (
-        <Landing templates={catalogue.data?.templates ?? []} naming={adding} onDone={() => setAdding(undefined)} />
+        <Landing key={adding ?? ''} templates={catalogue.data?.templates ?? []} naming={adding} onDone={() => setAdding(undefined)} />
       ) : !catalogue.data ? null : !server ? (
         <p className="text-sm text-slate-400">There is no MCP server here with that id.</p>
       ) : !file ? (
@@ -161,7 +162,7 @@ function WorkspaceFields({ form, onChange }: { form: WorkspaceForm; onChange: (f
         </label>
         <label className="space-y-1">
           <span className={label}>Languages it needs</span>
-          <input aria-label="Languages" className={`${field} font-mono`} value={form.languages.join(', ')} onChange={(event) => set('languages', event.target.value.split(/[\s,]+/).filter(Boolean))} placeholder="node" />
+          <ListField aria-label="Languages" className={`${field} font-mono`} spaced value={form.languages} onChange={(languages) => set('languages', languages)} placeholder="node" />
         </label>
       </div>
     </div>

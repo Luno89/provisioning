@@ -634,10 +634,13 @@ export default function AppDeployWizard({
                   <div className="flex items-center justify-between p-4 bg-slate-900/60 border border-slate-700 rounded-2xl">
                     <div>
                       <div className="font-bold text-sm text-slate-200">Web Search</div>
-                      <div className="text-xs text-slate-400 mt-0.5">Lets the model look things up during chat — off by default it has no internet access at all.</div>
+                      <div className="text-xs text-slate-400 mt-0.5">Lets the model look things up during chat. Turned off, it has no internet access at all.</div>
                     </div>
                     <button
                       type="button"
+                      role="switch"
+                      aria-label="Web Search"
+                      aria-checked={wizardData.webuiEnableWebSearch}
                       onClick={() => setWizardData({...wizardData, webuiEnableWebSearch: !wizardData.webuiEnableWebSearch})}
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${wizardData.webuiEnableWebSearch ? 'bg-blue-600' : 'bg-slate-700'}`}
                     >

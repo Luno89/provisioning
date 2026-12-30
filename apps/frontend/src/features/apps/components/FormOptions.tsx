@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import type { Unread } from '../../../shared/lib/unread'
 
@@ -48,10 +49,11 @@ export function TabbyTagNotes({ loading, stale, cachedUnread }: { loading: boole
 }
 
 export function HfTokenField({ value, onChange }: { value: string; onChange: (token: string) => void }) {
+  const id = useId()
   return (
     <div>
-      <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Token</label>
-      <input type="password" value={value} onChange={(e) => onChange(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank to keep current token" />
+      <label htmlFor={id} className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Token</label>
+      <input id={id} type="password" value={value} onChange={(e) => onChange(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank to keep current token" />
     </div>
   )
 }

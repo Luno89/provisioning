@@ -17,5 +17,5 @@ export function pixelsOf(picked: Component, style: string): number | undefined {
 }
 
 export function movedBy(picked: Component, step: 1 | -1): void {
-  picked.parent()!.append(picked, { at: picked.index() + (step === 1 ? 2 : -1) })
+  picked.parent()!.append(picked, { at: picked.index() + step })
 }

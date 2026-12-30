@@ -6,6 +6,7 @@ import CheckList from './CheckList'
 import type { Scope } from '../lib/check-subjects'
 import type { Level2Run, Scenario, ScenarioResult } from '../api'
 import { useChecksStore } from '../stores/checks'
+import { refused } from '../../../test/refused'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
@@ -177,8 +178,7 @@ describe('the checks of one thing', () => {
     expect(screen.getByTestId('scenario-trace')).toBeInTheDocument()
   })
 
-  it('saves a scenario the person writes', async () => {
-    vi.mocked(saveScenario).mockResolvedValue(SCENARIOS[1]!)
+  const writeOne = async () => {
     show()
 
     await userEvent.click(await screen.findByRole('button', { name: 'New check' }))
@@ -188,6 +188,11 @@ describe('the checks of one thing', () => {
     await userEvent.type(screen.getByPlaceholderText('Do the task you have been given.'), 'Do my thing.')
     await userEvent.selectOptions(screen.getByLabelText(/Procedure/), 'do-one-task')
     await userEvent.click(screen.getByRole('button', { name: 'Save scenario' }))
+  }
+
+  it('saves a scenario the person writes', async () => {
+    vi.mocked(saveScenario).mockResolvedValue(SCENARIOS[1]!)
+    await writeOne()
 
     await waitFor(() => expect(saveScenario).toHaveBeenCalledWith(expect.objectContaining({
       id: 'my-scenario',
@@ -206,6 +211,15 @@ describe('the checks of one thing', () => {
 
     expect(await screen.findByText('the id has to be lower-case words joined by dashes')).toBeInTheDocument()
     expect(saveScenario).not.toHaveBeenCalled()
+  })
+
+  it('says every reason Koala gave for refusing a check, and keeps what was written', async () => {
+    vi.mocked(saveScenario).mockRejectedValueOnce(refused(400, { error: 'That check cannot be saved.', problems: ['no tool is named propose_wrok'] }))
+    await writeOne()
+
+    expect(await screen.findByText('That check cannot be saved.')).toBeInTheDocument()
+    expect(screen.getByText('no tool is named propose_wrok')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('executor-does-one-task')).toHaveValue('my-scenario')
   })
 
   it('only offers to delete a scenario of your own', async () => {
