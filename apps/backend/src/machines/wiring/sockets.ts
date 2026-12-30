@@ -169,12 +169,14 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     const first = principalOfSocket(socket);
     let rooms = first ? roomsOf(first, instanceOwner) : [];
     for (const room of rooms) void socket.join(room);
+    const on = (event: string, heard: (said: unknown) => void): void => { socket.on(event, heard); };
+    const say = (event: string, said: unknown): void => { socket.emit(event, said); };
     const present = user ? deps.presence.page({
       id: socket.id,
       email: user.email,
       principal: () => principalOfSocket(socket),
-      on: (event, heard) => { socket.on(event, heard); },
-      say: (event, said) => { socket.emit(event, said); },
+      on,
+      say,
       cutOff: () => { socket.disconnect(true); },
     }) : undefined;
     deps.sessionSockets.follow(socket.id, (renewed) => {

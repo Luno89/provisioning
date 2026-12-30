@@ -1,11 +1,13 @@
-import { screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { useSayTyping } from '../../engine/hooks/useSayTyping'
 import { HERE_CHANGED, PROJECT_LEFT, PROJECT_OPEN, SAY_TYPING, TYPING, type TypingIn } from '../api/presence'
 import { ProjectMembers } from '../components/People/ProjectMembers'
 import { useProjectPresence } from './useProjectPresence'
 import { useTypingStore } from '../stores/typing'
 import { typingSaid } from '../lib/here'
-import { getSocket } from '../../platform'
+import { getSocket, sayNow } from '../../platform'
 import { startBackend, INSTANCE_ID, type Site } from '../../../test/backend/site'
 import { projectsOf } from '../../../test/backend/projects'
 import { pageSocketsOf, type PageSockets } from '../../../test/backend/sockets'
@@ -31,6 +33,12 @@ function Page() {
   useProjectPresence(SHOP.id)
   const typing = useTypingStore((state) => state.typing)
   return <><ProjectMembers projectId={SHOP.id} /><p data-testid="line">{typingSaid(typing)}</p></>
+}
+
+function MessageBox() {
+  const [writing, setWriting] = useState(false)
+  useSayTyping('channel-p-shop', writing)
+  return <button onClick={() => setWriting(!writing)}>write or stop</button>
 }
 
 const hereNow = () => {
@@ -76,6 +84,22 @@ describe('having a project open, over the page\'s own socket', () => {
     expect(useTypingStore.getState().typing).toEqual([{ conversationId: 'channel-p-shop', personId: 'bo', email: 'bo@koala.test' }])
     await on(line(''), () => says(SAY_TYPING, { conversationId: 'channel-p-shop', typing: false }))
     expect(useTypingStore.getState().typing).toEqual([])
+    page.unmount()
+  })
+
+  it('tells Koala its own person is typing as they write in the message box, and that they stopped', async () => {
+    const { page, on } = openPage(<><Page /><MessageBox /></>, { followsSocket: true })
+    await on(hereNow, asItOpens)
+    const line = (words: string) => () => (screen.getByTestId('line').textContent === words ? screen.getByTestId('line') : null)
+    const writes = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'write or stop' }))
+      const answered = heard(TYPING)
+      sayNow(PROJECT_OPEN, { projectId: SHOP.id })
+      await answered
+    }
+    await on(line('owner@koala.test is typing…'), writes)
+    expect(useTypingStore.getState().typing).toEqual([{ conversationId: 'channel-p-shop', personId: 'owner-1', email: 'owner@koala.test' }])
+    await on(line(''), writes)
     page.unmount()
   })
 })
