@@ -1535,6 +1535,10 @@
   {
    "at": "2026-12-19T05:10:00.203Z",
    "why": "npm run setup on a fresh 'Fedora' computer, as a person who may use sudo > runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there: Test timed out in 300000ms.\n    If this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n    at tests/lib/system-setup.integration.test.ts:94:3\n    94| it('runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there', async () => {"
+  },
+  {
+   "at": "2026-12-30T11:55:04.359Z",
+   "why": "npm run setup on a fresh 'Ubuntu' computer, as a person who may use sudo > runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there: docker exec --user person koala-system-setup-5a72244f bash -c 'set -euo pipefail\n    . /home/luno/Code/provisioning/scripts/lib/system-setup.sh\n    os_read\n    root_plan_begun\n    curl_wanted \"$OS_FAMILY\"\n    programs_wanted \"$OS_FAMILY\"\n    node_wanted\n    docker_installed_wanted \"$OS_FAMILY\" \"$OS_ID\" \"$OS_NUMBER\" \"$OS_CODENAME\"\n    docker_group_wanted person\n    vm_tools_wanted \"$OS_FAMILY\"\n    root_plan_carried_out 2>&1' exited with 1\n    at Object.ended (packages/provision/src/commands.ts:86:13)\n    86| throw new CommandFailed(argvOf(named), ending, printed.lines());"
   }
  ],
  "tests/collaborators-live.ts": [
@@ -1989,6 +1993,10 @@
   {
    "at": "2026-12-30T09:25:55.597Z",
    "why": "the join's bubblewrap step on a fresh 'Debian' computer > installs the distribution's own package with exactly the commands it shows, nothing the next time, and what runs inside it reaches its workspace and not the cluster, the home or root: Installing bubblewrap, which coding agents and Koala's commands run inside (bubblewrap): bubblewrap cannot make a sandbox here, and coding agents run only inside it:\n    at failure (packages/provision/src/steps.ts:61:20)\n    61| const failed = new StepFailed(step.id, step.title, why, printed.lines(), cause === undefined ? undefined : { cause });"
+  },
+  {
+   "at": "2026-12-30T11:55:04.359Z",
+   "why": "the join's bubblewrap step on a fresh 'Debian' computer > installs the distribution's own package with exactly the commands it shows, nothing the next time, and what runs inside it reaches its workspace and not the cluster, the home or root: docker exec --user 0 koala-bubblewrap-a5c5575a bash -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sudo >/dev/null && useradd -m person && printf '\\''Defaults logfile=/var/log/koala-sudo.log\\nDefaults loglinelen=0\\nperson ALL=(ALL) NOPASSWD: ALL\\n'\\'' > /etc/sudoers.d/person && chmod 440 /etc/sudoers.d/person 2>&1' exited with 100: E: Could not get lock /var/cache/apt/archives/lock. It is held by process 0\n    E: Unable to lock directory /var/cache/apt/archives/\n    at tests/lib/bubblewrap-step.integration.test.ts:108:49\n    108| if (err instanceof CommandFailed) throw new Error(`${err.message}: ${err.tail.join('\\n')}`, { cause: err });"
   }
  ],
  "tests/release-live.ts#root-hardening": [
