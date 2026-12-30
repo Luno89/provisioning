@@ -89,6 +89,9 @@ describe('the history of a procedure or an agent', () => {
     show()
     await userEvent.click(within(await row(6)).getByRole('button', { name: 'Open version 6' }))
     expect(await screen.findByLabelText('Version 6, whole')).toHaveTextContent('Triage as it was')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByLabelText('Version 6, whole')).toBeNull()
+    expect(await row(6)).toBeInTheDocument()
   })
 
   it('opens on what a run used, though that was never saved as a numbered version', async () => {

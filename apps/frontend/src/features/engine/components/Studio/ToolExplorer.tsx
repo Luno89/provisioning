@@ -57,7 +57,7 @@ export default function ToolExplorer() {
       unread={toolbox.unread}
     >
       {fresh ? (
-        <ToolEditor key={fresh.name} tool={fresh} onClose={() => { setFresh(undefined); void navigate({ to: '/agents/tools/$name', params: { name: fresh.name } }) }} />
+        <ToolEditor key={fresh.name} tool={fresh} onClose={(savedAs) => { setFresh(undefined); if (savedAs !== undefined) void navigate({ to: '/agents/tools/$name', params: { name: savedAs } }) }} />
       ) : !name ? (
         <ToolboxLanding />
       ) : !tools.data ? null : !tool ? (

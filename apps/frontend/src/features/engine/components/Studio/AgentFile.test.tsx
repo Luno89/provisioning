@@ -6,7 +6,8 @@ import { failingReads } from '../../../../test/read-failed'
 
 const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter({}))
+const went = vi.hoisted(() => vi.fn())
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter({}, went))
 
 vi.mock('./AgentEditor', () => stub('editor'))
 vi.mock('./DefinitionHistory', () => stub('history'))
@@ -71,6 +72,14 @@ describe('a part of an agent, opened like a file', () => {
   it('opens just that part of its definition in the editor', () => {
     render(<AgentFile agent={agent()} file="tools" />)
     expect(seen.props.editor).toMatchObject({ only: 'tools', agent: { slug: 'research' } })
+  })
+
+  it('goes back to the agents once its copy is deleted, and stays on the part when it is saved', () => {
+    render(<AgentFile agent={agent()} file="settings" />)
+    act(() => { (seen.props.editor!.onSaved as () => void)() })
+    expect(went).not.toHaveBeenCalled()
+    act(() => { (seen.props.editor!.onDeleted as () => void)() })
+    expect(went).toHaveBeenCalledWith({ to: '/agents' })
   })
 
   it('opens its memories, checks and coverage scoped to it, with the tools it holds and its runs to compare', () => {

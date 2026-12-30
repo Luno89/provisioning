@@ -320,6 +320,16 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
     }
   }
 
+  const deleteCopy = async () => {
+    try {
+      await remove.mutateAsync(draft.id)
+      unsaved.nothingToLose()
+      void navigate({ to: '/agents/procedures' })
+    } catch (err) {
+      setNotice({ tone: 'failed', text: `Your copy was not deleted — ${errorMessage(err)}` })
+    }
+  }
+
   const trail = [
     { title: draft.name || draft.id, path: [] as string[] },
     ...path.map((groupId, index) => ({
@@ -379,7 +389,7 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
           {mine && !readOnly && (confirming === 'delete' ? (
             <span className="flex items-center gap-1 text-xs text-red-200">
               Delete your copy?
-              <button type="button" className={`${button} !text-red-300`} onClick={() => { void remove.mutateAsync(draft.id).then(() => { unsaved.nothingToLose(); return navigate({ to: '/agents/procedures' }) }) }}>Delete</button>
+              <button type="button" className={`${button} !text-red-300`} onClick={() => void deleteCopy()}>Delete</button>
               <button type="button" className={button} onClick={() => setConfirming(null)}>Keep</button>
             </span>
           ) : (

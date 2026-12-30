@@ -260,6 +260,77 @@ describe('a built-in, opened to read', () => {
     open(RESEARCH_V2, true)
     expect(await screen.findByLabelText('Name')).toBeEnabled()
     expect(screen.queryByText(/This is a built-in\. Make your own copy/)).toBeNull()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Look things up' } })
+    fireEvent.change(screen.getByLabelText(/^What it does/), { target: { value: 'Finds what is asked for.' } })
+    expect(screen.getByRole('heading', { name: 'Look things up' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('status')
+    expect(vi.mocked(api.saveProcedure).mock.calls[0]![0]).toMatchObject({ id: RESEARCH_V2.id, name: 'Look things up', describe: 'Finds what is asked for.' })
+  })
+})
+
+describe('a copy of a procedure', () => {
+  const nameCopy = async (name: string) => {
+    open(starterProcedure('fresh', 'Fresh'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save as copy' }))
+    fireEvent.change(screen.getByLabelText('Name of the copy'), { target: { value: name } })
+  }
+
+  it('is saved under the name given it, and opened', async () => {
+    await nameCopy('Second Look')
+    await userEvent.type(screen.getByLabelText('Name of the copy'), '{Enter}')
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/agents/procedures/$procedureId', params: { procedureId: 'second-look' } }))
+    expect(vi.mocked(api.saveProcedure).mock.calls[0]![0]).toMatchObject({ id: 'second-look', name: 'Second Look' })
+    expect(screen.queryByLabelText('Name of the copy')).toBeNull()
+  })
+
+  it('is not saved without a name, or under one already taken', async () => {
+    vi.mocked(api.listProcedures).mockResolvedValue({ procedures: [{ id: 'second-look', version: '1', name: 'Second Look', describe: '', mine: true, ofBuiltIn: false, requires: [] }], unreadable: [], deleted: [] })
+    await nameCopy('Second Look')
+    expect(await screen.findByText('"second-look" is already taken')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Name of the copy'), '{Enter}')
+    fireEvent.change(screen.getByLabelText('Name of the copy'), { target: { value: '' } })
+    expect(screen.getByText('give the copy a name')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save copy' })).toBeDisabled()
+    expect(api.saveProcedure).not.toHaveBeenCalled()
+    vi.mocked(api.listProcedures).mockResolvedValue({ procedures: [], unreadable: [], deleted: [] })
+  })
+
+  it.each([
+    ['Koala refused what is in it', () => vi.mocked(api.saveProcedure).mockResolvedValueOnce({ saved: false, problems: [{ severity: 'error', message: 'There is no operation "gone"' } as never] }), 'The copy was not saved — There is no operation "gone"'],
+    ['Koala did not answer', () => vi.mocked(api.saveProcedure).mockRejectedValueOnce(new Error('Request failed with status code 502')), 'The copy was not saved — Request failed with status code 502'],
+  ] as const)('says why it was not saved when %s, and keeps the name typed', async (_, fail, said) => {
+    fail()
+    await nameCopy('Second Look')
+    await userEvent.click(screen.getByRole('button', { name: 'Save copy' }))
+    expect(await screen.findByText(said)).toBeInTheDocument()
+    expect(screen.getByLabelText('Name of the copy')).toHaveValue('Second Look')
+    expect(navigate).not.toHaveBeenCalled()
+  })
+})
+
+describe('deleting your copy of a procedure', () => {
+  const ask = async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    await userEvent.click(await screen.findByTitle(/^Delete your copy\./))
+  }
+
+  it('asks first, keeps it when told to, and leads back to the procedures once it is gone', async () => {
+    await ask()
+    await userEvent.click(screen.getByRole('button', { name: 'Keep' }))
+    expect(api.deleteProcedure).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByTitle(/^Delete your copy\./))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/agents/procedures' }))
+    expect(vi.mocked(api.deleteProcedure).mock.calls[0]![0]).toBe('fresh')
+  })
+
+  it('says why it could not be deleted, and stays on it', async () => {
+    vi.mocked(api.deleteProcedure).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    await ask()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('Your copy was not deleted — Request failed with status code 502')).toBeInTheDocument()
+    expect(navigate).not.toHaveBeenCalled()
   })
 })
 

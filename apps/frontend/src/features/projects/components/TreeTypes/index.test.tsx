@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,9 +7,10 @@ import * as groveApi from '../../api/grove.js';
 import type { TreeType } from '../../types/grove.js';
 
 const params = vi.hoisted(() => ({ typeId: undefined as string | undefined, part: undefined as string | undefined }));
+const went = vi.hoisted(() => vi.fn());
 const seen = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
 
-vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router.js')).explorerRouter(params));
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router.js')).explorerRouter(params, went));
 
 vi.mock('./TreeTypeEditor.js', () => ({ TreeTypeEditor: (props: Record<string, unknown>) => { seen.props = props; return <div data-testid="editor" />; } }));
 
@@ -73,5 +74,8 @@ describe('the tree types explorer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New project type' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new project type' }), 'Game Server{Enter}');
     expect(seen.props).toMatchObject({ type: undefined, initialLabel: 'Game Server' });
+    act(() => { (seen.props.onSaved as (saved: TreeType) => void)(treeType({ id: 'game-server' })); });
+    expect(went).toHaveBeenCalledWith({ to: '/agents/project-types/$typeId', params: { typeId: 'game-server' } });
+    expect(screen.queryByTestId('editor')).toBeNull();
   });
 });

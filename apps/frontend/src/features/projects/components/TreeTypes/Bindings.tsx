@@ -1,10 +1,8 @@
 import { Plus, Trash2 } from 'lucide-react';
+import { ListField } from '../../../../shared/components/ListField.js';
 import { card, field, label, type TreeType, type PersonaEgressRule } from './shared.js';
 
-const parsePorts = (s: string): number[] | undefined => {
-  const ports = s.split(',').map((p) => Number(p.trim())).filter((n) => Number.isFinite(n) && n > 0);
-  return ports.length ? ports : undefined;
-};
+const isPort = (entry: string): boolean => /^[1-9]\d*$/.test(entry);
 
 export function Bindings({ value, onChange }: {
   value: TreeType;
@@ -62,13 +60,14 @@ export function Bindings({ value, onChange }: {
                   onChange({ egress: next });
                 }}
               />
-              <input
+              <ListField
                 className={`${field} w-40`}
                 placeholder="ports (comma-sep)"
-                value={rule.ports?.join(', ') ?? ''}
-                onChange={(e) => {
+                value={rule.ports?.map(String) ?? []}
+                accepts={isPort}
+                onChange={(entries) => {
                   const next = [...egress];
-                  next[i] = { ...rule, ports: parsePorts(e.target.value) };
+                  next[i] = { ...rule, ports: entries.length > 0 ? entries.map(Number) : undefined };
                   onChange({ egress: next });
                 }}
               />

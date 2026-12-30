@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AgentExplorer from './AgentExplorer'
 import type { Agent } from '../../api/agents'
 
 const params = vi.hoisted(() => ({ slug: undefined as string | undefined, part: undefined as string | undefined, version: undefined as string | undefined }))
-const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
+const { seen, stub, went } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params, went))
 vi.mock('./AgentFile', () => stub('file'))
 vi.mock('./AgentEditor', () => stub('editor'))
 vi.mock('./DefinitionHistory', () => stub('history'))
@@ -41,6 +41,7 @@ vi.mock('../../../infrastructure', () => ({ RunsOnItsOwn: () => <section aria-la
 
 beforeEach(() => {
   seen.props = {}
+  went.mockClear()
   params.slug = undefined
   params.part = undefined
   params.version = undefined
@@ -112,6 +113,23 @@ describe('the agents explorer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New agent' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new agent' }), 'Digger Deluxe{Enter}')
     expect(seen.props.editor).toMatchObject({ agent: { slug: 'digger-deluxe', name: 'Digger Deluxe', mine: true } })
+  })
+
+  it('opens the new agent once it is saved, and goes back to what was open when it is closed unsaved', async () => {
+    const start = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'New agent' }))
+      await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new agent' }), 'Digger{Enter}')
+    }
+    render(<AgentExplorer />)
+    await start()
+    act(() => { (seen.props.editor!.onClose as () => void)() })
+    expect(screen.queryByTestId('editor')).toBeNull()
+    expect(went).not.toHaveBeenCalled()
+
+    await start()
+    act(() => { (seen.props.editor!.onSaved as (saved: Agent) => void)(agent('digger', [])) })
+    expect(screen.queryByTestId('editor')).toBeNull()
+    expect(went).toHaveBeenCalledWith({ to: '/agents/agent/$slug', params: { slug: 'digger' } })
   })
 
   it('says so when there is no such agent or part', () => {
