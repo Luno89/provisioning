@@ -712,6 +712,16 @@ export const DECISIONS: Decision[] = [
     reading: 'MinIO is the instance\'s object store, as Mongo is its record store: the instance chart runs it beside Mongo in the instance\'s namespace, reached only by the instance\'s own pods by its service name, its console not exposed, its credentials made by the chart. Every file the person or Koala keeps (uploads, attachments, a story\'s files, run artifacts) is there; code, and what agents write while they work, is in Gitea, since agents writing at once are merged by git. Files are not kept as plain files in a person\'s folder: a project whose content was a folder on the person\'s computer becomes an ordinary project. Neither Mongo nor MinIO has a size limit by default; the pool keeps its 10 GB for files. A MinIO someone deploys is an app like any other. A finished deliverable also landing in Files is a later feature, not decided.',
   },
   {
+    id: 'file-store-maintained',
+    subject: 'Koala\'s own file store is something still maintained, so MinIO is replaced',
+    terms: ['minio', 'file store', 'object store', 'maintained', 'garage', 'seaweedfs'],
+    words: [
+      { at: '2026-12-20T08:08', text: 'is there an alternative? we should probably not be using something that isn\'t maintained' },
+      { at: '2026-12-20T08:56', text: 'yeah lets plan to use Garage as long as its safe and maintained' },
+    ],
+    reading: 'MinIO\'s community repository is archived, so the instance\'s file store moves to Garage; until then Koala runs the community fork\'s current release. Garage is kept on two conditions, each checked rather than assumed: safe, meaning the S3 suite passes against the pinned Garage image for every operation and failure mode Koala relies on and its known advisories at that version are reviewed; and maintained, meaning recent releases, active maintainers and answered security advisories, recorded with sources when the pin is taken and checked again at every bump. If Garage fails either, SeaweedFS is run through the same suite and the choice goes back to the owner. How existing instances\' files move is docs/plans/file-store.md, its other questions still open. Everything else in instance-stores holds: records in Mongo, code in Gitea, every other file in the instance\'s one file store.',
+  },
+  {
     id: 'outside-dependencies',
     subject: 'Every outside dependency goes through one layer that says when it is down, and work that can wait for it waits',
     terms: ['dependency', 'dependencies', 'down', 'retry', 'timeout', 'connect', 'fallback'],
