@@ -28,6 +28,19 @@ describe('the package cache a fresh computer in a test keeps between runs', () =
     expect(packageCache(FEDORA, DNF5, 'setup-b', '/home/someone').lock).toBe(lock);
   });
 
+  it('is held in one place for every test file, though each is given a home of its own', () => {
+    const own = process.env.HOME;
+    const lockFrom = (home: string): string => {
+      process.env.HOME = home;
+      return packageCache(FEDORA, DNF5, 'setup-a').lock;
+    };
+    try {
+      expect(lockFrom('/tmp/koala-test-home-a')).toBe(lockFrom('/tmp/koala-test-home-b'));
+    } finally {
+      process.env.HOME = own;
+    }
+  });
+
   it('keeps dnf5 and dnf4 downloads where each of them keeps its own', () => {
     expect(volumes(packageCache(FEDORA, DNF5, 'setup-a', '/home/someone').mounts).map((mount) => mount.split(':')[1])).toEqual(['/var/cache/libdnf5']);
     expect(volumes(packageCache(FEDORA, DNF4, 'setup-a', '/home/someone').mounts).map((mount) => mount.split(':')[1])).toEqual(['/var/cache/dnf']);
