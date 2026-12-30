@@ -33,8 +33,10 @@ export function filesOfInputs(tree: Readonly<Record<string, string>>, inputs: re
   return Object.fromEntries(inputs.map((path) => [path, tree[path]!]));
 }
 
+export const snapshotFilesKey = (files: BootstrapFiles): string => hashOf(JSON.stringify(sorted(files)));
+
 export function rootSnapshotKey(files: BootstrapFiles, inputs: RootInputs): string {
-  return `${hashOf(JSON.stringify(sorted(files)))}-${hashOf(canonical(inputs))}`;
+  return `${snapshotFilesKey(files)}-${hashOf(canonical(inputs))}`;
 }
 
 function changesBetween(kept: BootstrapFiles, now: BootstrapFiles): string[] {

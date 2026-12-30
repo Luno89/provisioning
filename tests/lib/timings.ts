@@ -89,9 +89,18 @@ const median = (values: readonly number[]): number => {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 };
 
+export const farPast = (kind: TimedKind, seconds: number, usual: number): boolean =>
+  seconds >= usual * SLOWER.factor && seconds - usual >= (kind === 'test' ? SLOWER.atLeastSecondsForATest : SLOWER.atLeastSeconds);
+
+export const usuallySaid = (seconds: number, usual: { seconds: number; runs: number }): string =>
+  `${shown(seconds)}, usually ${shown(usual.seconds)} over its last ${usual.runs} run${usual.runs === 1 ? '' : 's'}`;
+
 const shown = (seconds: number): string => (seconds >= 120 ? `${(seconds / 60).toFixed(1)} min` : `${Math.round(seconds)} s`);
 
-const recentRuns = (rows: readonly Timed[]): Timed[] => [...new Map(rows.map((row) => [row.commit, row])).values()].slice(-SLOWER.runs);
+export const slowerFirst = (slow: readonly string[], under = ''): string[] =>
+  (slow.length === 0 ? [] : [`${under}‼ much slower than usual:`, ...slow.map((one) => `${under}${under}  ${one}`)]);
+
+const recentRuns =(rows: readonly Timed[]): Timed[] => [...new Map(rows.map((row) => [row.commit, row])).values()].slice(-SLOWER.runs);
 
 export function usualOf(history: readonly Timed[], kind: TimedKind, name: string): { seconds: number; runs: number } | undefined {
   const recent = recentRuns(history.filter((row) => row.kind === kind && row.name === name));
@@ -111,9 +120,7 @@ export function slowerThanUsual(history: readonly Timed[], commit: string): stri
     const earlier = recentRuns(before.get(key) ?? []);
     if (earlier.length === 0) continue;
     const usual = median(earlier.map((row) => row.seconds));
-    if (now.seconds >= usual * SLOWER.factor && now.seconds - usual >= (now.kind === 'test' ? SLOWER.atLeastSecondsForATest : SLOWER.atLeastSeconds)) {
-      slower.push(`${now.kind} ${now.name}: ${shown(now.seconds)}, usually ${shown(usual)} over its last ${earlier.length} run${earlier.length === 1 ? '' : 's'}`);
-    }
+    if (farPast(now.kind, now.seconds, usual)) slower.push(`${now.kind} ${now.name}: ${usuallySaid(now.seconds, { seconds: usual, runs: earlier.length })}`);
   }
   return slower.sort();
 }

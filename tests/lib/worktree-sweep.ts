@@ -84,7 +84,7 @@ const gone = (error: unknown) => {
 
 interface Running { paths: Map<string, Holder>; unreadable: Holder[] }
 
-function ownProcesses(proc: string): Running {
+export function ownProcesses(proc: string): Running {
   const uid = process.getuid?.();
   if (uid === undefined) throw new Error('the worktree sweep reads running processes from /proc, which this platform does not have');
   const running: Running = { paths: new Map(), unreadable: [] };
@@ -108,7 +108,7 @@ function ownProcesses(proc: string): Running {
   return running;
 }
 
-function holderUnder(paths: Map<string, Holder>, folder: string): Holder | undefined {
+export function holderUnder(paths: Map<string, Holder>, folder: string): Holder | undefined {
   const roots = [...new Set([folder, realpathSync(folder)])];
   for (const [path, holder] of paths) {
     if (roots.some((root) => path === root || path.startsWith(`${root}/`))) return holder;

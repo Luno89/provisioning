@@ -12,6 +12,7 @@ import { inspect } from 'node:util';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { attachDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage } from './lib/app-image.js';
+import { sweptAfter } from './lib/leftovers-sweep.js';
 import { readRehearsedRoot, recordRehearsedRoot } from './lib/rehearsed-root.js';
 import { firstAccount, gitSshTo, imageOnRoot, inVm, labRootVm, openRootToLan, originOf, ownersKoala, sh, untilRootReady } from './lib/lab-root.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
@@ -1146,7 +1147,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   });
 }
 
-main()
+const rehearsed = (): Promise<void> => main()
   .catch(async (err) => {
     console.error(err);
     markFailing();
@@ -1161,3 +1162,5 @@ main()
     }
     await teardown();
   });
+
+await (process.argv.includes('--keep') ? rehearsed() : sweptAfter('rehearsal', REPO, rehearsed));

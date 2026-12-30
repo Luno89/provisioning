@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { slowUnder } from './at-once.js';
 import { commitLedger, runSteps } from './gate-runs.js';
 import { ledgerMessage, RUN_LOG_FILES, SHIP_LEDGER_FILES, type GateStep, type StepFailed, type StepPassed } from './gates.js';
 
@@ -23,14 +24,14 @@ function repoWith(scripts: Record<string, string>, files: Record<string, string>
   return { repo, commit: git(repo, 'rev-parse', 'HEAD') };
 }
 
-function ran(repo: string, commit: string, steps: GateStep[]): { said: string[]; passed: StepPassed[]; failed: StepFailed[]; logs: string } {
+function ran(repo: string, commit: string, steps: GateStep[], stopAtFirst = false): { said: string[]; passed: StepPassed[]; failed: StepFailed[]; logs: string } {
   const said: string[] = [];
   const passed: StepPassed[] = [];
   const failed: StepFailed[] = [];
   const logs = join(repo, 'tests', '.gate-logs', 'run');
   const log = vi.spyOn(console, 'log').mockImplementation((line: string) => { said.push(String(line)); });
   try {
-    runSteps(repo, commit, steps, {}, { room: () => undefined, logs, onPass: (one) => { passed.push(one); }, onFail: (one) => { failed.push(one); } });
+    runSteps(repo, commit, steps, {}, { room: () => undefined, logs, stopAtFirst, onPass: (one) => { passed.push(one); }, onFail: (one) => { failed.push(one); } });
   } finally {
     log.mockRestore();
   }
@@ -90,6 +91,27 @@ describe('what a gate step says while it runs', () => {
     expect(said.join('\n')).toContain('src/c.test.ts: holds: expected 1 to be 2');
     expect(said.join('\n')).not.toContain('passing-');
     expect(readFileSync(join(logs, 'named.log'), 'utf8').split('\n').filter((line) => line.includes('passing-'))).toHaveLength(400);
+  });
+});
+
+describe('what a gate gives the runs its step starts', () => {
+  const TELLS = 'import { appendFileSync, writeFileSync } from \'node:fs\';\nwriteFileSync(process.env.RAN_MARK, JSON.stringify({ branch: process.env.KOALA_GATE_BRANCH, commit: process.env.KOALA_GATE_COMMIT, stops: process.env.KOALA_STOP_AT_FIRST }));\nappendFileSync(process.env.KOALA_SAID_AT_ONCE, JSON.stringify({ slow: \'a.test.ts took 64.7 min, usually 66 s\', lines: [\'slow\'] }) + \'\\n\');\nprocess.exit(1);\n';
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('is where a failure is recorded as being, whether to stop at the first, and the file that keeps what is said at once, and it starts no later step once it stops', () => {
+    const { repo, commit } = repoWith({ 'test:tells': 'node tells.mjs', lint: 'node --version' }, { 'tells.mjs': TELLS });
+    git(repo, 'branch', '-m', 'main');
+    const place = mkdtempSync(join(tmpdir(), 'gate-tells-'));
+    repos.push(place);
+    vi.stubEnv('RAN_MARK', join(place, 'mark'));
+    const steps = [{ name: 'a step that fails', script: 'test:tells' }, { name: 'lint', script: 'lint' }];
+    const { failed, passed, logs } = ran(repo, commit, steps, true);
+    expect(JSON.parse(readFileSync(join(place, 'mark'), 'utf8'))).toEqual({ branch: 'main', commit, stops: '1' });
+    expect([failed.map((one) => one.script), passed]).toEqual([['test:tells'], []]);
+    expect(slowUnder(logs)).toEqual(['a.test.ts took 64.7 min, usually 66 s']);
+    ran(repo, commit, steps);
+    expect(JSON.parse(readFileSync(join(place, 'mark'), 'utf8'))).toEqual({ branch: 'main', commit });
   });
 });
 

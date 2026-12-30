@@ -11,6 +11,14 @@ setup() {
   done
 }
 
+@test "setup's CDKTF step reports to nobody and asks nobody for a newer version" {
+  npx() { [ "$1" != cdktf ] || echo "checkpoint off: $(printenv CHECKPOINT_DISABLE), version check off: $(printenv DISABLE_VERSION_CHECK)" > "$BATS_TEST_TMPDIR/told"; }
+  run setup_ran "$CHECKOUT"
+  assert_success
+  run cat "$BATS_TEST_TMPDIR/told"
+  assert_output "checkpoint off: 1, version check off: true"
+}
+
 @test "setup ends by giving Claude Code its dev tools, once the checkout's packages, hooks and platform keys are there" {
   run setup_ran "$CHECKOUT"
   assert_success

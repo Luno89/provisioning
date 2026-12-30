@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { dockerContext } from './bootstrap-inputs.js';
 import { locked, running } from './file-lock.js';
-import { here } from './processes.js';
+import { dockerSaid as docker, here } from './processes.js';
 import { readRehearsedRoot } from './rehearsed-root.js';
 import { imageTagOf } from './release-lab.js';
 import { gatesDir } from './suite-contract.js';
@@ -21,8 +21,7 @@ export interface BuiltImage { id: string; tags: string[]; labels: Record<string,
 export interface Uses { containers: string[]; tags: Record<string, string>; keys: Record<string, string> }
 export interface Stale { id: string; refs: string[] }
 export interface Kept { refs: string[]; why: string }
-export interface Taken { images: string; cache: string; unused: string }
-export interface SweptImages { removed: Stale[]; refused: Kept[]; kept: Kept[]; before: Taken; after: Taken }
+export interface SweptImages { removed: Stale[]; refused: Kept[]; kept: Kept[]; sizes: Record<string, string>; before: string; after: string }
 
 export const appImageOf = (commit: string, marks: Marks = KOALA): string => `${marks.repo}:${imageTagOf(commit)}`;
 
@@ -85,20 +84,24 @@ export function staleBuiltImages(images: readonly BuiltImage[], uses: Uses, mark
 }
 
 export function sweptReport(swept: SweptImages, dryRun: boolean): string[] {
+  const named = (refs: readonly string[]): string => {
+    const size = refs.map((ref) => swept.sizes[ref]).find((one) => one !== undefined);
+    return `${refs.join(', ')}${size === undefined ? '' : ` (${size} of its own)`}`;
+  };
   const lines = [
-    ...swept.removed.map((one) => `${dryRun ? 'would remove' : 'removed'} ${one.refs.join(', ')}: Koala built it here and nothing uses it`),
-    ...swept.refused.map((one) => `not removed ${one.refs.join(', ')}: Docker refused: ${one.why}`),
-    ...swept.kept.map((one) => `kept ${one.refs.join(', ')}: ${one.why}`),
+    ...swept.removed.map((one) => `${dryRun ? 'would remove' : 'removed'} ${named(one.refs)}: Koala built it here and nothing uses it`),
+    ...swept.refused.map((one) => `not removed ${named(one.refs)}: Docker refused: ${one.why}`),
+    ...swept.kept.map((one) => `kept ${named(one.refs)}: ${one.why}`),
   ];
   if (swept.removed.length === 0) return swept.refused.length === 0 ? [...lines, 'no image Koala built here is unused'] : lines;
-  if (dryRun) return [...lines, `nothing was removed. Docker's images take ${swept.before.images} and its build cache ${swept.before.cache}, of which no image uses ${swept.before.unused}`];
-  return [...lines, `Docker's images took ${swept.before.images} and now take ${swept.after.images}. Its build cache is kept, so the next build downloads nothing again: ${swept.after.cache}, of which no image uses ${swept.after.unused} (${swept.before.unused} before)`];
+  if (dryRun) return [...lines, `no image was removed. Docker's images take ${swept.before}`];
+  return [...lines, `Docker's images took ${swept.before} and now take ${swept.after}; every image that was downloaded is kept`];
 }
 
-async function docker(...args: string[]): Promise<string> {
-  const run = await here.run({ command: 'docker', args });
-  if (run.code !== 0) throw new Error(`docker ${args.slice(0, 3).join(' ')} failed (exit ${run.code}): ${run.stderr.trim()}`);
-  return run.stdout.trim();
+export function ofThoseThere(run: { code: number | null; stdout: string; stderr: string }, what: string): string {
+  const told = run.stderr.split('\n').filter((line) => line.trim() !== '');
+  if (run.code === 0 || (told.length > 0 && told.every((line) => /No such (container|image)/.test(line)))) return run.stdout;
+  throw new Error(`${what} could not be read (exit ${run.code}): ${run.stderr.trim()}`);
 }
 
 const git = async (repo: string, ...args: string[]) => here.run({ command: 'git', args: ['-C', repo, ...args] });
@@ -134,7 +137,7 @@ export function heldImages(repo: string, forget: boolean): Record<string, string
 
 export async function builtImages(): Promise<BuiltImage[]> {
   const ids = linesOf(await docker('image', 'ls', '-a', '-q', '--no-trunc'));
-  return ids.length === 0 ? [] : builtImagesIn(await docker('image', 'inspect', ...ids));
+  return ids.length === 0 ? [] : builtImagesIn(ofThoseThere(await here.run({ command: 'docker', args: ['image', 'inspect', ...ids] }), 'the images here'));
 }
 
 export async function reusedImage(repo: string, image: string, key: string, marks: Marks = KOALA): Promise<{ id: string; tags: string[] } | undefined> {
@@ -170,15 +173,21 @@ async function headsOf(repo: string, marks: Marks): Promise<Record<string, strin
   return tags;
 }
 
-async function taken(): Promise<Taken> {
-  const rows = new Map((await docker('system', 'df', '--format', '{{.Type}}\t{{.Size}}\t{{.Reclaimable}}')).split('\n').map((line) => {
-    const [type = '', size = '', reclaimable = ''] = line.split('\t');
-    return [type, { size, reclaimable }] as const;
-  }));
-  const images = rows.get('Images');
-  const cache = rows.get('Build Cache');
-  if (!images || !cache) throw new Error(`docker system df named no ${images ? 'build cache' : 'images'}: ${[...rows.keys()].join(', ')}`);
-  return { images: images.size, cache: cache.size, unused: cache.reclaimable };
+export async function usedTags(repo: string, marks: Marks = KOALA, forget = false): Promise<Record<string, string>> {
+  mkdirSync(holdsOf(repo), { recursive: true });
+  return { ...heldImages(repo, forget), ...await headsOf(repo, marks) };
+}
+
+async function taken(): Promise<string> {
+  const listed = await docker('system', 'df', '--format', '{{.Type}}\t{{.Size}}');
+  const images = listed.split('\n').find((line) => line.startsWith('Images\t'));
+  if (images === undefined) throw new Error(`docker system df named no images: ${listed}`);
+  return images.split('\t')[1]!;
+}
+
+async function sizesOf(): Promise<Record<string, string>> {
+  const listed = JSON.parse(await docker('system', 'df', '-v', '--format', '{{json .Images}}')) as { ID: string; Repository: string; Tag: string; UniqueSize: string }[];
+  return Object.fromEntries(listed.flatMap((one) => [[one.ID, one.UniqueSize], [`${one.Repository}:${one.Tag}`, one.UniqueSize]]));
 }
 
 export async function sweepBuiltImages(repo: string, dryRun: boolean, marks: Marks = KOALA): Promise<SweptImages> {
@@ -186,13 +195,13 @@ export async function sweepBuiltImages(repo: string, dryRun: boolean, marks: Mar
     const keys = { [appImageInputs(repo, await gitOut(repo, 'rev-parse', 'HEAD'))]: `it is built from the files the head of ${repo} is built from` };
     const containers = linesOf(await docker('ps', '-a', '-q', '--no-trunc'));
     const uses: Uses = {
-      containers: containers.length === 0 ? [] : linesOf(await docker('container', 'inspect', '-f', '{{.Image}}', ...containers)),
-      tags: { ...heldImages(repo, !dryRun), ...await headsOf(repo, marks) },
+      containers: containers.length === 0 ? [] : linesOf(ofThoseThere(await here.run({ command: 'docker', args: ['container', 'inspect', '-f', '{{.Image}}', ...containers] }), 'the containers here')),
+      tags: await usedTags(repo, marks, !dryRun),
       keys,
     };
     const { stale, kept } = staleBuiltImages(await builtImages(), uses, marks);
-    const before = await taken();
-    if (dryRun) return { removed: stale, refused: [], kept, before, after: before };
+    const [before, sizes] = [await taken(), await sizesOf()];
+    if (dryRun) return { removed: stale, refused: [], kept, sizes, before, after: before };
     const removed: Stale[] = [];
     const refused: Kept[] = [];
     for (const one of stale) {
@@ -200,7 +209,7 @@ export async function sweepBuiltImages(repo: string, dryRun: boolean, marks: Mar
       if (run.code === 0) removed.push(one);
       else refused.push({ refs: one.refs, why: run.stderr.trim().split('\n')[0] ?? '' });
     }
-    return { removed, refused, kept, before, after: removed.length === 0 ? before : await taken() };
+    return { removed, refused, kept, sizes, before, after: removed.length === 0 ? before : await taken() };
   });
 }
 
@@ -209,15 +218,5 @@ export async function sweepBuiltImagesSaid(repo: string, dryRun: boolean): Promi
     return sweptReport(await sweepBuiltImages(repo, dryRun), dryRun);
   } catch (error) {
     return [`the images Koala built here were not swept: ${error instanceof Error ? error.message : String(error)}`];
-  }
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
-  const dryRun = process.argv.includes('--dry-run');
-  try {
-    for (const line of sweptReport(await sweepBuiltImages(process.cwd(), dryRun), dryRun)) console.log(line);
-  } catch (error) {
-    console.error(`the images Koala built here were not swept: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
   }
 }

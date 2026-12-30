@@ -78,7 +78,7 @@ ensure_dev_image() {
     fi
   fi
   say "Building the image Koala's pods start from (its tools; they run this checkout)"
-  if quietly docker build --label "${DEV_IMAGE_LABEL}=${inputs}" -t "${image}" "${root}" && quietly docker push "${image}"; then
+  if quietly npx tsx "${root}/tests/lib/dev-image.ts" "${root}" "${image}" "${inputs}"; then
     echo "  built and pushed to root's registry"
     printf '%s\n' "${inputs}" > "${dev_data}/image.sha"
     return 0

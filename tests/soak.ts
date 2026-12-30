@@ -1,15 +1,17 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { slowUnder, STOP_AT_FIRST_FLAG } from './lib/at-once.js';
 import { hostContainers } from './lib/dead-states.js';
+import { startLongRunHere } from './tiers/failed-first.js';
 import { argsOfStep, bookingHooks, CHECKS_STEP, checkedThrough, checksToRun, ledgerMessage, LOWER_STEPS, passedUnchanged, roundEntriesOf, roundsOf, roundsSaid, RUN_LOG_FILES, scopeSaid, shortName, soakedThrough, soakRun, SOAK_STEPS, stillToRun, type GateStep, type StepBook, type StepPassed } from './lib/gates.js';
 import { vmSuitesBeside } from './tiers/room.js';
 import { soakPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { memoryNow } from './lib/memory.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
-import { sweepBuiltImagesSaid } from './lib/built-images.js';
+import { sweepLeftovers, sweptAfter } from './lib/leftovers-sweep.js';
 import { foldStagedIn } from './coupling/judging.js';
 import { e2eEnv, shipChecks } from './lib/e2e-env.js';
-import { auditsOwed, changedNow, codeCommitOf, commitLedger, DEV_STACK_LOG, devStackProblem, freshDevStack, gateLogsOf, git, pushedGates, readRecord, runRounds, runSteps, timingOf, VM_LOGS, writeRecord } from './lib/gate-runs.js';
+import { auditsOwed, changedNow, codeCommitOf, commitLedger, DEV_STACK_LOG, devStackProblem, freshDevStack, gateEnv, gateLogsOf, git, pushedGates, readRecord, runRounds, runSteps, timingOf, VM_LOGS, writeRecord } from './lib/gate-runs.js';
 import { roundFailed, summarising, summaryRows, summarySaid, withSummary } from './lib/run-summary.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
@@ -25,12 +27,14 @@ async function main(): Promise<void> {
     console.log(`${commit.slice(0, 12)} already soaked at ${already.at}`);
     return;
   }
+  const start = startLongRunHere('the soak\'s lower steps', process.argv.includes(STOP_AT_FIRST_FLAG), undefined, { ...process.env, ...gateEnv(REPO, commit) });
+  if ('stillFailing' in start) throw new Error(start.stillFailing);
   const previous = git(REPO, ['describe', '--tags', '--abbrev=0', '--match', 'v*', commit]);
   const started = Date.now();
   console.log(`soak ${commit.slice(0, 12)}: the merge lane's steps it has not passed, then the live suites against a fresh dev stack from this checkout, then the VM suites in rounds by free memory, carrying on past a failure. Leave the checkout as it is until this ends.`);
 
-  console.log('━━ the images Koala built on this computer that nothing uses any more');
-  for (const line of await sweepBuiltImagesSaid(REPO, false)) console.log(`  ${line}`);
+  console.log('━━ what Koala made on this computer that nothing uses any more');
+  for (const line of (await sweepLeftovers(REPO, false)).lines) console.log(`  ${line}`);
 
   console.log('━━ what the live suites ran on runs before, kept for placing a change');
   const foldedBefore = foldStagedIn(REPO);
@@ -57,12 +61,12 @@ async function main(): Promise<void> {
     `all each step said: ${logs}`,
     `each live and VM suite's own log and what it kept: ${join(REPO, VM_LOGS)}`,
     `the dev stack's output: ${join(REPO, DEV_STACK_LOG)}`,
-  ])}`;
+  ], slowUnder(logs))}`;
   await withSummary(async () => {
     const lowerLeft = stillToRun(lower, book.kept);
     if (lowerLeft.length > 0) {
       console.log('\n━━ the merge lane\'s steps not passed on this commit, which every suite stands on');
-      stopped = runSteps(REPO, commit, lowerLeft, {}, { ...booking, logs, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
+      stopped = runSteps(REPO, commit, lowerLeft, {}, { ...booking, logs, stopAtFirst: start.stopAtFirst, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
     }
 
     const liveLeft = stillToRun(live, book.kept);
@@ -133,7 +137,7 @@ async function main(): Promise<void> {
   if (commitLedger(REPO, ledgerMessage(commit, 'soak', []), RUN_LOG_FILES)) console.log('the live ledger is committed on top');
 }
 
-main().catch((err: Error) => {
+sweptAfter('soak', REPO, main).catch((err: Error) => {
   console.error(`\n✗ soak: ${err.message}`);
   process.exit(1);
 });
