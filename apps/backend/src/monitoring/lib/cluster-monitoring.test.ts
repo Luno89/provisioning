@@ -1,22 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { LOKI_STORE } from 'cdktf-infra/logging-values';
+import { COLLECTOR_IMAGE } from 'cdktf-infra/telemetry-values';
 import { koalaClusterMonitoring, MONITORING_CHARTS, monitoringPlan, monitoringStackEnv, monitoringStackName, telemetryPresent } from './cluster-monitoring.js';
 
 const operator = 'servicemonitors.monitoring.coreos.com\nprobes.monitoring.coreos.com\n';
 const telemetry = { collector: true, tempo: true };
+const collectorImage = `${COLLECTOR_IMAGE}:0.163.2`;
 const TRUSTED = ['127.0.0.1/32', '10.42.0.0/24'];
 
 describe('monitoringPlan', () => {
   it('does nothing on a cluster that already has monitoring and Koala\'s own telemetry', () => {
-    expect(monitoringPlan({ apiResources: operator, blackbox: true, ingressClasses: 'ingressclass.networking.k8s.io/traefik\n', telemetry, lokiStore: LOKI_STORE.image }).stacks).toEqual([]);
+    expect(monitoringPlan({ apiResources: operator, blackbox: true, ingressClasses: 'ingressclass.networking.k8s.io/traefik\n', telemetry, lokiStore: LOKI_STORE.image, collectorImage }).stacks).toEqual([]);
   });
 
   it('applies the observability stack again while Loki\'s object store runs another build than the one Koala pins, or none, and never on a machine\'s cluster', () => {
-    const current = { apiResources: operator, blackbox: true, ingressClasses: '', telemetry };
+    const current = { apiResources: operator, blackbox: true, ingressClasses: '', telemetry, collectorImage };
     expect(monitoringPlan({ ...current, lokiStore: 'docker.io/pgsty/minio:RELEASE.2026-03-14T12-00-00Z' }).stacks).toEqual(['observability']);
     expect(monitoringPlan({ ...current, lokiStore: '' }).stacks).toEqual(['observability']);
     expect(monitoringPlan(current).stacks).toEqual(['observability']);
     expect(monitoringPlan({ ...current, lokiStore: '' }, false, true).stacks).toEqual([]);
+  });
+
+  it('applies the observability stack again while the collector runs another build than the one Koala sets up, and never on a machine\'s cluster', () => {
+    const current = { apiResources: operator, blackbox: true, ingressClasses: '', telemetry, lokiStore: LOKI_STORE.image };
+    expect(monitoringPlan({ ...current, collectorImage: 'otel/opentelemetry-collector-contrib:0.163.2' }).stacks).toEqual(['observability']);
+    expect(monitoringPlan({ ...current, collectorImage: `${COLLECTOR_IMAGE}-next:0.163.2` }).stacks).toEqual(['observability']);
+    expect(monitoringPlan(current).stacks).toEqual(['observability']);
+    expect(monitoringPlan({ ...current, collectorImage }).stacks).toEqual([]);
+    expect(monitoringPlan({ ...current, collectorImage: 'otel/opentelemetry-collector-contrib:0.163.2' }, false, true).stacks).toEqual([]);
   });
 
   it('applies the observability stack again when the collector or Tempo is missing, like a missing blackbox exporter', () => {
@@ -40,7 +51,7 @@ describe('monitoringPlan', () => {
 
   it('brings a stack at another version up to the one Koala pins, its operator\'s CRDs first, and the exporter on its own', () => {
     const pinned = { 'kube-prometheus-stack': `kube-prometheus-stack-${MONITORING_CHARTS.stack.version}`, 'blackbox-exporter': `prometheus-blackbox-exporter-${MONITORING_CHARTS.blackbox.version}` };
-    const current = { apiResources: operator, blackbox: true, ingressClasses: '', telemetry, lokiStore: LOKI_STORE.image };
+    const current = { apiResources: operator, blackbox: true, ingressClasses: '', telemetry, lokiStore: LOKI_STORE.image, collectorImage };
     expect(monitoringPlan({ ...current, charts: pinned })).toEqual({ stacks: [], keepIngress: false, crdsFirst: false });
     expect(monitoringPlan({ ...current, charts: { ...pinned, 'kube-prometheus-stack': 'kube-prometheus-stack-88.6.2' } })).toEqual({ stacks: ['cluster'], keepIngress: false, crdsFirst: true });
     expect(monitoringPlan({ ...current, charts: { ...pinned, 'blackbox-exporter': 'prometheus-blackbox-exporter-11.18.0' } })).toEqual({ stacks: ['observability'], keepIngress: false, crdsFirst: false });

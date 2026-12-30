@@ -67,7 +67,7 @@ function observabilityWaiting(err: unknown): unknown {
 async function monitoringPlanOn(steps: Pick<ClusterSteps, 'access'>, cluster: Pick<MonitoredCluster, 'reach' | 'pool'> & { machine?: unknown }) {
   const kubectl = (args: string[]) => steps.access.kubectl(cluster.reach, args);
   const serviceExists = (name: string) => kubectl(['get', 'service', name, '-n', 'monitoring', '--ignore-not-found', '-o', 'name']).then((out) => out.trim() !== '');
-  const [apiResources, blackbox, ingressClasses, collector, tempo, listed, lokiStore] = await Promise.all([
+  const [apiResources, blackbox, ingressClasses, collector, tempo, listed, lokiStore, collectorImage] = await Promise.all([
     kubectl(['api-resources', '--api-group=monitoring.coreos.com', '-o', 'name']),
     serviceExists('blackbox-exporter'),
     kubectl(['get', 'ingressclass', '-o', 'name']),
@@ -75,9 +75,10 @@ async function monitoringPlanOn(steps: Pick<ClusterSteps, 'access'>, cluster: Pi
     serviceExists(TELEMETRY_SERVICES.tempo),
     steps.access.helm(cluster.reach, ['list', '-n', MONITORING_CHARTS.namespace, '-o', 'json']),
     kubectl(['get', 'statefulset', LOKI_STORE.statefulSet, '-n', MONITORING_CHARTS.namespace, '--ignore-not-found', '-o', 'jsonpath={.spec.template.spec.containers[0].image}']),
+    kubectl(['get', 'deployment', TELEMETRY_SERVICES.collector, '-n', MONITORING_CHARTS.namespace, '--ignore-not-found', '-o', 'jsonpath={.spec.template.spec.containers[0].image}']),
   ]);
   const charts = Object.fromEntries((JSON.parse(listed) as { name: string; chart: string }[]).map((release) => [release.name, release.chart]));
-  return monitoringPlan({ apiResources, blackbox, ingressClasses, telemetry: { collector, tempo }, charts, lokiStore: lokiStore.trim() }, cluster.pool, Boolean(cluster.machine));
+  return monitoringPlan({ apiResources, blackbox, ingressClasses, telemetry: { collector, tempo }, charts, lokiStore: lokiStore.trim(), collectorImage: collectorImage.trim() }, cluster.pool, Boolean(cluster.machine));
 }
 
 async function lokiStoreSignIn(kubectl: (args: string[]) => Promise<string>, apply: (manifest: string) => Promise<string>): Promise<void> {

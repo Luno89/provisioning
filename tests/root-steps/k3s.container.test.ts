@@ -1,13 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DisposableVm } from '../lib/disposable-vm.js';
-import { runSteps, type CommandRunner } from '@koala/provision';
+import { rolloutOfOne, runSteps, type CommandRunner, type CrashTries } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import { SELINUX_DENIALS } from '../lib/release-lab.js';
 import { inStepVm, rebootStepVm, runStep, stepVm, stepVmCommands, STEP_REPO } from '../lib/root-steps.js';
 import { rootK3sIn, rootK3sStep } from '../../apps/backend/src/scripts/root-k3s.js';
 import { answeringIn, nodePortsOf, probeCommand } from '../lib/node-ports.js';
-import { until, waiting } from '../lib/until.js';
+import { Hopeless, until, waiting } from '../lib/until.js';
 import { PROMTAIL_VALUES } from '../../packages/cdktf-infra/lib/logging-values.js';
+import { COLLECTOR_NAME, COLLECTOR_VALUES } from '../../packages/cdktf-infra/constructs/telemetry-values.js';
 
 const DATA = '/var/lib/rancher/k3s-provisioning-lunorica';
 
@@ -94,6 +96,26 @@ describe('root\'s k3s on AlmaLinux', () => {
     ].join('\n')));
     expect(first.out).toMatch(/^positions:/m);
     expect(first.out).not.toMatch(/permission denied/);
+  });
+
+  it('runs the collector Koala reports to as Koala sets it up, and SELinux denies it nothing', async () => {
+    const chart = (JSON.parse(readFileSync(new URL('../../dependencies.pins.json', import.meta.url), 'utf8')) as { components: { kind: string; name: string; version: string; source: string }[] }).components
+      .find((pin) => pin.kind === 'chart' && pin.name === 'opentelemetry-collector')!;
+    const kube = `sudo env KUBECONFIG=${DATA}/kubeconfig.yaml`;
+    const installed = await inStepVm(vm, [
+      'cat > /tmp/collector-values.json',
+      `${kube} ${STEP_REPO}/bin/helm upgrade --install ${COLLECTOR_NAME} ${chart.name} --repo ${chart.source} --version ${chart.version} -n monitoring --create-namespace -f /tmp/collector-values.json`,
+    ].join(' && '), Buffer.from(JSON.stringify(COLLECTOR_VALUES)));
+    expect(installed.code, installed.out).toBe(0);
+    const crashes: CrashTries = {};
+    expect(await until('the collector running', async () => {
+      const listed = await inStepVm(vm, `${kube} ${STEP_REPO}/bin/kubectl -n monitoring get deployments,replicasets,pods -o json`);
+      if (listed.code !== 0) return waiting(`root's cluster does not say: ${listed.out.trim()}`);
+      const rollout = rolloutOfOne(JSON.parse(listed.out), `deployment/${COLLECTOR_NAME}`, crashes);
+      if (rollout.state === 'hopeless') throw new Hopeless(rollout.reason);
+      return rollout.state === 'done' ? true : waiting(String(rollout.waiting));
+    }, () => vm.gone())).toBe(true);
+    expect((await inStepVm(vm, SELINUX_DENIALS)).out).toMatch(/<no matches>/);
   });
 
   it('answers on its node ports on root\'s loopback again after root reboots, its cluster started with root', async () => {

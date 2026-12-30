@@ -1,4 +1,5 @@
 export const COLLECTOR_NAME = "otel-collector";
+export const COLLECTOR_IMAGE = "otel/opentelemetry-collector";
 export const TEMPO_NAME = "tempo";
 export const COLLECTOR_OTLP_GRPC_PORT = 4317;
 export const COLLECTOR_OTLP_HTTP_PORT = 4318;
@@ -12,7 +13,7 @@ export const COLLECTOR_VALUES = {
   fullnameOverride: COLLECTOR_NAME,
   mode: "deployment",
   replicaCount: 1,
-  image: { repository: "otel/opentelemetry-collector-contrib" },
+  image: { repository: COLLECTOR_IMAGE },
   resources: {
     requests: { cpu: "50m", memory: "128Mi" },
     limits: { cpu: "500m", memory: "512Mi" },

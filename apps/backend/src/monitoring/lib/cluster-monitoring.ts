@@ -1,5 +1,6 @@
 import { METRICS_CLIENT_SECRET } from '@koala/engine-core/root-client';
 import { LOKI_STORE } from 'cdktf-infra/logging-values';
+import { COLLECTOR_IMAGE } from 'cdktf-infra/telemetry-values';
 import type { Reach } from '../../infrastructure/index.js';
 import { appServiceType, placedOnPool } from '../../infrastructure/lib/cluster-places.js';
 
@@ -21,6 +22,7 @@ export interface MonitoringSeen {
   telemetry?: TelemetrySeen | undefined;
   charts?: Record<string, string> | undefined;
   lokiStore?: string | undefined;
+  collectorImage?: string | undefined;
 }
 
 export interface TelemetrySeen {
@@ -71,7 +73,7 @@ export function monitoringPlan(seen: MonitoringSeen, pool = false, machine = fal
   if (machine) return { stacks: operator && seen.blackbox && !stackBehind && !blackboxBehind ? [] : ['cluster'], keepIngress, crdsFirst: stackBehind };
   const stacks: MonitoringStackPart[] = [];
   if (!operator || stackBehind) stacks.push('cluster');
-  if (!operator || !seen.blackbox || blackboxBehind || !telemetryPresent(seen.telemetry) || seen.lokiStore !== LOKI_STORE.image) stacks.push('observability');
+  if (!operator || !seen.blackbox || blackboxBehind || !telemetryPresent(seen.telemetry) || seen.lokiStore !== LOKI_STORE.image || !seen.collectorImage?.startsWith(`${COLLECTOR_IMAGE}:`)) stacks.push('observability');
   return { stacks, keepIngress, crdsFirst: stackBehind };
 }
 
