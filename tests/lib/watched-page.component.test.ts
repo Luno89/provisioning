@@ -7,7 +7,7 @@ import { freshPlaces } from './fresh-places.js';
 import { onLoopback } from './loopback.js';
 import { until, waiting } from './until.js';
 import { visiting } from './visited-page.js';
-import { pressed, reached, returning, seen, watched, type Watched } from './watched-page.js';
+import { drawn, filled, pressed, reached, returning, seen, watched, type Ended, type Watched } from './watched-page.js';
 
 const aPlace = freshPlaces('watched-page-');
 
@@ -106,7 +106,7 @@ describe('a wait on what a browser shows keeps the page each time why it waits c
   });
 });
 
-const PROMPT = '<div role="dialog" aria-label="Give Koala a model" style="position:fixed;inset:0;background:rgba(0,0,0,.6)"><p>Give Koala a model to think with</p></div>';
+const PROMPT = '<div role="dialog" aria-label="An open question" style="position:fixed;inset:0;background:rgba(0,0,0,.6)"><p>Answer this first</p></div>';
 
 function people(): Server {
   return createServer((request, response) => {
@@ -158,8 +158,8 @@ describe('pressing what a browser shows', () => {
         return asked > 1 && (await prompt.isVisible()) ? `a dialog covers the page: ${await prompt.getAttribute('aria-label')}` : undefined;
       };
       await expect(pressed(watching, 'Invite', watching.page.getByRole('button', { name: 'Invite' }), covering))
-        .rejects.toThrow('Invite: a dialog covers the page: Give Koala a model');
-      expect(said.some((line) => line.startsWith('    still waiting for Invite (covered by dialog "Give Koala a model";')), said.join('\n')).toBe(true);
+        .rejects.toThrow('Invite: a dialog covers the page: An open question');
+      expect(said.some((line) => line.startsWith('    still waiting for Invite (covered by dialog "An open question";')), said.join('\n')).toBe(true);
       expect(await watching.page.getByText('invited', { exact: true }).count()).toBe(0);
     } finally {
       await closed(server, browser);
@@ -174,10 +174,128 @@ describe('pressing what a browser shows', () => {
       await until('the button scrolled past', async () => ((await invite.boundingBox())!.y < 0 ? true : waiting('it is still in view')));
       let asked = 0;
       await expect(pressed(watching, 'Invite', invite, async () => { asked += 1; return asked > 1 ? 'a dialog covers the page' : undefined; })).rejects.toThrow('Invite: a dialog covers the page');
-      expect(said.some((line) => line.startsWith('    still waiting for Invite (covered by dialog "Give Koala a model";')), said.join('\n')).toBe(true);
+      expect(said.some((line) => line.startsWith('    still waiting for Invite (covered by dialog "An open question";')), said.join('\n')).toBe(true);
     } finally {
       await closed(server, browser);
     }
+  });
+});
+
+const LATER = '<button type="button" onclick="document.body.insertAdjacentHTML(\'beforeend\', \'<p>gone on</p>\')">Go on</button>';
+const drawsLater = `const draw = () => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(LATER)});`;
+const AT_REST = 'the page is at rest without it: every request it made is answered, and it reads the same twice running';
+const LOOKS = 5;
+
+const onLastLook = (then: () => string | Promise<unknown> | void): Ended => {
+  let asked = 0;
+  return async () => {
+    asked += 1;
+    const said = asked === LOOKS ? await then() : undefined;
+    return typeof said === 'string' ? said : undefined;
+  };
+};
+const notEnded = (): Ended => onLastLook(() => `not ended after ${LOOKS} looks`);
+
+async function onPage(body: string, look: (watching: Watched, answers: { slowly(): void }) => Promise<void>): Promise<void> {
+  const held: ServerResponse[] = [];
+  await visiting((request: IncomingMessage, response) => {
+    if (request.url?.startsWith('/slow')) { held.push(response); return; }
+    if (request.url === '/lost') { request.socket.destroy(); return; }
+    response.setHeader('content-type', request.url === '/' ? 'text/html' : 'text/plain');
+    response.end(request.url === '/' ? `<html><head><link rel="icon" href="data:,"></head><body><h1>Projects</h1>${body}</body></html>` : 'answered');
+  }, (watching) => look(watching, { slowly: () => { for (const response of held.splice(0)) response.end('answered'); } }));
+}
+
+const goOn = (watching: Watched) => watching.page.getByRole('button', { name: 'Go on' });
+const wentOn = async (watching: Watched) => { expect(await watching.page.getByText('gone on').count()).toBe(1); };
+
+describe('a wait for what the page itself draws, once nothing more is coming', () => {
+  it('ends with what the page shows, for a control to press, a box to fill and a heading to read', async () => {
+    await onPage('<p>Nothing to do here</p>', async (watching) => {
+      const shows = /at rest without it.*not shown; the page is at http:\/\/127\.0\.0\.1:\d+\/ and says: Projects · Nothing to do here/;
+      await expect(pressed(watching, 'Go on', goOn(watching), notEnded())).rejects.toThrow(shows);
+      await expect(filled(watching, 'the name', watching.page.getByLabel('Name'), 'Shop', notEnded())).rejects.toThrow(shows);
+      await expect(drawn(watching, 'the heading', watching.page.getByRole('heading', { name: 'Apps' }), notEnded())).rejects.toThrow(shows);
+    });
+  });
+
+  it('ends on a page that stays blank, and says it shows no text', async () => {
+    await visiting((_request, response) => { response.setHeader('content-type', 'text/html'); response.end('<html><head><link rel="icon" href="data:,"></head><body></body></html>'); }, async (watching) => {
+      await expect(filled(watching, 'the sign-in form', watching.page.getByLabel('Email Address'), 'a@koala.test', notEnded())).rejects.toThrow(/at rest without it.*and shows no text/);
+    });
+  });
+
+  it('ends when the control stays disabled, or stays under a dialog that only a person can close', async () => {
+    await onPage(`<button disabled>Go on</button>`, async (watching) => {
+      await expect(pressed(watching, 'Go on', goOn(watching), notEnded())).rejects.toThrow(`${AT_REST} (shown, but disabled`);
+    });
+    await onPage(`${LATER}${PROMPT}`, async (watching) => {
+      await expect(pressed(watching, 'Go on', goOn(watching), notEnded())).rejects.toThrow(`${AT_REST} (covered by dialog "An open question"`);
+    });
+  });
+
+  it('ends though the page keeps a standing connection open for news', async () => {
+    await onPage(`<script>fetch('/slow/socket.io/?EIO=4&transport=polling')</script>`, async (watching) => {
+      await expect(pressed(watching, 'Go on', goOn(watching), notEnded())).rejects.toThrow(AT_REST);
+    });
+  });
+
+  it('ends though a page left behind gave up on a request nobody answered, or lost one', async () => {
+    await onPage(`<script>fetch('/lost').catch(() => undefined); fetch('/slow').catch(() => undefined); const stop = new AbortController(); fetch('/slow/again', { signal: stop.signal }).catch(() => undefined); globalThis.giveUp = () => stop.abort();</script>`, async (watching) => {
+      await watching.page.evaluate('giveUp()');
+      await watching.page.goto(new URL('/elsewhere', watching.page.url()).toString());
+      await expect(pressed(watching, 'Go on', goOn(watching), notEnded())).rejects.toThrow(AT_REST);
+    });
+  });
+
+  it('says the caller\'s own reason when the caller has one', async () => {
+    await onPage('', async (watching) => {
+      await expect(pressed(watching, 'Go on', goOn(watching), async () => 'the instance stopped')).rejects.toThrow('Go on: the instance stopped');
+    });
+  });
+});
+
+describe('a wait for what the page itself draws, while more may come', () => {
+  it('goes on while a request is unanswered, however many looks that takes', async () => {
+    await onPage(`<script>${drawsLater} fetch('/slow').then(draw)</script>`, async (watching, answers) => {
+      await pressed(watching, 'Go on', goOn(watching), onLastLook(answers.slowly));
+      await wentOn(watching);
+    });
+  });
+
+  it('goes on while what the page reads keeps changing, as a deploy\'s progress does', async () => {
+    await onPage(`<p id="step"></p><script>${drawsLater} let step = 0; globalThis.deploy = () => { step += 1; document.querySelector('#step').textContent = 'step ' + step; if (step === ${LOOKS}) draw(); };</script>`, async (watching) => {
+      await pressed(watching, 'Go on', goOn(watching), async () => { await watching.page.evaluate('deploy()'); return undefined; });
+      await wentOn(watching);
+    });
+  });
+
+  it('goes on while a request the network lost has not been asked again', async () => {
+    await onPage(`<script>${drawsLater} fetch('/lost').catch(() => undefined); globalThis.come = draw;</script>`, async (watching) => {
+      await pressed(watching, 'Go on', goOn(watching), onLastLook(() => watching.page.evaluate('come()')));
+      await wentOn(watching);
+    });
+  });
+
+  it('goes on while something that leaves by itself covers the control', async () => {
+    await onPage(`${LATER}<div id="toast" style="position:fixed;inset:0">Saved</div>`, async (watching) => {
+      await pressed(watching, 'Go on', goOn(watching), onLastLook(() => watching.page.evaluate('document.querySelector("#toast").remove()')));
+      await wentOn(watching);
+    });
+  });
+
+  it('goes on while the control is disabled for a request on its way, then presses it', async () => {
+    await onPage(`${LATER.replace('<button', '<button disabled')}<script>fetch('/slow').then(() => { document.querySelector('button').disabled = false; })</script>`, async (watching, answers) => {
+      await pressed(watching, 'Go on', goOn(watching), onLastLook(answers.slowly));
+      await wentOn(watching);
+    });
+  });
+
+  it('never ends a wait for what someone or something else brings, which is waited for with seen', async () => {
+    await onPage(`<script>${drawsLater} globalThis.come = draw;</script>`, async (watching) => {
+      await seen(watching, 'what the server will say', goOn(watching), onLastLook(() => watching.page.evaluate('come()')));
+      expect(await goOn(watching).count()).toBe(1);
+    });
   });
 });
 

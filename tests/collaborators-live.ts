@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { chromium, type Browser } from '@playwright/test';
+import { chromium, type Browser, type Locator } from '@playwright/test';
 import { serveScript, type ScriptedModelServer } from './lib/scripted-model-server.js';
 import { SCRIPTED_MODEL, type CheckScript } from '../apps/backend/src/checks/index.js';
 import { NO_ADDRESS_YET } from '../apps/backend/src/instances/index.js';
@@ -13,10 +13,10 @@ import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
 import { problemOf, projectRemoved } from './lib/project-removal.js';
-import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { drawn, filled, nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
 import { shownUrl } from './lib/shown-url.js';
-import { firstModelPutOff } from './lib/first-model.js';
+import { firstModelAsked } from './lib/first-model.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
 const NAME = `collaborators-check-${Date.now().toString(36)}`;
@@ -50,6 +50,7 @@ const shown = async (watching: Watched, text: string): Promise<string | undefine
 
 const FOR_GOOD: readonly (readonly [string, string])[] = [
   ['There is nothing here: it may have been deleted.', 'the page says the project is not there'],
+  ['There is no project here: it may have been deleted', 'the page says the project is not there'],
   ['Koala could not sign you in', 'the Koala refused the sign-in'],
 ];
 
@@ -76,6 +77,17 @@ const either = (...ends: Ended[]): Ended => async () => {
     if (why) return why;
   }
   return undefined;
+};
+
+const channelOf = (watching: Watched): Locator => watching.page.getByTestId('project-channel');
+
+const typedInChannel = (watching: Watched, words: string, ended: Ended): Promise<void> =>
+  filled(watching, 'the channel\'s message box', channelOf(watching).getByPlaceholder(CHANNEL_BOX), words, ended);
+
+const sent = async (watching: Watched, what: string, ended: Ended): Promise<void> => {
+  const send = channelOf(watching).getByRole('button', { name: 'Send message' });
+  await seen(watching, `${what}, which stands there once Koala is not answering`, send, ended);
+  await pressed(watching, what, send, ended);
 };
 
 async function main(): Promise<void> {
@@ -113,13 +125,13 @@ async function main(): Promise<void> {
       const { page } = pages().owners;
       const { email, password } = devOwnerSignIn();
       await page.goto(devRootPage);
-      await (await seen(pages().owners, 'root\'s sign-in form', page.getByLabel('Email Address'), settled(pages().owners))).fill(email);
+      await filled(pages().owners, 'root\'s sign-in form', page.getByLabel('Email Address'), email, settled(pages().owners));
       await page.getByLabel('Password').fill(password);
       await pressed(pages().owners, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), settled(pages().owners));
-      await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, settledBeneath(pages().owners));
-      const prompted = await firstModelPutOff(pages().owners, json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId, settledBeneath(pages().owners));
+      await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, settled(pages().owners));
+      const asked = await firstModelAsked(pages().owners, json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId, settled(pages().owners));
       nothingWentWrong(pages().owners, 'signing the owner in');
-      console.log(`  ${prompted}`);
+      console.log(`  ${asked}`);
     });
 
     steps.dependent('project-made', `the owner has a project with a message in its channel: ${NAME}`, async () => {
@@ -137,10 +149,10 @@ async function main(): Promise<void> {
       const { page } = pages().owners;
       const id = got(projectId, 'the project');
       await page.goto(`${devKoalaPage}/#/projects/${id}/people`);
-      await (await seen(pages().owners, 'People\'s address box', page.getByLabel('Email address to invite'), settled(pages().owners))).fill(EMAIL);
+      await filled(pages().owners, 'People\'s address box', page.getByLabel('Email address to invite'), EMAIL, settled(pages().owners));
       const asked = Date.now();
       await pressed(pages().owners, 'People\'s Invite', page.getByRole('button', { name: 'Invite' }), settled(pages().owners));
-      await seen(pages().owners, `the invite to ${EMAIL} waiting`, page.getByRole('button', { name: `Withdraw the invite to ${EMAIL}` }), settled(pages().owners));
+      await drawn(pages().owners, `the invite to ${EMAIL} waiting`, page.getByRole('button', { name: `Withdraw the invite to ${EMAIL}` }), settled(pages().owners));
       const notSent: Ended = async () => (await settled(pages().owners)()) ?? (
         (await page.getByText(/^The email did not go/).isVisible()) ? `People say the invite was not emailed: ${await page.getByText(/^The email did not go/).innerText()}` : undefined);
       const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: asked, subject: new RegExp(` invited you to ${NAME} on Koala$`), ended: notSent });
@@ -155,18 +167,18 @@ async function main(): Promise<void> {
       const watching = pages().theirs;
       const { page } = watching;
       await page.goto(got(link, 'the invite\'s link'));
-      await seen(watching, 'the invite naming the project', page.getByText(`Join ${NAME}`), settled(watching));
+      await drawn(watching, 'the invite naming the project', page.getByText(`Join ${NAME}`), settled(watching));
       await pressed(watching, 'Sign in or make your account', page.getByRole('button', { name: 'Sign in or make your account' }), settled(watching));
-      const password = await seen(watching, 'root\'s sign-up form, the invite filled in', page.getByLabel('Password'), settled(watching));
+      const password = await drawn(watching, 'root\'s sign-up form, the invite filled in', page.getByLabel('Password'), settled(watching));
       assert.equal(await page.getByLabel('Email Address').inputValue(), EMAIL, 'root\'s sign-up form does not hold the invited address');
       await password.fill(PASSWORD);
       const asked = Date.now();
       await pressed(watching, 'Create Account', page.getByRole('button', { name: 'Create Account' }), settled(watching));
-      const codeBox = await seen(watching, 'root asking for the code it emailed', page.getByLabel('Code from the email'), settled(watching));
+      const codeBox = await drawn(watching, 'root asking for the code it emailed', page.getByLabel('Code from the email'), settled(watching));
       await codeBox.fill(await codeFromMailpit(devMailpitApi, EMAIL, asked, settled(watching)));
       await pressed(watching, 'Verify', page.getByRole('button', { name: 'Verify' }), settled(watching));
       await pressed(watching, 'the invite again, now to join', page.getByRole('button', { name: 'Join' }), settled(watching));
-      await seen(watching, `the way into ${NAME}`, page.getByRole('link', { name: `Open ${NAME}` }), settled(watching));
+      await drawn(watching, `the way into ${NAME}`, page.getByRole('link', { name: `Open ${NAME}` }), settled(watching));
       nothingWentWrong(watching, 'joining');
       console.log(`  ${EMAIL} has an account and is on ${NAME}`);
     });
@@ -178,7 +190,7 @@ async function main(): Promise<void> {
       await pressed(watching, `the way into ${NAME}`, page.getByRole('link', { name: `Open ${NAME}` }), settled(watching));
       await reached(watching, 'the owner\'s Koala', (url) => url.origin === KOALA, settled(watching));
       const views = page.getByRole('tablist', { name: 'Project view' });
-      await seen(watching, 'the project\'s board', views.getByRole('tab', { name: 'Board' }), settled(watching));
+      await drawn(watching, 'the project\'s board', views.getByRole('tab', { name: 'Board' }), settled(watching));
       await seen(watching, 'the owner\'s message in the channel', page.getByText(MESSAGE), settled(watching));
       assert.deepEqual(await views.getByRole('tab').allInnerTexts(), ['Talk', 'Board', 'Files', 'People'], 'a collaborator is offered the owner\'s tabs');
       for (const owners of [/^Home/, /^Agents$/]) assert.equal(await page.getByRole('button', { name: owners }).count(), 0, `the sidebar offers ${owners} to a collaborator`);
@@ -192,7 +204,7 @@ async function main(): Promise<void> {
       const owners = pages().owners;
       await owners.page.goto(`${devKoalaPage}/#/settings/people`);
       const signIns = owners.page.getByTestId('collaborator-sign-ins');
-      await seen(owners, `${EMAIL}'s sign-in among those of the people here`, signIns.getByText(new RegExp(`^${EMAIL} · `)).first(), settled(owners));
+      await drawn(owners, `${EMAIL}'s sign-in among those of the people here`, signIns.getByText(new RegExp(`^${EMAIL} · `)).first(), settled(owners));
       nothingWentWrong(owners, 'reading the sign-ins of the people here');
 
       const before = await fetch(`${devMailpitApi}/api/v1/messages`).then((answer) => answer.json()) as { messages: Array<{ Subject: string; To: Array<{ Address: string }> }> };
@@ -204,10 +216,10 @@ async function main(): Promise<void> {
         const { page } = elsewhere;
         const asked = Date.now();
         await page.goto(`${devRootPage}/#/account`);
-        await (await seen(elsewhere, 'root\'s sign-in form', page.getByLabel('Email Address'), settled(elsewhere))).fill(EMAIL);
+        await filled(elsewhere, 'root\'s sign-in form', page.getByLabel('Email Address'), EMAIL, settled(elsewhere));
         await page.getByLabel('Password').fill(PASSWORD);
         await pressed(elsewhere, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), settled(elsewhere));
-        const account = await seen(elsewhere, 'the page of their account, where the email\'s link goes', page.getByTestId('account-page'), settled(elsewhere));
+        const account = await drawn(elsewhere, 'the page of their account, where the email\'s link goes', page.getByTestId('account-page'), settled(elsewhere));
         await seen(elsewhere, 'the sign-in in its Security list', account.getByText('Your Koala account was signed in to from a browser it had not been used in before.').first(), settled(elsewhere));
         const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: asked, subject: NEW_BROWSER, ended: settled(elsewhere) });
         assert.ok(mail.includes(`${ROOT}/#/account`), `the email does not link to their account's page: ${mail}`);
@@ -224,7 +236,7 @@ async function main(): Promise<void> {
       const { page } = watching;
       await page.goto(devRootPage);
       await reached(watching, `${NAME} on the owner's Koala`, (url) => url.origin === KOALA, settled(watching));
-      await seen(watching, 'the project\'s board', page.getByRole('tablist', { name: 'Project view' }).getByRole('tab', { name: 'Board' }), settled(watching));
+      await drawn(watching, 'the project\'s board', page.getByRole('tablist', { name: 'Project view' }).getByRole('tab', { name: 'Board' }), settled(watching));
       nothingWentWrong(watching, 'going straight to the one project');
       console.log(`  root sent them straight on to ${NAME}`);
     });
@@ -235,8 +247,8 @@ async function main(): Promise<void> {
       const ownerEmail = devOwnerSignIn().email;
       const theirChannel = mine.page.getByTestId('project-channel');
       await seen(mine, `the owner's address, ${ownerEmail}, on the owner's message`, theirChannel.getByText(ownerEmail).first(), settled(mine));
-      await theirChannel.getByPlaceholder(CHANNEL_BOX).fill(POSTED);
-      await pressed(mine, 'Send message', theirChannel.getByRole('button', { name: 'Send message' }), settled(mine));
+      await typedInChannel(mine, POSTED, settled(mine));
+      await sent(mine, 'Send message', settled(mine));
       await seen(mine, 'their message in the channel', theirChannel.getByText(POSTED), settled(mine));
       const owners = pages().owners;
       await owners.page.goto(`${devKoalaPage}/#/projects/${id}`);
@@ -256,7 +268,7 @@ async function main(): Promise<void> {
       const rowOf = (channel: typeof theirChannel, words: string) => channel.getByTestId('chat-message').filter({ hasText: words });
 
       const ownersMessage = rowOf(theirChannel, MESSAGE);
-      await ownersMessage.hover();
+      await (await drawn(mine, 'the owner\'s message, to react to', ownersMessage, settled(mine))).hover();
       await pressed(mine, 'Add a reaction, on the owner\'s message', ownersMessage.getByRole('button', { name: 'Add a reaction' }), settled(mine));
       await pressed(mine, 'the thumbs-up in the picker', mine.page.getByRole('group', { name: 'Pick a reaction' }).getByRole('button', { name: '👍' }), settled(mine));
       await seen(mine, 'their own reaction, marked as theirs', ownersMessage.getByRole('button', { name: '👍 1', pressed: true }), settled(mine));
@@ -269,15 +281,15 @@ async function main(): Promise<void> {
       assert.equal(await rowOf(ownersChannel, POSTED).getByRole('button', { name: /Edit message|Delete message/ }).count(), 0, 'the owner is offered a change to their message');
 
       const theirs = rowOf(theirChannel, POSTED);
-      await theirs.hover();
+      await (await drawn(mine, 'their own message, to change', theirs, settled(mine))).hover();
       await pressed(mine, 'Edit message, on their own', theirs.getByRole('button', { name: 'Edit message' }), settled(mine));
-      await mine.page.getByRole('textbox', { name: 'Your message' }).fill(CHANGED);
+      await filled(mine, 'Your message, to change its words', mine.page.getByRole('textbox', { name: 'Your message' }), CHANGED, settled(mine));
       await pressed(mine, 'Save', mine.page.getByRole('button', { name: 'Save' }), settled(mine));
       await seen(owners, 'the changed words on the owner\'s page', ownersChannel.getByText(CHANGED), settled(owners));
       await seen(owners, 'the message marked as edited', rowOf(ownersChannel, CHANGED).getByTestId('message-edited'), settled(owners));
 
       const changed = rowOf(theirChannel, CHANGED);
-      await changed.hover();
+      await (await seen(mine, 'the changed words on their own page', changed, settled(mine))).hover();
       await pressed(mine, 'Delete message, on their own', changed.getByRole('button', { name: 'Delete message' }), settled(mine));
       await pressed(mine, 'Delete, when asked', changed.getByRole('button', { name: 'Delete', exact: true }), settled(mine));
       await seen(owners, 'the line saying it was deleted, on the owner\'s page', ownersChannel.getByTestId('message-deleted'), settled(owners));
@@ -304,7 +316,7 @@ async function main(): Promise<void> {
         await seen(mine, 'what Koala kept, naming the owner and the room', kept.filter({ hasText: devOwnerSignIn().email }).filter({ hasText: '# general' }), settled(mine));
         await pressed(mine, 'Search, in the room\'s head', page.getByRole('button', { name: 'Search this project’s talk' }), settled(mine));
         const search = page.getByRole('search');
-        await search.getByRole('searchbox', { name: 'What to look for' }).fill(MESSAGE.toUpperCase());
+        await filled(mine, 'What to look for', search.getByRole('searchbox', { name: 'What to look for' }), MESSAGE.toUpperCase(), settled(mine));
         await pressed(mine, 'Search', search.getByRole('button', { name: 'Search', exact: true }), settled(mine));
         await pressed(mine, 'the owner\'s message among what was found', search.getByRole('button').filter({ hasText: MESSAGE }), settled(mine));
         await seen(mine, 'the room at the message they looked for', page.getByTestId('project-channel').getByText('The message you looked for'), settled(mine));
@@ -331,25 +343,25 @@ async function main(): Promise<void> {
           await watching.page.goto(`${devKoalaPage}/#/projects/${id}/board`);
           await watching.page.reload();
         }
-        const theirsWorkedBy = await seen(mine, 'what works the project, on their board', mine.page.getByTestId('worked-by'), settled(mine));
-        const ownersWorkedBy = await seen(owners, 'what works the project, on the owner\'s board', owners.page.getByTestId('worked-by'), settled(owners));
+        const theirsWorkedBy = await drawn(mine, 'what works the project, on their board', mine.page.getByTestId('worked-by'), settled(mine));
+        const ownersWorkedBy = await drawn(owners, 'what works the project, on the owner\'s board', owners.page.getByTestId('worked-by'), settled(owners));
         assert.equal(await theirsWorkedBy.textContent(), await ownersWorkedBy.textContent(), 'the two are told different things of what works the project');
         assert.equal(await theirsWorkedBy.getByRole('link').count(), 0, 'they are led to the owner\'s procedure editor');
         assert.equal(await ownersWorkedBy.getByRole('link').count(), 1, 'the owner is not led to the procedure');
         await pressed(mine, 'See its steps', mine.page.getByRole('button', { name: 'See its steps' }), settled(mine));
-        await seen(mine, 'that it has not been worked yet', mine.page.getByText('It has not been worked yet.'), settled(mine));
+        await drawn(mine, 'that it has not been worked yet', mine.page.getByText('It has not been worked yet.'), settled(mine));
         const ownersProcedure = (await ownersWorkedBy.getByRole('link').getAttribute('href'))!.split('/').at(-1)!;
         assert.equal((await mine.page.request.get(`${KOALA}/api/procedures/${ownersProcedure}`)).status(), 403, 'they can read the owner\'s procedure itself');
         await pressed(mine, 'Epics', viewOf(mine, 'Epics'), settled(mine));
         const epic = mine.page.getByRole('form', { name: 'New epic' });
-        await epic.getByRole('textbox', { name: 'Epic' }).fill('Paperwork');
+        await filled(mine, 'the new epic\'s name', epic.getByRole('textbox', { name: 'Epic' }), 'Paperwork', settled(mine));
         await pressed(mine, 'New epic', epic.getByRole('button', { name: 'New epic' }), settled(mine));
         await seen(mine, 'the epic they made', mine.page.getByRole('region', { name: 'Paperwork' }), settled(mine));
         await pressed(mine, 'Turn points on', mine.page.getByRole('button', { name: 'Turn points on' }), settled(mine));
         await pressed(mine, 'Backlog', viewOf(mine, 'Backlog'), settled(mine));
         for (const [title, points] of [['Invoice footer', '3'], ['Credit notes', '5']] as const) {
           const form = mine.page.getByRole('form', { name: 'Add a story' });
-          await form.getByRole('textbox', { name: 'Story' }).fill(title);
+          await filled(mine, `the name of the story ${title}`, form.getByRole('textbox', { name: 'Story' }), title, settled(mine));
           await pressed(mine, `Add, for ${title}`, form.getByRole('button', { name: 'Add' }), settled(mine));
           const box = await seen(mine, `the points of ${title}`, mine.page.getByRole('textbox', { name: `Points of “${title}”` }), settled(mine));
           await box.fill(points);
@@ -399,13 +411,17 @@ async function main(): Promise<void> {
     };
 
     steps.dependent('asks-koala','they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {
+      const { owners, theirs: mine } = pages();
+      for (const watching of [owners, mine]) {
+        await watching.page.goto(`${devKoalaPage}/#/projects/${got(projectId, 'the project')}`);
+        await drawn(watching, 'the channel, in the project\'s Talk', channelOf(watching).getByPlaceholder(CHANNEL_BOX), settled(watching));
+      }
       await koalaScripted([{ when: { asked: `${ASKED}[\\s\\S]*${NOTES}` }, reply: { say: ANSWER } }], async (scripted, unanswered) => {
-        const mine = pages().theirs;
-        const channel = mine.page.getByTestId('project-channel');
+        const channel = channelOf(mine);
         await channel.getByLabel('Files to attach').setInputFiles({ name: NOTES, mimeType: 'text/plain', buffer: Buffer.from('The card form takes the number, the expiry and the code.') });
         await seen(mine, `${NOTES} attached`, channel.getByRole('button', { name: `Remove ${NOTES}` }), settled(mine));
-        await channel.getByPlaceholder(CHANNEL_BOX).fill(`@koala ${ASKED}`);
-        await pressed(mine, 'Send message, asking Koala', channel.getByRole('button', { name: 'Send message' }), either(settled(mine), unanswered));
+        await typedInChannel(mine, `@koala ${ASKED}`, settled(mine));
+        await sent(mine, 'Send message, asking Koala', either(settled(mine), unanswered));
         await seen(mine, 'the scripted answer in the channel', channel.getByText(ANSWER), either(settled(mine), unanswered));
         await seen(pages().owners, 'the scripted answer on the owner\'s page', pages().owners.page.getByTestId('project-channel').getByText(ANSWER), either(settled(pages().owners), unanswered));
         nothingWentWrong(mine, 'asking Koala');
@@ -424,10 +440,9 @@ async function main(): Promise<void> {
         { when: { asked: LOOKS, called: ['show_design'] }, reply: { say: SHOWN } },
       ];
       await koalaScripted(rules, async (_scripted, unanswered) => {
-        const channel = mine.page.getByTestId('project-channel');
-        await channel.getByPlaceholder(CHANNEL_BOX).fill(`@koala ${LOOKS}`);
-        await pressed(mine, 'Send message, asking how it could look', channel.getByRole('button', { name: 'Send message' }), either(settled(mine), unanswered));
-        await seen(mine, 'Koala saying the options are on the card', channel.getByText(SHOWN), either(settled(mine), unanswered));
+        await typedInChannel(mine, `@koala ${LOOKS}`, settled(mine));
+        await sent(mine, 'Send message, asking how it could look', either(settled(mine), unanswered));
+        await seen(mine, 'Koala saying the options are on the card', channelOf(mine).getByText(SHOWN), either(settled(mine), unanswered));
       });
       const cardOn = (watching: Watched) => watching.page.getByTestId('project-channel').getByRole('region', { name: `Design ${DESIGN}` });
       const card = await seen(mine, 'the design\'s card', cardOn(mine), settled(mine));
@@ -469,7 +484,7 @@ async function main(): Promise<void> {
       await heading.dblclick();
       await mine.page.keyboard.press('Control+a');
       await mine.page.keyboard.type('Pay now');
-      await viewer.getByLabel('Text colour').fill('#cc0000');
+      await filled(mine, 'Text colour, for the heading they picked', viewer.getByLabel('Text colour'), '#cc0000', settledBeneath(mine));
       await seen(mine, 'the changes said not to be saved', viewer.getByText('Your changes are not saved yet.'), settledBeneath(mine));
       await pressed(mine, 'Save as a new version', viewer.getByRole('button', { name: 'Save as a new version' }), settledBeneath(mine));
       await seen(mine, 'the new version on the card', cardOn(mine).getByText('Green, version 2', { exact: true }), settled(mine));
@@ -500,9 +515,8 @@ async function main(): Promise<void> {
     steps.dependent('unread-clears', 'the owner names them in the channel while they are on their projects: the count shows on the row and in the menu, the room says what they missed, and the count goes once they have read it', async () => {
       const { owners, theirs } = pages();
       const NAMED = `@${EMAIL} is the card form ready?`;
-      const ownersChannel = owners.page.getByTestId('project-channel');
-      await ownersChannel.getByPlaceholder(CHANNEL_BOX).fill(NAMED);
-      await pressed(owners, 'Send message, naming them', ownersChannel.getByRole('button', { name: 'Send message' }), settled(owners));
+      await typedInChannel(owners, NAMED, settled(owners));
+      await sent(owners, 'Send message, naming them', settled(owners));
       const row = theirs.page.getByRole('region', { name: 'Projects' }).getByRole('button', { name: /1 names you/ });
       await seen(theirs, 'the count on the project\'s row, with no reload', row, settled(theirs));
       await seen(theirs, 'the message on the row, as the last thing said', row.getByTestId('last-said').filter({ hasText: NAMED }), settled(theirs));
@@ -544,7 +558,7 @@ async function main(): Promise<void> {
       const { owners, theirs } = pages();
       const channel = theirs.page.getByTestId('project-channel');
       await seen(theirs, `${name} attached`, channel.getByRole('button', { name: `Remove ${name}`, exact: true }), settled(theirs));
-      await pressed(theirs, 'Send message, posting a gif', channel.getByRole('button', { name: 'Send message' }), settled(theirs));
+      await sent(theirs, 'Send message, posting a gif', settled(theirs));
       for (const [who, at] of [['their', theirs], ['the owner\'s', owners]] as const) {
         const gif = await seen(at, `the gif in the channel on ${who} page`, at.page.getByTestId('project-channel').getByRole('img', { name, exact: true }), settled(at));
         const shown = await gif.evaluate(async (img) => { const picture = img as unknown as { decode(): Promise<void>; naturalWidth: number; src: string; baseURI: string }; await picture.decode(); return { width: picture.naturalWidth, from: new URL(picture.src).origin, page: new URL(picture.baseURI).origin }; });
@@ -570,7 +584,7 @@ async function main(): Promise<void> {
       const picker = channel.getByRole('group', { name: 'Pick a gif' });
       const openOrClose = () => pressed(theirs, 'Add a gif', channel.getByRole('button', { name: 'Add a gif' }), settled(theirs));
       await openOrClose();
-      await seen(theirs, 'how large a gif may be', picker.getByText('Up to 25.0 MB'), settled(theirs));
+      await drawn(theirs, 'how large a gif may be', picker.getByText('Up to 25.0 MB'), settled(theirs));
       await picker.getByLabel('A gif to upload').setInputFiles({ name: GIF, mimeType: 'image/gif', buffer: own });
       await postedAndPlaying(GIF);
       await openOrClose();
@@ -604,13 +618,13 @@ async function main(): Promise<void> {
       const owners = pages().owners;
       const { page } = owners;
       await page.goto(`${devKoalaPage}/#/projects/${id}/people`);
-      await (await seen(owners, 'Roles\' way to add a role', page.getByRole('button', { name: 'Add a role' }), settled(owners))).click();
-      await page.getByLabel('Name of the new role').fill('Builder');
+      await pressed(owners, 'Roles\' way to add a role', page.getByRole('button', { name: 'Add a role' }), settled(owners));
+      await filled(owners, 'the new role\'s name', page.getByLabel('Name of the new role'), 'Builder', settled(owners));
       const builder = page.getByRole('group', { name: 'Builder' });
       for (const may of ['Write in it', 'Ask Koala in it', 'Work on its board and plans', 'See its builds and what is live', 'Build it']) await builder.getByRole('checkbox', { name: may }).check();
-      await page.getByRole('button', { name: 'Save the roles' }).click();
-      await seen(owners, 'the roles saved', page.getByText('Saved.'), settled(owners));
-      await (await seen(owners, `${EMAIL}'s role in People`, page.getByRole('combobox', { name: `Role of ${EMAIL}` }), settled(owners))).selectOption({ label: 'Builder' });
+      await pressed(owners, 'Save the roles', page.getByRole('button', { name: 'Save the roles' }), settled(owners));
+      await drawn(owners, 'the roles saved', page.getByText('Saved.'), settled(owners));
+      await (await drawn(owners, `${EMAIL}'s role in People`, page.getByRole('combobox', { name: `Role of ${EMAIL}` }), settled(owners))).selectOption({ label: 'Builder' });
 
       const watching = pages().theirs;
       const sessionBefore = (await watching.page.context().cookies(KOALA)).find((cookie) => cookie.name.endsWith('koala_sid'))?.value;
@@ -691,12 +705,12 @@ async function main(): Promise<void> {
       await seen(watching, 'Koala\'s answer about the build, as a Builder', watching.page.getByTestId('project-channel').getByText(ABOUT_BUILDS), settled(watching));
 
       await owners.page.goto(`${devKoalaPage}/#/projects/${id}/people`);
-      await (await seen(owners, 'Roles\' way to add a role', owners.page.getByRole('button', { name: 'Add a role' }), settled(owners))).click();
-      await owners.page.getByLabel('Name of the new role').fill('Reviewer');
+      await pressed(owners, 'Roles\' way to add a role', owners.page.getByRole('button', { name: 'Add a role' }), settled(owners));
+      await filled(owners, 'the new role\'s name', owners.page.getByLabel('Name of the new role'), 'Reviewer', settled(owners));
       const reviewer = owners.page.getByRole('group', { name: 'Reviewer' });
       for (const may of ['Write in it', 'Ask Koala in it']) await reviewer.getByRole('checkbox', { name: may }).check();
-      await owners.page.getByRole('button', { name: 'Save the roles' }).click();
-      await seen(owners, 'the roles saved', owners.page.getByText('Saved.'), settled(owners));
+      await pressed(owners, 'Save the roles', owners.page.getByRole('button', { name: 'Save the roles' }), settled(owners));
+      await drawn(owners, 'the roles saved', owners.page.getByText('Saved.'), settled(owners));
       await owners.page.getByRole('combobox', { name: `Role of ${EMAIL}` }).selectOption({ label: 'Reviewer' });
 
       await until('the room leaving the release notice out for a Reviewer', async () => {
@@ -728,7 +742,7 @@ async function main(): Promise<void> {
       projects.made(secondId);
       const { page } = pages().owners;
       await page.goto(`${devKoalaPage}/#/projects/${secondId}/people`);
-      await (await seen(pages().owners, 'People\'s address box on the second project', page.getByLabel('Email address to invite'), settled(pages().owners))).fill(EMAIL);
+      await filled(pages().owners, 'People\'s address box on the second project', page.getByLabel('Email address to invite'), EMAIL, settled(pages().owners));
       const asked = Date.now();
       await pressed(pages().owners, 'People\'s Invite on the second project', page.getByRole('button', { name: 'Invite' }), settled(pages().owners));
       const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: asked, subject: new RegExp(` invited you to ${SECOND} on Koala$`), ended: settled(pages().owners) });
@@ -742,9 +756,9 @@ async function main(): Promise<void> {
       const joining = await watched(koalaPage.context(), process.env, appAddresses);
       try {
         await joining.page.goto(secondLink);
-        await seen(joining, 'the second invite naming its project', joining.page.getByText(`Join ${SECOND}`), settled(joining));
+        await drawn(joining, 'the second invite naming its project', joining.page.getByText(`Join ${SECOND}`), settled(joining));
         await pressed(joining, 'the second invite, to join', joining.page.getByRole('button', { name: 'Join' }), settled(joining));
-        await seen(joining, `the way into ${SECOND}`, joining.page.getByRole('link', { name: `Open ${SECOND}` }), settled(joining));
+        await drawn(joining, `the way into ${SECOND}`, joining.page.getByRole('link', { name: `Open ${SECOND}` }), settled(joining));
         nothingWentWrong(joining, 'joining the second project');
       } finally {
         await watchingEnded(joining);
@@ -831,8 +845,8 @@ async function main(): Promise<void> {
       const { page } = watching;
       const at = got(odooAt, 'the project\'s Odoo address');
       await page.goto(devRootPage);
-      const koala = await seen(watching, 'the owner\'s Koala on the launcher', page.getByRole('group', { name: `${devOwnerSignIn().email}'s Koala` }), settled(watching));
-      for (const name of [NAME, SECOND]) await seen(watching, `the way into ${name}`, koala.getByRole('link', { name: `Open ${name}` }), settled(watching));
+      const koala = await drawn(watching, 'the owner\'s Koala on the launcher', page.getByRole('group', { name: `${devOwnerSignIn().email}'s Koala` }), settled(watching));
+      for (const name of [NAME, SECOND]) await drawn(watching, `the way into ${name}`, koala.getByRole('link', { name: `Open ${name}` }), settled(watching));
       const hrefs = (await Promise.all((await koala.getByRole('link').all()).map((link) => link.getAttribute('href')))).filter((href): href is string => href !== null);
       const leads = await Promise.all(hrefs.map(async (href) => {
         const link = new URL(href, page.url());
