@@ -542,6 +542,48 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     });
   });
 
+  describe('a machine that took Koala off itself because its account is being removed', () => {
+    const removing = async () => {
+      const removals: [string, { id: string; problem?: string | undefined }][] = [];
+      const installs = { start: vi.fn(), unregisteredOn: vi.fn(), machineRemoved: vi.fn(async () => undefined) };
+      const over = { installs, removals: { uninstalled: async (ownerId: string, word: { id: string; problem?: string | undefined }) => { removals.push([ownerId, word]); } } };
+      const machines = accounts(over as Partial<MachineAccountsDeps>);
+      const { deviceId } = await joined(machines);
+      return { machines, deviceId, removals, installs, leaving: () => db.machines.updateLocalAgentDevice(deviceId, { set: { meshIp: '100.64.0.9', removal: { startedAt: 'then' } } }) };
+    };
+
+    it('is told to the account\'s removal, with what it could not take off, and is gone from the account, the mesh and its Koala', async () => {
+      const { machines, deviceId, removals, installs, leaving } = await removing();
+      await leaving();
+      mesh.removeNode.mockResolvedValue(undefined);
+      await machines.uninstalled(deviceId, 'k3s is still there');
+      expect(removals).toEqual([['bo', { id: deviceId, problem: 'k3s is still there' }]]);
+      expect(installs.machineRemoved).toHaveBeenCalledWith(deviceId);
+      expect(await stored(deviceId)).toBeUndefined();
+      expect(mesh.removeNode).toHaveBeenCalledWith('bo', '100.64.0.9');
+      expect(followers.removed).toHaveBeenCalledWith(expect.objectContaining({ id: deviceId, ownerId: 'bo' }));
+      expect(browsersTold.at(-1)).toBe('bo');
+    });
+
+    it('stays on the account when its removal could not be told, so the machine says it again', async () => {
+      const { deviceId, leaving } = await removing();
+      await leaving();
+      const machines = accounts({ removals: { uninstalled: async () => { throw new Error('Temporal is away'); } } });
+      await expect(machines.uninstalled(deviceId)).rejects.toThrow('Temporal is away');
+      expect(await stored(deviceId)).toBeDefined();
+      await expect(accounts().uninstalled(deviceId)).rejects.toThrow('this server removes no accounts, so a machine has no removal to tell');
+      expect(await stored(deviceId)).toBeDefined();
+    });
+
+    it('is heard only from a machine whose account is being removed', async () => {
+      const { machines, deviceId, removals } = await removing();
+      await machines.uninstalled(deviceId);
+      await machines.uninstalled('gone');
+      expect(removals).toEqual([]);
+      expect(await stored(deviceId)).toBeDefined();
+    });
+  });
+
   describe('what a machine tells root', () => {
     it('tells the owner\'s pages each time what Machines shows of a machine changes: it joins, connects, goes off, is given its mesh address, or is removed', async () => {
       const machines = accounts();
