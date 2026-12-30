@@ -903,6 +903,10 @@
   {
    "at": "2026-12-29T07:25:17.746Z",
    "why": "failed: ✗ the instance upgrades itself through the real check-in, from the release before to the candidate (instance-upgrades) failed: AssertionError [ERR_ASSERTION]: requests through root's Caddy were dropped for 10 s or more while the instance upgraded from 336281087fc3 to 93955a2013c3; exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-29T06-36-46-201Z"
+  },
+  {
+   "at": "2026-12-30T11:04:40.531Z",
+   "why": "failed: ✗ root keeps its hardening, SELinux denied nothing while bootstrap.sh installed it, and Lynis scores it at or above the floor (root-hardening) failed: AssertionError [ERR_ASSERTION]: SELinux denied root something after bootstrap.sh:; exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-30T09-44-11-809Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -1985,6 +1989,18 @@
   {
    "at": "2026-12-30T09:25:55.597Z",
    "why": "the join's bubblewrap step on a fresh 'Debian' computer > installs the distribution's own package with exactly the commands it shows, nothing the next time, and what runs inside it reaches its workspace and not the cluster, the home or root: Installing bubblewrap, which coding agents and Koala's commands run inside (bubblewrap): bubblewrap cannot make a sandbox here, and coding agents run only inside it:\n    at failure (packages/provision/src/steps.ts:61:20)\n    61| const failed = new StepFailed(step.id, step.title, why, printed.lines(), cause === undefined ? undefined : { cause });"
+  }
+ ],
+ "tests/release-live.ts#root-hardening": [
+  {
+   "at": "2026-12-30T11:04:40.545Z",
+   "why": "root keeps its hardening, SELinux denied nothing while bootstrap.sh installed it, and Lynis scores it at or above the floor: AssertionError [ERR_ASSERTION]: SELinux denied root something after bootstrap.sh:; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-30T09-44-11-809Z/run.log"
+  }
+ ],
+ "tests/release-live.ts#root-selinux": [
+  {
+   "at": "2026-12-30T11:04:40.551Z",
+   "why": "root's k3s runs its pods confined by SELinux, and SELinux denied root nothing through the whole rehearsal: AssertionError [ERR_ASSERTION]: SELinux denied root something after the whole rehearsal:; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-30T09-44-11-809Z/run.log"
   }
  ]
 }
