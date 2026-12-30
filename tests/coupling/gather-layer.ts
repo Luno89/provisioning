@@ -1,4 +1,5 @@
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { saidBeside } from '../lib/at-once.js';
 import { watchQuiet } from '../lib/quiet-watch.js';
 import { GROUP } from '../lib/test-runs.js';
 import { relative, resolve } from 'node:path';
@@ -21,7 +22,7 @@ export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
   rmSync(overNames, { force: true });
   const started = Date.now();
   const output = openSync(one.log, 'w');
-  const watch = one.env[GROUP] ? undefined : watchQuiet({ progress: true });
+  const watch = one.env[GROUP] ? undefined : watchQuiet({ progress: true, said: saidBeside(one.log) });
   let ended;
   try {
     ended = await runLayerProcess({ layer, workspace: `${relative(CHECKOUT, one.folder)}, gathered`, limit: one.limit ?? limitAsked(LAYER_LIMIT_ASKED, one.env[LAYER_LIMIT_ASKED]), command: 'npm', args: ['run', one.script], cwd: one.folder, env: { ...one.env, ...(watch?.env ?? {}), [FAILED_NAMES]: failedNames, [OVER_BUDGET]: overNames }, stdio: ['ignore', output, output], parent: one.parent, leftovers: one.leftovers });

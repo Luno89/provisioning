@@ -352,7 +352,7 @@ export type StepOutcome ={ passed: StepPassed } | { failed: StepFailed };
 
 export interface InOrder { passed: StepPassed[]; failed: StepFailed[]; stopped?: string }
 
-export function ranInOrder(steps: readonly GateStep[], runOne: (step: GateStep, index: number) => StepOutcome): InOrder {
+export function ranInOrder(steps: readonly GateStep[], runOne: (step: GateStep, index: number) => StepOutcome, stopAtFirst = false): InOrder {
   const done: InOrder = { passed: [], failed: [] };
   for (const [index, step] of steps.entries()) {
     const outcome = runOne(step, index);
@@ -361,7 +361,7 @@ export function ranInOrder(steps: readonly GateStep[], runOne: (step: GateStep, 
       continue;
     }
     done.failed.push(outcome.failed);
-    const stopped = stoppedBy(step);
+    const stopped = stoppedBy(step) ?? (stopAtFirst ? `${step.name} failed, and this run stops at its first failure` : undefined);
     if (stopped) return { ...done, stopped };
   }
   return done;

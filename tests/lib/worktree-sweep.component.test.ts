@@ -123,7 +123,7 @@ describe('the worktree sweep', () => {
     mkdirSync(bin);
     await commit(repo, 'Dockerfile', 'FROM scratch\n');
     await commit(repo, '.dockerignore', '*\n');
-    writeFileSync(join(bin, 'docker'), `#!/bin/sh\necho "$*" >> ${join(place, 'docker-calls')}\nif [ "$1 $2" = "system df" ]; then printf 'Images\\t1GB\\t0B (0%%)\\nBuild Cache\\t2GB\\t0B\\n'; fi\n`, { mode: 0o755 });
+    writeFileSync(join(bin, 'docker'), `#!/bin/sh\necho "$*" >> ${join(place, 'docker-calls')}\nif [ "$1 $2 $3" = "system df -v" ]; then echo '[]'; elif [ "$1 $2" = "system df" ]; then printf 'Images\\t1GB\\t0B (0%%)\\nBuild Cache\\t2GB\\t0B\\n'; fi\n`, { mode: 0o755 });
     const merge = async (into: string) => {
       const run = await here.run({ command: 'git', args: ['-C', repo, '-c', `core.hooksPath=${HOOKS}`, '-c', 'user.email=w@t', '-c', 'user.name=w', 'merge', '--no-ff', '-m', `into ${into}`, 'side'], env: { PATH: `${bin}:${process.env.PATH ?? ''}`, KOALA_TIMED_LOCKS: join(place, 'locks') } });
       expect(run.code, run.stderr).toBe(0);
@@ -140,6 +140,6 @@ describe('the worktree sweep', () => {
     expect(existsSync(side)).toBe(false);
     expect(said).toContain(`removed ${side}: merged into main and clean; branch side deleted`);
     expect(said).toContain('no image Koala built here is unused');
-    expect(readFileSync(join(place, 'docker-calls'), 'utf8').split('\n').filter(Boolean)).toEqual(['ps -a -q --no-trunc', 'image ls -a -q --no-trunc', 'system df --format {{.Type}}\t{{.Size}}\t{{.Reclaimable}}']);
+    expect(readFileSync(join(place, 'docker-calls'), 'utf8').split('\n').filter(Boolean)).toEqual(['ps -a -q --no-trunc', 'image ls -a -q --no-trunc', 'system df --format {{.Type}}\t{{.Size}}', 'system df -v --format {{json .Images}}']);
   });
 });

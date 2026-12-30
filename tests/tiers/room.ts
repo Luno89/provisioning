@@ -1,21 +1,75 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { freeAt, localCommands, roomStep, runSteps, StepFailed, terminalReporter } from '@koala/provision';
-import { RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
+import { bytes, freeAt, localCommands, roomStep, runSteps, StepFailed, terminalReporter, type CommandRunner, type Reporter, type RoomContext, type Step } from '@koala/provision';
+import { IMAGE_BUILD_NEEDS, RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
 import { DISK_TESTS } from '@koala/environments';
 import { suitesBeside } from '../lib/gates.js';
 
 const HERE = fileURLToPath(import.meta.url);
+export const SWEEP_COMMAND = 'npm run images:sweep';
+export const KUBELET = '/var/lib/kubelet';
+const PODS_STOP_UNDER = 0.05;
+
+export interface Place { free: number; size: number; device: number }
+
+async function placeAt(path: string): Promise<Place | undefined> {
+  if (!existsSync(path)) return undefined;
+  const [disk, folder] = [await statfs(path), await stat(path)];
+  return { free: disk.bavail * disk.bsize, size: disk.blocks * disk.bsize, device: folder.dev };
+}
+
+const saidBy = async (commands: CommandRunner, command: string, ...args: string[]): Promise<string> => (await commands.run({ command, args }, { line: () => undefined })).stdout.trim();
+
+async function dockerFolders(commands: CommandRunner): Promise<{ images: string; data: string }> {
+  const [data = '', driver = '', address = ''] = (await saidBy(commands, 'docker', 'info', '--format', '{{.DockerRootDir}}\n{{json .DriverStatus}}\n{{with .Containerd}}{{.Address}}{{end}}')).split('\n');
+  if (!driver.includes('io.containerd.') || address.includes('/docker/containerd/')) return { images: data, data };
+  const images = /^root = ['"](.+)['"]$/m.exec(await saidBy(commands, 'containerd', 'config', 'dump'))?.[1];
+  if (images === undefined) throw new Error('containerd keeps Docker\'s images, and its settings name no folder it keeps them in');
+  return { images, data };
+}
+
+export async function dockerRooms(commands: CommandRunner, purpose: string, needs: number, at: (path: string) => Promise<Place | undefined> = placeAt): Promise<Step<RoomContext>[]> {
+  const folders = await dockerFolders(commands);
+  const images = await at(folders.images);
+  if (images === undefined) throw new Error(`Docker keeps its images in ${folders.images}, which is not there`);
+  const clusters = [
+    { path: KUBELET, asks: 'this computer\'s cluster, below which it stops its pods' },
+    { path: folders.data, asks: 'the clusters tests run in Docker, below which they stop their pods' },
+  ];
+  const found = (await Promise.all(clusters.map(async (one) => ({ ...one, place: await at(one.path) })))).flatMap(({ place, ...one }) => (place === undefined ? [] : [{ ...one, place }]));
+  const left = (place: Place): number => Math.ceil(place.size * PODS_STOP_UNDER);
+  const reserve = found.some(({ place }) => place.device === images.device) ? left(images) : 0;
+  const using = async (): Promise<string> => (await saidBy(commands, 'docker', 'system', 'df', '--format', '{{.Type}} ({{.Size}})')).split('\n').join(', ');
+  const step = (path: string, place: Place, asks: string, amount: number): Promise<Step<RoomContext>> =>
+    roomStep({ id: `room-${path}`, for: asks, path, needs: amount, free: async () => (await at(path) ?? place).free, using, frees: SWEEP_COMMAND });
+  return Promise.all([
+    step(folders.images, images, reserve === 0 ? purpose : `${purpose}, with ${bytes(reserve)} of it left over, below which a cluster on that filesystem stops its pods`, needs + reserve),
+    ...found.filter(({ place }) => place.device !== images.device).map((one) => step(one.path, one.place, one.asks, left(one.place))),
+  ]);
+}
+
+const reported = (): Reporter => terminalReporter({ write: (text: string) => process.stdout.write(text) });
+
+export async function roomForImageBuild(): Promise<void> {
+  const commands = localCommands(process.env);
+  await runSteps(await dockerRooms(commands, 'a build of Koala\'s image', IMAGE_BUILD_NEEDS), { commands }, reported());
+}
 
 export async function roomForRuns(runs: number, vms = false): Promise<void> {
-  const steps = [await roomStep({ id: 'room', for: runs === 1 ? 'a test run' : `${runs} test runs side by side`, path: tmpdir(), needs: RUN_NEEDS * runs })];
+  const purpose = runs === 1 ? 'a test run' : `${runs} test runs side by side`;
+  const commands = localCommands(process.env);
+  const steps = [
+    await roomStep({ id: 'room', for: purpose, path: tmpdir(), needs: RUN_NEEDS * runs }),
+    ...await dockerRooms(commands, purpose, RUN_NEEDS * runs),
+  ];
   if (vms) {
     mkdirSync(DISK_TESTS, { recursive: true });
     steps.push(await roomStep({ id: 'vm-room', for: runs === 1 ? 'a VM suite' : `${runs} VM suites side by side`, path: DISK_TESTS, needs: VM_RUN_NEEDS * runs }));
   }
-  await runSteps(steps, { commands: localCommands(process.env) }, terminalReporter({ write: (text: string) => process.stdout.write(text) }));
+  await runSteps(steps, { commands }, reported());
 }
 
 export async function vmSuitesBeside(): Promise<number> {

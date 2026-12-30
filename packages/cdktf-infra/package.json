@@ -13,6 +13,10 @@
       "types": "./lib/state-name.ts",
       "default": "./lib/state-name.ts"
     },
+    "./contacts-nobody": {
+      "types": "./lib/contacts-nobody.ts",
+      "default": "./lib/contacts-nobody.ts"
+    },
     "./odoo-database": {
       "types": "./lib/odoo-database.ts",
       "default": "./lib/odoo-database.ts"
@@ -45,9 +49,9 @@
   "license": "MPL-2.0",
   "private": true,
   "scripts": {
-    "get": "cdktf get",
+    "get": "bash -c '. ../../scripts/root-node/cdktf-bindings.sh && contacts_nobody && cdktf get \"$@\"' cdktf",
     "build": "tsc",
-    "synth": "cdktf synth",
+    "synth": "bash -c '. ../../scripts/root-node/cdktf-bindings.sh && contacts_nobody && cdktf synth \"$@\"' cdktf",
     "compile": "tsc",
     "watch": "tsc -w",
     "test": "npm run test:unit && npm run test:integration",

@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 
+contacts_nobody() {
+  export CHECKPOINT_DISABLE=1 DISABLE_VERSION_CHECK=true npm_config_update_notifier=false
+}
+
 providers_of() {
   node -e 'for (const p of require(process.argv[1]).terraformProviders) console.log(p)' "$1/cdktf.json"
 }
@@ -23,7 +27,7 @@ generate_bindings() {
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   node -e 'console.log(JSON.stringify({ language: "typescript", app: "true", projectId: "cdktf-infra", sendCrashReports: "false", terraformProviders: process.argv.slice(1) }))' "${missing[@]}" > "$work/cdktf.json"
-  (cd "$work" && TERRAFORM_BINARY_NAME="$TERRAFORM" "$CDKTF" get --output .gen >/dev/null)
+  (contacts_nobody && cd "$work" && TERRAFORM_BINARY_NAME="$TERRAFORM" "$CDKTF" get --output .gen >/dev/null)
   for provider in "${missing[@]}"; do
     [ -d "$work/.gen/providers/$(binding_of "$provider")" ] || { echo "cdktf get wrote no bindings for ${provider}" >&2; return 1; }
   done

@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from 'node:util';
+import { slowerFirst } from './timings.js';
 import { FAILURES_FILE } from './audits.js';
 import { urlsHidden } from './shown-url.js';
 import { REPORTED } from './timings.js';
@@ -86,10 +87,11 @@ function rowSaid(row: SummaryRow): string[] {
   ];
 }
 
-export function summarySaid(lane: Lane, commit: string, rows: readonly SummaryRow[], minutes: number, logs: readonly string[]): string {
+export function summarySaid(lane: Lane, commit: string, rows: readonly SummaryRow[], minutes: number, logs: readonly string[], slow: readonly string[] = []): string {
   const counts = ORDER.map((result) => [result, rows.filter((row) => row.result === result).length] as const).filter(([, count]) => count > 0);
   return [
     `━━ what this ${lane} of ${commit.slice(0, 12)} found, in ${minutes} min`,
+    ...slowerFirst(slow, '  '),
     ...rows.flatMap(rowSaid),
     `  ${counts.map(([result, count]) => `${count} ${result}`).join(', ')}`,
     ...logs.map((line) => `  ${line}`),

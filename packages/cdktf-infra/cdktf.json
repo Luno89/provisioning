@@ -2,7 +2,7 @@
   "language": "typescript",
   "app": "npx tsx main.ts",
   "projectId": "cdktf-infra",
-  "sendCrashReports": "true",
+  "sendCrashReports": "false",
   "terraformProviders": [
     "hashicorp/kubernetes@~> 2.0",
     "hashicorp/helm@~> 2.0"

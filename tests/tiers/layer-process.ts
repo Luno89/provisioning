@@ -4,7 +4,8 @@ import type { PersonsLimit } from '../lib/stuck.js';
 import { stuckSaid, watchStuck, type Ended as WatchEnded } from '../lib/stuck-watch.js';
 import { liveRuns, RUNS_DIR, runsDir } from '../lib/test-runs.js';
 import { keepTook, usualOfRun } from '../lib/timing-record.js';
-import { layerFlatAtLeast, layerRunning, layerWhat, type Tier } from '../lib/timings.js';
+import { muchSlower, saySlow } from '../lib/at-once.js';
+import { layerFlatAtLeast, layerRunning, layerWhat, SLOWER, type Tier } from '../lib/timings.js';
 import { judgedAs, watchLayerOutside, type OutsideJudged } from './layer-outside.js';
 import { keepStopped } from './stuck-verdicts.js';
 import { sweepUnderLimit, type Leftovers } from './sweep.js';
@@ -24,6 +25,7 @@ export interface LayerProcess {
   leftovers: Leftovers;
   ran?: readonly string[];
   outside?: OutsideJudged;
+  now?: () => number;
 }
 
 const running = new Set<ChildProcess>();
@@ -65,7 +67,8 @@ export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
     const child = spawn(layer.command, [...layer.args], { cwd: layer.cwd, env: { ...layer.env, [RUNS_DIR]: runs, ...scope }, stdio: layer.stdio, detached: true });
     running.add(child);
     const reachedOutside = watchLayerOutside({ layer: layer.layer, workspace: layer.workspace, runs, parent: scope[RUN_PARENT_VARIABLE], pid: () => child.pid }, layer.outside ?? judgedAs(layer.layer));
-    const started = performance.now();
+    const now = layer.now ?? (() => performance.now());
+    const started = now();
     let stopped: string | undefined;
     const stop = (ended: WatchEnded): void => {
       void stillRunning(child.pid!).then((files) => {
@@ -90,7 +93,10 @@ export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
       const code = reachedOutside() && exited === 0 ? 1 : exited;
       running.delete(child);
       const ended: Ended = stopped === undefined ? { code } : { stopped };
-      if (stopped === undefined && code === 0) keepTook(layer.env, 'layer', record, (performance.now() - started) / 1000);
+      const seconds = (now() - started) / 1000;
+      const slow = seconds < SLOWER.atLeastSeconds ? undefined : muchSlower(layerWhat(layer.layer, layer.workspace), seconds, usual('layer', record));
+      if (slow !== undefined) saySlow(slow, process.env);
+      if (stopped === undefined && code === 0) keepTook(layer.env, 'layer', record, seconds);
       sweepUnderLimit(layer.parent, layer.leftovers).then(() => done(ended), failed);
     });
   });

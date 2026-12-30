@@ -21,6 +21,9 @@ paths:
 - Every cluster that runs apps has monitoring before an app is deployed on it; an app never goes on without its probe.
 - An app's name is unique per owner, and its namespace carries its own id.
 - Terraform's state on an instance lives in Kubernetes, a Secret per stack, locked; root keeps it in its data folder.
+- **Koala's Terraform runs contact nobody but the person's own back end and cluster, Koala's pinned mirror and the hosts of the
+  charts a stack installs**: every command, CDKTF's included, runs with `CONTACTS_NOBODY` (`contacts_nobody` in a script), so none
+  reports to or asks HashiCorp, Sentry or npm.
 - **Terraform waits on nothing it makes**. Koala watches the rollout itself and stops Terraform the moment a workload can never
   recover.
 - Koala's own chart is applied by one install step (machine, self-upgrade and dev alike) with helm waiting on nothing; its setup

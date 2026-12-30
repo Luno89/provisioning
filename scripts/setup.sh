@@ -3,6 +3,7 @@ SETUP_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 . "$SETUP_LIB/system-setup.sh"
 . "$SETUP_LIB/docker.sh"
 . "$SETUP_LIB/dev-tools.sh"
+. "$SETUP_LIB/../root-node/cdktf-bindings.sh"
 
 setup_ran() {
     local root="$1" detected_os
@@ -37,7 +38,7 @@ setup_ran() {
     npx playwright install chromium
 
     echo "Generating CDKTF's provider bindings"
-    (cd packages/cdktf-infra && npx cdktf get)
+    (contacts_nobody && cd packages/cdktf-infra && npx cdktf get)
 
     git config core.hooksPath .githooks
 
