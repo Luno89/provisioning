@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carriedLine, noNetworkOf, ranRound, type RoundResult } from './gate-runs.js';
+import { carriedLine, noNetworkOf, ranRound, tellingRunning, type RoundResult } from './gate-runs.js';
 import { MemoryShortError } from '../tiers/room.js';
 import type { RoundEntry } from './gates.js';
 
@@ -24,6 +24,17 @@ describe('a round of VM suites', () => {
 
   it('ends the run where the memory could not be read at all', async () => {
     await expect(ranRound(round, async () => { throw new Error('/proc/meminfo has no MemAvailable'); }, async () => [])).rejects.toThrow('/proc/meminfo has no MemAvailable');
+  });
+});
+
+describe('what a run has begun and not finished', () => {
+  it('is told at every change, suites side by side together, so a run ended from outside is known to have left them', () => {
+    const told: (readonly string[])[] = [];
+    const running = tellingRunning((scripts) => { told.push(scripts); });
+    running.begins(['test:mesh-live', 'test:routing-live']);
+    running.begins(['test:release-live']);
+    running.ends('test:mesh-live');
+    expect(told).toEqual([['test:mesh-live', 'test:routing-live'], ['test:mesh-live', 'test:routing-live', 'test:release-live'], ['test:routing-live', 'test:release-live']]);
   });
 });
 

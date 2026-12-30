@@ -94,6 +94,20 @@ describe('what a gate step says while it runs', () => {
   });
 });
 
+describe('the step a gate is running', () => {
+  it('is told before it starts and once it ended, passed or failed', () => {
+    const { repo, commit } = repoWith({ 'test:quiet': 'node quiet.mjs', typecheck: 'node types.mjs' }, { 'quiet.mjs': QUIET, 'types.mjs': TYPES });
+    const told: (readonly string[])[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      runSteps(repo, commit, [{ name: 'quiet', script: 'test:quiet' }, { name: 'typecheck', script: 'typecheck' }], {}, { room: () => undefined, logs: join(repo, 'tests', '.gate-logs', 'run'), onRunning: (scripts) => { told.push(scripts); } });
+    } finally {
+      log.mockRestore();
+    }
+    expect(told).toEqual([['test:quiet'], [], ['typecheck'], []]);
+  });
+});
+
 describe('what a gate gives the runs its step starts', () => {
   const TELLS = 'import { appendFileSync, writeFileSync } from \'node:fs\';\nwriteFileSync(process.env.RAN_MARK, JSON.stringify({ branch: process.env.KOALA_GATE_BRANCH, commit: process.env.KOALA_GATE_COMMIT, stops: process.env.KOALA_STOP_AT_FIRST }));\nappendFileSync(process.env.KOALA_SAID_AT_ONCE, JSON.stringify({ slow: \'a.test.ts took 64.7 min, usually 66 s\', lines: [\'slow\'] }) + \'\\n\');\nprocess.exit(1);\n';
 

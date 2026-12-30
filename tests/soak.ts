@@ -7,7 +7,8 @@ import { argsOfStep, bookingHooks, CHECKS_STEP, checkedThrough, checksToRun, led
 import { vmSuitesBeside } from './tiers/room.js';
 import { soakPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { memoryNow } from './lib/memory.js';
-import { inItsOwnGroup } from './lib/own-group.js';
+import { inItsOwnGroup, type SoakGroup } from './lib/own-group.js';
+import { lastEndingSaid, soakBegun } from './lib/soak-ending.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { sweepLeftovers, sweptAfter } from './lib/leftovers-sweep.js';
 import { foldStagedIn } from './coupling/judging.js';
@@ -17,7 +18,7 @@ import { roundFailed, summarising, summaryRows, summarySaid, withSummary } from 
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 
-async function main(): Promise<void> {
+async function main(group: SoakGroup): Promise<void> {
   const changed = changedNow(REPO);
   if (changed.length > 0) throw new Error(`the soak runs on a commit, and this checkout carries what is not committed: ${changed.join(', ')}`);
   const commit = git(REPO, ['rev-parse', 'HEAD']);
@@ -28,6 +29,11 @@ async function main(): Promise<void> {
     console.log(`${commit.slice(0, 12)} already soaked at ${already.at}`);
     return;
   }
+  const begun = soakBegun(readRecord(REPO, code) ?? { commit: code }, group, new Date().toISOString());
+  const lastEnding = lastEndingSaid(begun);
+  if (lastEnding !== undefined) console.log(lastEnding);
+  const onRunning = (running: readonly string[]): void => { writeRecord(REPO, { ...(readRecord(REPO, code) ?? begun), soaking: { ...begun.soaking!, running } }); };
+  writeRecord(REPO, begun);
   const start = startLongRunHere('the soak\'s lower steps', process.argv.includes(STOP_AT_FIRST_FLAG), undefined, { ...process.env, ...gateEnv(REPO, commit) });
   if ('stillFailing' in start) throw new Error(start.stillFailing);
   const previous = git(REPO, ['describe', '--tags', '--abbrev=0', '--match', 'v*', commit]);
@@ -67,7 +73,7 @@ async function main(): Promise<void> {
     const lowerLeft = stillToRun(lower, book.kept);
     if (lowerLeft.length > 0) {
       console.log('\n━━ the merge lane\'s steps not passed on this commit, which every suite stands on');
-      stopped = runSteps(REPO, commit, lowerLeft, {}, { ...booking, logs, stopAtFirst: start.stopAtFirst, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
+      stopped = runSteps(REPO, commit, lowerLeft, {}, { ...booking, logs, onRunning, stopAtFirst: start.stopAtFirst, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
     }
 
     const liveLeft = stillToRun(live, book.kept);
@@ -87,6 +93,7 @@ async function main(): Promise<void> {
         console.log('\n━━ the live suites, against the dev stack, measuring what each runs');
         runSteps(REPO, commit, liveLeft, e2eEnv(), {
           logs,
+          onRunning,
           envFor: (step: GateStep) => (step.script === CHECKS_STEP ? { CHECKS_LIVE_SCENARIOS: checksNow.checks.join(','), KOALA_GATE_CHECKS: checksFile } : {}),
           onEnd: (step: GateStep) => {
             if (step.script !== CHECKS_STEP || !existsSync(checksFile)) return;
@@ -119,7 +126,7 @@ async function main(): Promise<void> {
       await runRounds(REPO, commit, rounds, { RELEASE_LIVE_PREVIOUS: previous }, (result) => {
         if (result.passed) booking.onPass({ name: result.step.name, script: result.step.script, minutes: result.minutes, at: new Date().toISOString() });
         else booking.onFail(roundFailed(result, result.notRun === undefined && existsSync(result.log) ? readFileSync(result.log, 'utf8') : '', new Date().toISOString()));
-      });
+      }, onRunning);
     }
   }, summary, console.log);
 
@@ -138,7 +145,9 @@ async function main(): Promise<void> {
   if (commitLedger(REPO, ledgerMessage(commit, 'soak', []), RUN_LOG_FILES)) console.log('the live ledger is committed on top');
 }
 
-inItsOwnGroup().then(() => sweptAfter('soak', REPO, main)).catch((err: Error) => {
-  console.error(`\n✗ soak: ${err.message}`);
-  process.exit(1);
-});
+inItsOwnGroup({ repo: REPO, code: () => codeCommitOf(REPO, git(REPO, ['rev-parse', 'HEAD'])) })
+  .then((group) => sweptAfter('soak', REPO, () => main(group)))
+  .catch((err: Error) => {
+    console.error(`\n✗ soak: ${err.message}`);
+    process.exit(1);
+  });

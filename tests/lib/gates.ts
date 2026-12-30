@@ -2,15 +2,16 @@ import { createHash } from 'node:crypto';
 import { COOLING_OFF_DAYS, devOnly, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 import { measuring } from '../coupling/live.js';
 import { codeRuns, shellRuns } from './script-runs.js';
+import { shortName } from './step-names.js';
 import { WORLD_A_VARIABLE } from './suite-contract.js';
 import { KOALA_MACHINE_MB, LAB_ROOT_MB, MESH_MACHINE_MB, OTHER_MACHINE_MB } from './vm-memory.js';
 
+export { RUN_LOG_FILES, shortName } from './step-names.js';
 export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json', 'tests/vulnerabilities.json'];
 
 export const UNTESTED_FILE = 'tests/coupling/untested.json';
-export const RUN_LOG_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/test-failures.json'];
 export const SHIP_LEDGER_FILES = LEDGER_FILES.filter((path) => path !== UNTESTED_FILE);
 
 export function ledgerMessage(commit: string, lane: 'ship' | 'soak', failed: readonly string[] | undefined, passed?: readonly string[]): string {
@@ -90,8 +91,14 @@ export interface StepFailed { name: string; script: string; at: string; why: str
 
 export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
 
+export interface Soaking { unit: string; began: string; watchdog: string; running: readonly string[] }
+
+export interface SoakEnding { unit: string; began: string; at: string; how: 'finished' | 'failed' | 'stopped' | 'watchdog' | 'kernel' | 'memory' | 'killed' | 'unknown'; watchdog: string; unfinished: readonly string[] }
+
 export interface GateRecord {
   commit: string;
+  soaking?: Soaking | undefined;
+  soakEndings?: SoakEnding[] | undefined;
   checked?: StepPassed[] | undefined;
   failed?: StepFailed[] | undefined;
   checks?: string[] | undefined;
@@ -561,8 +568,6 @@ export function lowerFailures(script: string, commit: string, gates: PushedGates
 export const CHECKS_STEP = 'test:checks-live';
 
 export { checksToRun } from './checks-to-run.js';
-
-export const shortName = (script: string): string => script.replace(/^test:/, '');
 
 export const unmetNeeds = (steps: readonly GateStep[]): string | undefined => {
   for (const [at, step] of steps.entries()) {

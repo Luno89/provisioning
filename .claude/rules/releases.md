@@ -28,8 +28,9 @@ paths:
   repository's own configuration places only the steps that read it.
 - **A gate run carries on past a failure** and ends with every failure in one list; it stops early only where the rest would mean
   nothing. The soak runs the merge lane's steps a commit has not passed itself first, through ship's own step runner.
-- **The soak runs only in a memory group of its own that the memory watchdog watches**, however it is started, and refuses with
-  the reason where it cannot (`tests/lib/own-group.ts`).
+- **The soak runs only in a memory group of its own, started by a small process outside it that records how it ended**
+  (`tests/lib/own-group.ts`, `tests/soak-recorder.ts`), however it is started. That process loads all it needs before the soak
+  starts and does no other work. Without the memory watchdog the soak says so and runs; without a group it refuses.
 - **A release** is cut only from a commit that shipped and soaked completely, so what people run has passed every gate. GitHub
   builds, attests and publishes the image; nothing from GitHub runs on root, and no CI repeats ship.
 - The pre-push hook refuses `main` without a ship record and a tag Koala did not sign.

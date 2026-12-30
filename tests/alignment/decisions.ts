@@ -1842,8 +1842,9 @@ export const DECISIONS: Decision[] = [
     words: [
       { at: '2026-12-30T21:01', asked: 'This morning the memory watchdog killed the whole terminal tab because the soak\'s virtual machines ran inside it. Where should the soak\'s virtual machines run for this release\'s soak?', text: 'Whole soak apart (Recommended)' },
       { at: '2026-12-30T21:07', text: 'lets implement that as part of the npm script if we can, I don\'t want it to be lost and only implementing in this chat window' },
+      { at: '2026-12-30T22:34', answering: 'Should the soak refuse on a computer where the memory watchdog isn\'t running?', text: 'I wouldn\'t refuse outright no, just have it try we should be able to start if from a super small process that just records? did you not do that?' },
     ],
-    reading: 'The soak puts itself in a memory group of its own that the memory watchdog watches, from a terminal and from the nightly timer alike, so a shortage ends the soak and not the terminal it was started from. Where it cannot, it refuses with the reason.',
+    reading: 'The soak runs in a memory group of its own, from a terminal and from the nightly timer alike, so a shortage ends the soak and not the terminal it was started from. A small process outside that group starts it, waits for it and records on the commit how it ended, and the next soak of that commit says so when it was cut short. Where the memory watchdog is not running the soak says so and runs. Where the person has no systemd session to make the group with, it still refuses with the reason, until the owner says otherwise.',
   },
   {
     id: 'koala-cli',

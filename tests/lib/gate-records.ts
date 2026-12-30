@@ -9,6 +9,14 @@ export const gitOut = (repo: string, args: string[]): string =>
 
 export const git = (repo: string, args: string[]): string => gitOut(repo, args).trim();
 
+export function commitLedger(repo: string, message: string, files: readonly string[]): boolean {
+  const status = git(repo, ['status', '--porcelain', '--', ...files]);
+  if (!status) return false;
+  git(repo, ['add', '--', ...files]);
+  git(repo, ['commit', '-q', '-m', message, '--', ...files]);
+  return true;
+}
+
 export function readRecord(repo: string, commit: string, dir = gatesDir(repo)): GateRecord | undefined {
   const file = join(dir, `${commit}.json`);
   return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as GateRecord) : undefined;

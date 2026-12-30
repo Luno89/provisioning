@@ -153,9 +153,11 @@ On the dev box: `npm run ship`, push `main`; the soak (`npm run soak`, installed
 that shipped and soaked, naming the newest one when the head has not (`npm run release -- --commit <sha>`). It signs the tag,
 pushes it, waits for GitHub's Release workflow and checks the published image.
 The soak puts itself in a memory group of its own, so a memory shortage ends the soak and not the terminal it was started from.
-It names the group as it starts, `koala-soak-<number>.scope`, or `koala-soak.service` at night; after a soak that ended without
-a word, `journalctl --user -u <group>` says "systemd-oomd killed" when memory was why. A night's timer installed before this
-refuses until `npm run soak:schedule` is run again.
+It names the group as it starts, `koala-soak-<number>.scope`, and says when the memory watchdog (`systemd-oomd`) is not running.
+A small process outside the group starts the soak and records on the commit how it ended, also when the terminal is gone:
+finished, failed, stopped, or ended for memory by the watchdog or the kernel. The next soak of that commit says so when it was cut
+short, with the suites that had not finished. Only a restart, signing out where nothing lingers, or the end of that small process
+itself leaves no record, and the next soak says that too.
 Ship and the soak first rerun alone what failed last time on the branch, and start nothing long while one still fails. A failure
 is said the moment it happens; the summary they end on names what took much longer than usual above every pass and failure.
 Ship, the rehearsal and the soak each end by removing what Koala made on this computer and no longer uses, and say the free disk
