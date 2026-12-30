@@ -56,7 +56,15 @@ export const getDesigns = (projectId: string): Promise<ProjectDesign[]> =>
 export const getDesignPages = (projectId: string, designId: string, { optionId, version }: DesignChoice): Promise<DesignPageShown[]> =>
   api.get<{ pages: DesignPageShown[] }>(apiPath`/projects/${projectId}/designs/${designId}/pages`, { params: { option: optionId, version } }).then((r) => r.data.pages)
 
-export const approveDesign = (projectId: string, designId: string, { optionId, version }: DesignChoice): Promise<void> =>
+export interface PageChanged {
+  page: number
+  html: string
+}
+
+export const changeDesign = (projectId: string, designId: string, { optionId, version }: DesignChoice, pages: PageChanged[]): Promise<{ version: number }> =>
+  api.post<{ version: number }>(apiPath`/projects/${projectId}/designs/${designId}/versions`, { option: optionId, version, pages }).then((r) => r.data)
+
+export const approveDesign =(projectId: string, designId: string, { optionId, version }: DesignChoice): Promise<void> =>
   api.post(apiPath`/projects/${projectId}/designs/${designId}/approval`, { option: optionId, version }).then(() => undefined)
 
 export const takeDesignBack = (projectId: string, designId: string): Promise<void> =>

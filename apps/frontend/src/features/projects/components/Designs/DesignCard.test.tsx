@@ -1,12 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DesignCard } from './DesignCard'
+import { OpenedDesign } from './DesignViewer'
 import * as designsApi from '../../api/designs'
 import type { ProjectDesign } from '../../api/designs'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
 
-vi.mock('../../api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesignPages: vi.fn(), approveDesign: vi.fn(async () => undefined), takeDesignBack: vi.fn(async () => undefined) }))
+vi.mock('../../api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesignPages: vi.fn(), approveDesign: vi.fn(async () => undefined), takeDesignBack: vi.fn(async () => undefined), changeDesign: vi.fn(async () => ({ version: 3 })) }))
+vi.mock('./PageEditor', () => ({
+  default: ({ html, onChange }: { html: string; onChange: (html: string) => void }) => <textarea aria-label="The page" value={html} onChange={(event) => onChange(event.target.value)} />,
+}))
 
 const at = '2026-12-28T09:33:00Z'
 const portal: ProjectDesign = {
@@ -20,10 +25,19 @@ const portal: ProjectDesign = {
 const approved: ProjectDesign = { ...portal, stands: 'approved', approval: { optionId: 'o2', version: 1, by: 'bo@example.com', at, canTakeBack: false } }
 
 const onAsk = vi.fn()
-const show = (design: ProjectDesign, given: { approves?: boolean; asks?: boolean } = {}) => render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <DesignCard projectId="p1" design={design} approves={given.approves ?? true} onAsk={given.asks === false ? undefined : onAsk} />
-  </QueryClientProvider>,
+interface Given { approves?: boolean; asks?: boolean; edits?: boolean }
+
+function Talk({ design, approves = true, asks = true, edits = true }: Given & { design: ProjectDesign }) {
+  const [opened, setOpened] = useState<string>()
+  return (
+    <>
+      <DesignCard projectId="p1" design={design} approves={approves} onOpen={setOpened} onAsk={asks ? onAsk : undefined} />
+      {opened !== undefined && <OpenedDesign projectId="p1" design={design} optionId={opened} approves={approves} edits={edits} onClose={() => setOpened(undefined)} />}
+    </>
+  )
+}
+const show = (design: ProjectDesign, given: Given = {}) => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Talk design={design} {...given} /></QueryClientProvider>,
 )
 const frame = () => screen.getByTitle(/in a locked frame/)
 
@@ -142,6 +156,75 @@ describe('an option opened', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open White header' }))
     fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  describe('and changed by hand', () => {
+    const ORDERS = '<h1>Your orders</h1>'
+    const edit = async (design = portal) => {
+      const dialog = await open(design)
+      fireEvent.click(dialog.getByRole('button', { name: 'Edit' }))
+      await dialog.findByRole('textbox', { name: 'The page' })
+      return dialog
+    }
+    const retype = (dialog: Awaited<ReturnType<typeof open>>, html: string) => fireEvent.change(dialog.getByRole('textbox', { name: 'The page' }), { target: { value: html } })
+
+    it('is saved as a new version with the pages that were changed, and goes back to the talk', async () => {
+      const dialog = await edit()
+      expect(dialog.getByRole('button', { name: 'Save as a new version' })).toBeDisabled()
+      fireEvent.click(dialog.getByRole('button', { name: 'Next page' }))
+      retype(dialog, '<h1>My orders</h1>')
+      expect(dialog.getByText('Your changes are not saved yet.')).toBeInTheDocument()
+      fireEvent.click(dialog.getByRole('button', { name: 'Previous page' }))
+      fireEvent.click(dialog.getByRole('button', { name: 'Next page' }))
+      expect(dialog.getByRole('textbox', { name: 'The page' })).toHaveValue('<h1>My orders</h1>')
+      fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }))
+      await waitFor(() => expect(designsApi.changeDesign).toHaveBeenCalledWith('p1', 'd1', { optionId: 'o1', version: 2 }, [{ page: 2, html: '<h1>My orders</h1>' }]))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    })
+
+    it('has nothing to save once every change is taken back, and Discard keeps nothing', async () => {
+      const dialog = await edit()
+      fireEvent.click(dialog.getByRole('button', { name: 'Next page' }))
+      retype(dialog, '<h1>My orders</h1>')
+      retype(dialog, ORDERS)
+      expect(dialog.getByRole('button', { name: 'Save as a new version' })).toBeDisabled()
+      retype(dialog, '<h1>My orders</h1>')
+      fireEvent.click(dialog.getByRole('button', { name: 'Discard' }))
+      expect(frame().getAttribute('srcdoc')).toContain(ORDERS)
+      fireEvent.click(dialog.getByRole('button', { name: 'Edit' }))
+      expect(await dialog.findByRole('textbox', { name: 'The page' })).toHaveValue(ORDERS)
+      expect(designsApi.changeDesign).not.toHaveBeenCalled()
+    })
+
+    it('stays open with the changes when the server refused them, saying why, and is not closed by Escape', async () => {
+      vi.mocked(designsApi.changeDesign).mockRejectedValueOnce(Object.assign(new Error('409'), { response: { status: 409, data: { error: 'Someone changed this design while your version was being kept, so it was not added. Save it again.' } } }))
+      const dialog = await edit()
+      retype(dialog, '<h1>Mine</h1>')
+      fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }))
+      expect(await dialog.findByRole('alert')).toHaveTextContent('Someone changed this design while your version was being kept, so it was not added. Save it again.')
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+      expect(dialog.getByRole('textbox', { name: 'The page' })).toHaveValue('<h1>Mine</h1>')
+    })
+
+    it('has the browser ask before the page is left with changes not saved, and only then', async () => {
+      const asks = () => !fireEvent(window, new Event('beforeunload', { cancelable: true }))
+      const dialog = await edit()
+      expect(asks()).toBe(false)
+      retype(dialog, '<h1>Mine</h1>')
+      expect(asks()).toBe(true)
+      fireEvent.click(dialog.getByRole('button', { name: 'Discard' }))
+      expect(asks()).toBe(false)
+    })
+
+    it('is offered to nobody who may not write here, nor on a design whose story is over', async () => {
+      show(portal, { edits: false })
+      fireEvent.click(screen.getByRole('button', { name: 'Open Green header' }))
+      await waitFor(() => frame())
+      expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+      cleanup()
+      const dialog = await open({ ...portal, stands: 'set-aside' })
+      expect(dialog.queryByRole('button', { name: 'Edit' })).toBeNull()
+    })
   })
 
   it('says when its pages could not be read, and reads them again', async () => {

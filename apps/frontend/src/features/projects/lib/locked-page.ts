@@ -1,4 +1,4 @@
-const POLICY = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'"
+export const PAGE_POLICY ="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'"
 const TAKEN_OUT = 'script, iframe, frame, frameset, object, embed, link, base, meta, template, set, animate'
 const SENDS = new Set(['target', 'ping', 'action', 'formaction', 'srcset', 'background', 'poster', 'data', 'srcdoc'])
 const POINTS = new Set(['href', 'xlink:href'])
@@ -17,7 +17,7 @@ export function lockedPage(html: string): string {
   })
   const policy = page.createElement('meta')
   policy.setAttribute('http-equiv', 'Content-Security-Policy')
-  policy.setAttribute('content', POLICY)
+  policy.setAttribute('content', PAGE_POLICY)
   page.head.prepend(policy)
   return `<!DOCTYPE html>${page.documentElement.outerHTML}`
 }

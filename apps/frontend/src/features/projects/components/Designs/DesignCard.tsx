@@ -5,7 +5,6 @@ import { shownTime } from '../../../../shared/lib/shown-time'
 import type { ProjectDesign } from '../../api/designs'
 import { useDesignDecision } from '../../hooks/useDesigns'
 import { byWhom, choiceAt, newestOf, optionOf, standsSaid } from '../../lib/designs'
-import { DesignViewer } from './DesignViewer'
 
 const TONE = { waiting: 'warn', approved: 'good', 'set-aside': 'off' } as const
 
@@ -34,16 +33,16 @@ function ChangeAsked({ design, onAsk, onDone }: { design: ProjectDesign; onAsk: 
   )
 }
 
-export function DesignCard({ projectId, design, approves, onAsk }: {
+export function DesignCard({ projectId, design, approves, onOpen, onAsk }: {
   projectId: string
   design: ProjectDesign
   approves: boolean
+  onOpen: (optionId: string) => void
   onAsk?: ((text: string) => void) | undefined
 }) {
   const decision = useDesignDecision(projectId, design.id)
   const only = design.options.length === 1 ? design.options[0]!.id : undefined
   const [picked, setPicked] = useState(only)
-  const [open, setOpen] = useState<string | undefined>(undefined)
   const [asking, setAsking] = useState(false)
   const { approval, story, stands } = design
   const waits = stands === 'waiting'
@@ -65,7 +64,7 @@ export function DesignCard({ projectId, design, approves, onAsk }: {
               {waits && approves && !only
                 ? <label className="flex min-w-0 cursor-pointer items-center gap-2"><input type="radio" name={`design-${design.id}`} checked={picked === option.id} onChange={() => setPicked(option.id)} /><span className="break-words">{about}</span></label>
                 : <span className="min-w-0 break-words">{about}</span>}
-              <Button small label={`Open ${option.name}`} onClick={() => setOpen(option.id)}>Open</Button>
+              <Button small label={`Open ${option.name}`} onClick={() => onOpen(option.id)}>Open</Button>
             </li>
           )
         })}
@@ -82,7 +81,7 @@ export function DesignCard({ projectId, design, approves, onAsk }: {
       )}
 
       {waits && !approves && <p className="text-xs text-slate-400">Your role on this project can comment on designs, not approve them.</p>}
-      {decision.problem && open === undefined && <p role="alert" className="text-xs text-rose-300">{decision.problem}</p>}
+      {decision.problem &&<p role="alert" className="text-xs text-rose-300">{decision.problem}</p>}
       {asking && onAsk
         ? <ChangeAsked design={design} onAsk={onAsk} onDone={() => setAsking(false)} />
         : stands !== 'set-aside' && (
@@ -91,7 +90,6 @@ export function DesignCard({ projectId, design, approves, onAsk }: {
             {onAsk && <Button small onClick={() => setAsking(true)}>Ask for a change</Button>}
           </div>
         )}
-      {open !== undefined && <DesignViewer projectId={projectId} design={design} optionId={open} deciding={approves && stands !== 'set-aside' ? decision : undefined} onClose={() => setOpen(undefined)} />}
     </section>
   )
 }

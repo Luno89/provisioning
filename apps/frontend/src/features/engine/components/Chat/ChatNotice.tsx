@@ -1,4 +1,4 @@
-import { AlertTriangle, BellRing, Boxes, CheckCircle2, Eye, Hourglass, KeyRound, Leaf, ShieldOff, TreeDeciduous } from 'lucide-react';
+import { AlertTriangle, BellRing, Boxes, CheckCircle2, Eye, Hourglass, KeyRound, Leaf, PencilRuler, ShieldOff, TreeDeciduous } from 'lucide-react';
 import type { ConversationNotice, NoticeKind } from '../../api/chat-pack.js';
 import { OpenApp } from '../../../releases';
 import { formatHash } from '../../../platform';
@@ -18,6 +18,7 @@ const LOOK: Record<NoticeKind, { icon: typeof Eye; tone: string }> = {
   'alert-firing': { icon: BellRing, tone: 'text-rose-300' },
   'alert-resolved': { icon: CheckCircle2, tone: 'text-emerald-300' },
   'run-revoked': { icon: ShieldOff, tone: 'text-amber-300' },
+  'design-changed': { icon: PencilRuler, tone: 'text-slate-300' },
   'design-approved': { icon: CheckCircle2, tone: 'text-emerald-300' },
   'design-taken-back': { icon: Hourglass, tone: 'text-amber-300' },
 };

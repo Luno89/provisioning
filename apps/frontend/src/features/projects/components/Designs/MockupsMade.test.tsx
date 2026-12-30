@@ -13,7 +13,7 @@ const version = { number: 1, by: 'Koala', at, pages: ['Sign in', 'Orders', 'Acco
 const portal: ProjectDesign = { id: 'd1', title: 'Portal', conversationId: 'c1', room: 'c1', roomTitle: 'Portal talk', stands: 'waiting', createdAt: at, updatedAt: at, options: [{ id: 'o1', name: 'Green', versions: [version] }, { id: 'o2', name: 'White', versions: [{ ...version, pages: ['Sign in'] }] }] }
 
 const show = () => render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MockupsMade projectId="p1" approves={false} /></QueryClientProvider>,
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MockupsMade projectId="p1" approves={false} edits /></QueryClientProvider>,
 )
 const rows = async () => within(await screen.findByRole('list', { name: 'Mockups Koala made' })).getAllByRole('listitem')
 
@@ -27,7 +27,7 @@ describe('the mockups Koala made, among a project\'s files', () => {
     expect(white).toHaveTextContent('1 page')
     expect(within(green!).getByRole('link', { name: 'Open the room of Portal, Green' })).toHaveAttribute('href', '#/projects/p1/talk/c1')
     fireEvent.click(within(green!).getByRole('button', { name: 'Open Portal, Green' }))
-    expect(await screen.findByRole('dialog', { name: 'Portal' })).toBeInTheDocument()
+    expect(await within(await screen.findByRole('dialog', { name: 'Portal' })).findByRole('button', { name: 'Edit' })).toBeEnabled()
   })
 
   it('says which was approved, by whom and whether its story is being built, that the other was not chosen, and leads to no room that is gone', async () => {

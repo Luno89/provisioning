@@ -30,7 +30,7 @@ async function koala(attention: () => Promise<AttentionRead> = async () => quiet
     router: () => {
       const api = Router();
       api.use(projectsOnly(COLLABORATOR_REACHES, OWNER.id));
-      wireHome({ tenant: { use: (path, router) => api.use(path.replace(/^\/api/, ''), router) }, db, io, attention: { overview: async (viewer) => { asked.push(viewer.id); return attention(); } }, talk: new TalkService({ db }), designs: new DesignService({ db, book: { pagesOf: async () => [] }, notices: { postTo: async () => [] }, changed: () => undefined }) });
+      wireHome({ tenant: { use: (path, router) => api.use(path.replace(/^\/api/, ''), router) }, db, io, attention: { overview: async (viewer) => { asked.push(viewer.id); return attention(); } }, talk: new TalkService({ db }), designs: new DesignService({ db, book: { pagesOf: async () => [], change: async () => { throw new Error('Home changes no design'); } }, notices: { postTo: async () => [] }, changed: () => undefined }) });
       return api;
     },
   });

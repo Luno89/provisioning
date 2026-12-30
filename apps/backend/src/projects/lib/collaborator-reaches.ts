@@ -14,6 +14,7 @@ export const COLLABORATOR_REACHES: readonly Reachable[] = [
   { method: 'GET', path: '/projects/:id/talk/search' },
   { method: 'GET', path: '/projects/:id/designs' },
   { method: 'GET', path: '/projects/:id/designs/:designId/pages' },
+  { method: 'POST', path: '/projects/:id/designs/:designId/versions' },
   { method: 'POST', path: '/projects/:id/designs/:designId/approval' },
   { method: 'DELETE', path: '/projects/:id/designs/:designId/approval' },
   { method: 'GET', path: '/projects/:id/members' },

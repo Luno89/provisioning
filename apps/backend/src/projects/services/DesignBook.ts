@@ -4,7 +4,7 @@ import { text } from 'node:stream/consumers';
 import type { Conversation } from '../../engine/index.js';
 import type { StoredFiles } from '../../files/index.js';
 import { trimmedText } from '../../platform/index.js';
-import { approvedDesign, parseShown, withShown, type Design, type DesignVersion, type KeptPage } from '../lib/designs.js';
+import { approvedDesign, parseShown, withShown, type ChosenDesign, type Design, type DesignVersion, type KeptPage, type ShownOption } from '../lib/designs.js';
 import type { ProjectsStore } from '../store.js';
 
 export interface DesignBookDeps {
@@ -27,6 +27,10 @@ export interface StoryDesign {
 }
 
 export type DesignShown = { ok: true; design: Design } | { ok: false; error: string };
+
+export type DesignChanged = { ok: true; version: number; names: string[] } | { ok: false; status: 400 | 409; error: string };
+
+type Added = { is: 'kept'; design: Design } | { is: 'unkept'; why: string } | { is: 'overtaken' };
 
 export type DesignFiles = Pick<StoredFiles, 'at'> | { none: string };
 
@@ -76,13 +80,30 @@ export class DesignBook {
     const leafId = named ?? earlier?.leafId ?? room.leafId;
     const at = this.deps.now?.() ?? new Date().toISOString();
     const base: Design = earlier ?? { id: this.newId(), ownerId, projectId, conversationId: room.id, title: shown.title, options: [], createdAt: at, updatedAt: at };
+    const added = await this.added({ ...base, conversationId: room.id, title: shown.title, ...(leafId ? { leafId } : {}) }, shown.options, { by: KOALA, at, over: earlier?.updatedAt });
+    if (added.is === 'kept') return { ok: true, design: added.design };
+    return refused(added.is === 'unkept' ? `the design was not kept. ${added.why}` : 'this design was changed while this version was being kept, so it was not added. Show it again');
+  }
+
+  async change(by: string, { design, option, version }: ChosenDesign, changed: ReadonlyMap<string, string>): Promise<DesignChanged> {
+    const before = await this.pagesOf(design, version);
+    const pages = version.pages.map(({ name, path }, index) => ({ name, html: changed.get(path) ?? before[index]!.html }));
+    const names = pages.filter((page, index) => page.html !== before[index]!.html).map((page) => page.name);
+    if (names.length === 0) return { ok: false, status: 400, error: 'No page was changed, so there is no new version to keep.' };
+    const at = this.deps.now?.() ?? new Date().toISOString();
+    const added = await this.added(design, [{ name: option.name, pages }], { by: { kind: 'person', id: by }, at, over: design.updatedAt });
+    if (added.is === 'kept') return { ok: true, version: option.versions.length + 1, names };
+    return { ok: false, status: 409, error: added.is === 'unkept' ? `Your version was not kept. ${added.why}` : 'Someone changed this design while your version was being kept, so it was not added. Save it again.' };
+  }
+
+  private async added(onto: Design, options: readonly ShownOption[], { by, at, over }: { by: DesignVersion['by']; at: string; over: string | undefined }): Promise<Added> {
     const under = this.newId();
-    const { design, pages } = withShown({ ...base, conversationId: room.id, title: shown.title, ...(leafId ? { leafId } : {}) }, shown.options, { by: KOALA, at, under });
-    const unkept = await this.keep(design, pages);
-    if (unkept) return refused(`the design was not kept. ${unkept}`);
-    if (await this.deps.store.saveDesign(design, earlier?.updatedAt)) return { ok: true, design };
-    await this.pagesIn(ownerId, projectId).remove(`${design.id}/${under}`);
-    return refused('this design was changed while this version was being kept, so it was not added. Show it again');
+    const { design, pages } = withShown(onto, options, { by, at, under });
+    const why = await this.keep(design, pages);
+    if (why) return { is: 'unkept', why };
+    if (await this.deps.store.saveDesign(design, over)) return { is: 'kept', design };
+    await this.pagesIn(design.ownerId, design.projectId).remove(`${design.id}/${under}`);
+    return { is: 'overtaken' };
   }
 
   private async keep(design: Design, pages: readonly KeptPage[]): Promise<string | undefined> {

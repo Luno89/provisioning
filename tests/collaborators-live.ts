@@ -425,7 +425,35 @@ async function main(): Promise<void> {
       console.log('  two options on a card, one opened with its script gone and approved by a collaborator, and the owner\'s open room says so');
     });
 
-    steps.dependent('refused-home', 'Home is refused them: they are told why, back on the projects they are on, and the Koala answers 403 for Home and for what is broken', async () => {
+    steps.dependent('changes-a-design', 'they open the design again, retype its heading and colour it by hand, and save it: a second version by them beside Koala\'s, the approval still on the first, and the owner\'s open room says which page changed', async () => {
+      const mine = pages().theirs;
+      const owners = pages().owners;
+      const at = `${KOALA}/api/projects/${got(projectId, 'the project')}/designs`;
+      const cardOn = (watching: Watched) => watching.page.getByTestId('project-channel').getByRole('region', { name: `Design ${DESIGN}` });
+      await pressed(mine, 'Open, on Green', cardOn(mine).getByRole('button', { name: 'Open Green' }), settled(mine));
+      const viewer = mine.page.getByRole('dialog', { name: DESIGN });
+      await pressed(mine, 'Edit', viewer.getByRole('button', { name: 'Edit' }), settledBeneath(mine));
+      const heading = viewer.getByTestId('page-editor').frameLocator('iframe.gjs-frame').getByRole('heading', { name: 'Pay by card' });
+      await seen(mine, 'the page in the editor', heading, settledBeneath(mine));
+      await heading.dblclick();
+      await mine.page.keyboard.press('Control+a');
+      await mine.page.keyboard.type('Pay now');
+      await viewer.getByLabel('Text colour').fill('#cc0000');
+      await seen(mine, 'the changes said not to be saved', viewer.getByText('Your changes are not saved yet.'), settledBeneath(mine));
+      await pressed(mine, 'Save as a new version', viewer.getByRole('button', { name: 'Save as a new version' }), settledBeneath(mine));
+      await seen(mine, 'the new version on the card', cardOn(mine).getByText('Green, version 2', { exact: true }), settled(mine));
+      await seen(owners, 'the room told which page changed', owners.page.getByTestId('project-channel').getByTestId('chat-notice').filter({ hasText: `${EMAIL} changed “${DESIGN}”, Green: Pay by card. It is kept as version 2, beside every earlier one.` }), settled(owners));
+      const listed = ((await (await mine.page.request.get(at)).json()) as { designs: Array<{ id: string; approval?: { version: number }; options: Array<{ id: string; versions: Array<{ by: string }> }> }> }).designs.find((design) => design.id === designId);
+      assert.deepEqual([listed?.approval?.version, listed?.options[0]?.versions.map((version) => version.by)], [1, ['Koala', 'You']], 'who made which version, and which one is approved');
+      const kept = await mine.page.request.get(`${at}/${got(designId, 'the design')}/pages?option=${listed!.options[0]!.id}&version=2`);
+      const [first] = ((await kept.json()) as { pages: Array<{ html: string }> }).pages;
+      assert.match(first!.html, /<h1 style="color:#cc0000;">Pay now<\/h1>/, 'the page kept is not the page drawn');
+      nothingWentWrong(mine, 'changing a design by hand');
+      nothingWentWrong(owners, 'watching a design being changed');
+      console.log('  a page retyped and coloured by hand, kept as version 2 beside Koala\'s, the approval still on version 1, and the owner\'s open room says so');
+    });
+
+    steps.dependent('refused-home','Home is refused them: they are told why, back on the projects they are on, and the Koala answers 403 for Home and for what is broken', async () => {
       const watching = pages().theirs;
       const { page } = watching;
       await page.goto(`${devKoalaPage}/#/home`);

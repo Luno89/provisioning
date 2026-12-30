@@ -1146,6 +1146,32 @@
     ]
   },
   {
+    "name": "change-a-design",
+    "title": "Someone who may write in a project changes a page of a design by hand and saves it as a new version",
+    "entries": [
+      "apps/frontend/src/features/projects/api/designs.ts#changeDesign"
+    ],
+    "concepts": [
+      "store",
+      "files"
+    ],
+    "endings": [
+      {
+        "title": "The card and the project's files hold the new version by that person beside every earlier one, and it opens page by page",
+        "entries": [
+          "apps/frontend/src/features/projects/api/designs.ts#getDesigns",
+          "apps/frontend/src/features/projects/api/designs.ts#getDesignPages"
+        ]
+      },
+      {
+        "title": "The room is told who changed which pages",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
     "name": "approve-a-design",
     "title": "Someone whose role allows it approves one version of a design, or takes the approval back",
     "entries": [

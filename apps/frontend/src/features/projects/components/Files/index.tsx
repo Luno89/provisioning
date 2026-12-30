@@ -59,7 +59,7 @@ export default function ProjectFiles({ treeId, projectId }: { treeId?: string | 
               <div className="border-t border-[var(--bark-700)] pt-2">
                 <ProjectStoredFiles projectId={project.id} onOpen={setStoredOpen} />
               </div>
-              <MockupsMade projectId={project.id} approves={canOn(project, 'approve-designs')} />
+              <MockupsMade projectId={project.id} approves={canOn(project, 'approve-designs')} edits={canOn(project, 'message')} />
             </div>
           </div>
           <div role="separator" aria-orientation="vertical" aria-label="Resize file panel" onMouseDown={explorer.startResize(1)} onDoubleClick={explorer.toggleCollapse} title="Drag to resize, double-click to collapse" className={resizeHandle} />

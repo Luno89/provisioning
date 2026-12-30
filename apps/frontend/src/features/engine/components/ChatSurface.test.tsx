@@ -91,7 +91,7 @@ vi.mock('../../projects/api/projects', async (orig) => ({
   listProjects: vi.fn().mockResolvedValue([]),
 }));
 
-vi.mock('../../projects/api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesigns: vi.fn().mockResolvedValue([]) }));
+vi.mock('../../projects/api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesigns: vi.fn().mockResolvedValue([]), getDesignPages: vi.fn() }));
 
 vi.mock('../../projects/api/project-channel', async (orig) => ({
   ...(await orig<typeof import('../../projects/api/project-channel.js')>()),
@@ -421,6 +421,19 @@ describe('ChatSurface in a channel', () => {
       fireEvent.change(within(card).getByRole('textbox', { name: 'What should change?' }), { target: { value: 'darker' } });
       fireEvent.click(within(card).getByRole('button', { name: 'Ask Koala' }));
       await waitFor(() => expect(engineApi.startRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'channel-p1', message: 'Change the design “Portal colours” (design d1): darker' })));
+    });
+
+    it('stays open, on the page being looked at, when somebody adds a version and its card moves down the talk', async () => {
+      vi.mocked(designsApi.getDesigns).mockResolvedValue([design]);
+      vi.mocked(designsApi.getDesignPages).mockResolvedValue([{ name: 'Sign in', html: '<h1>One</h1>' }, { name: 'Orders', html: '<h1>Two</h1>' }]);
+      const card = await inRoom(['message']);
+      fireEvent.click(within(card).getByRole('button', { name: 'Open Green' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+      vi.mocked(designsApi.getDesigns).mockResolvedValue([{ ...design, updatedAt: '2026-12-29T18:00:00.000Z', options: [{ ...design.options[0]!, versions: [version, { ...version, number: 2, by: 'cy@example.com' }] }] }]);
+      await queryClient.invalidateQueries({ queryKey: designsApi.designKeys.all() });
+      expect(await screen.findByText('Green, version 2')).toBeInTheDocument();
+      expect(within(screen.getByRole('dialog', { name: 'Portal colours' })).getByText('page 2 of 2: Orders')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
     });
 
     it('says so when the designs could not be read', async () => {

@@ -6,7 +6,7 @@ import type { DesignOutcome, DesignService } from '../services/DesignService.js'
 import { reachedIn } from './reached.js';
 
 export interface DesignsRouterDeps {
-  designs: Pick<DesignService, 'list' | 'pages' | 'approve' | 'takeBack'>;
+  designs: Pick<DesignService, 'list' | 'pages' | 'change' | 'approve' | 'takeBack'>;
   projectReach: ProjectReach;
 }
 
@@ -31,6 +31,13 @@ export function designsRouter({ designs, projectReach }: DesignsRouterDeps): Rou
     const project = await reached(req, res, 'see');
     if (!project) return undefined;
     return answer(res, await designs.pages(project, designOf(req), choiceFrom(req.query)), (pages) => ({ pages }));
+  }));
+
+  router.post('/:id/designs/:designId/versions', asyncRoute(async (req: Request, res: Response) => {
+    const project = await reached(req, res, 'message');
+    if (!project) return undefined;
+    const body = fieldsOf(req.body);
+    return answer(res.status(201), await designs.change(principalFrom(req), project, designOf(req), choiceFrom(body), body.pages), (value) => value);
   }));
 
   router.post('/:id/designs/:designId/approval', asyncRoute(async (req: Request, res: Response) => {

@@ -1,6 +1,6 @@
 import type { ConversationNotice, ConversationNoticeService } from '../../engine/index.js';
 import { allowed, projectResource, type Database, type Principal } from '../../platform/index.js';
-import { approvalRefused, designStands, NO_SUCH_VERSION, versionOf, withdrawalRefused, type Design, type DesignChoice, type DesignRefusal, type DesignStands, type DesignVersion } from '../lib/designs.js';
+import { approvalRefused, designStands, NO_SUCH_VERSION, parseChanged, versionOf, withdrawalRefused, type Design, type DesignChoice, type DesignRefusal, type DesignStands, type DesignVersion } from '../lib/designs.js';
 import type { Leaf, LeafStatus } from '../lib/leaves.js';
 import { placeOf, ROOM_GONE } from '../lib/talk.js';
 import type { DesignBook, PageShown } from './DesignBook.js';
@@ -11,7 +11,7 @@ export interface DesignServiceDeps {
     engine: Pick<Database['engine'], 'getConversation'>;
     accounts: Pick<Database['accounts'], 'getUserById'>;
   };
-  book: Pick<DesignBook, 'pagesOf'>;
+  book: Pick<DesignBook, 'pagesOf' | 'change'>;
   notices: Pick<ConversationNoticeService, 'postTo'>;
   changed: (ownerId: string) => void;
   now?: () => string;
@@ -113,6 +113,21 @@ export class DesignService {
     if (!held) return refused(404, 'There is no such design.');
     const chosen = versionOf(held.design, choice);
     return chosen ? { ok: true, value: await this.deps.book.pagesOf(held.design, chosen.version) } : refused(404, NO_SUCH_VERSION);
+  }
+
+  async change(viewer: Principal, project: OwnedProject, designId: string, choice: DesignChoice, pages: unknown): Promise<DesignOutcome<{ version: number }>> {
+    const held = await this.held(project, designId);
+    if (!held) return refused(404, 'There is no such design.');
+    const { design, story } = held;
+    const chosen = versionOf(design, choice);
+    if (!chosen) return refused(400, NO_SUCH_VERSION);
+    if (designStands({ leafId: design.leafId }, story) === 'set-aside') return refused(409, 'The story this design was made for is over, so nothing would be built to a new version.');
+    const changed = parseChanged(pages, chosen.version);
+    if ('problem' in changed) return refused(400, changed.problem);
+    const kept = await this.deps.book.change(viewer.id, chosen, changed);
+    if (!kept.ok) return refused(kept.status, kept.error);
+    await this.tell(design, { key: `design:${design.id}:${choice.optionId}:changed:${kept.version}`, kind: 'design-changed', text: `${await this.emailOf(viewer.id)} changed “${design.title}”, ${chosen.option.name}: ${kept.names.join(', ')}. It is kept as version ${kept.version}, beside every earlier one.` });
+    return { ok: true, value: { version: kept.version } };
   }
 
   async approve(viewer: Principal, project: OwnedProject, designId: string, choice: DesignChoice): Promise<DesignOutcome<{ approved: boolean }>> {

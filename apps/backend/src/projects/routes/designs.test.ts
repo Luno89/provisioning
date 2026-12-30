@@ -3,6 +3,7 @@ import { ConversationNoticeService } from '../../engine/index.js';
 import { storedFilesTwin, type StoredFilesTwin } from '../../files/testing/stored-files-twin.js';
 import { asPerson, type Claim } from '../../platform/lib/permissions.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
+import { versionOf } from '../lib/designs.js';
 import { projectReachIn } from '../lib/project-reach.js';
 import { DesignBook } from '../services/DesignBook.js';
 import { DesignService } from '../services/DesignService.js';
@@ -224,6 +225,69 @@ describe('taking an approval back', () => {
     expect((await as(ANN).delete('/api/projects/p1/designs/d1/approval')).status).toBe(409);
     expect((await db.projects.getDesigns('ann'))[0]?.approval?.by).toBe('ann');
     expect(told).toEqual([]);
+  });
+});
+
+describe('changing a design by hand', () => {
+  const versions = '/api/projects/p1/designs/d1/versions';
+  const greener = { option: 'o1', version: 1, pages: [{ page: 1, html: '<h1 style="color:green">Green</h1>' }] };
+  const pagesOf = async (version: number) => (await as(BO).get(`/api/projects/p1/designs/d1/pages?option=o1&version=${version}`)).data;
+
+  it('is a new version by that person, with the pages they left alone, beside Koala\'s, and the room and every open page hear what changed', async () => {
+    await show();
+    expect(await answered(as(BO).post(versions, greener))).toEqual({ status: 201, data: { version: 2 } });
+    const [design] = ((await as(ANN).get('/api/projects/p1/designs')).data as { designs: { options: { versions: unknown[] }[] }[] }).designs;
+    expect(design!.options.map((option) => option.versions)).toEqual([
+      [{ number: 1, by: 'Koala', at: at(10), pages: ['Sign in', 'Orders'] }, { number: 2, by: 'bo@example.com', at: at(11), pages: ['Sign in', 'Orders'] }],
+      [{ number: 1, by: 'Koala', at: at(10), pages: ['Sign in'] }],
+    ]);
+    expect(await pagesOf(2)).toEqual({ pages: [{ name: 'Sign in', html: '<h1 style="color:green">Green</h1>' }, { name: 'Orders', html: '<h1>Orders</h1>' }] });
+    expect(await pagesOf(1)).toEqual({ pages: [{ name: 'Sign in', html: '<h1>Green</h1>' }, { name: 'Orders', html: '<h1>Orders</h1>' }] });
+    expect(await noticesIn('c1')).toEqual(['bo@example.com changed “Portal colours”, Green header: Sign in. It is kept as version 2, beside every earlier one.']);
+    expect(told).toEqual(['notice ann c1', 'changed ann']);
+  });
+
+  it('leaves the approval on the version that was approved', async () => {
+    await show();
+    await as(BO).post('/api/projects/p1/designs/d1/approval', { option: 'o1', version: 1 });
+    expect((await as(BO).post(versions, greener)).status).toBe(201);
+    expect((await db.projects.getDesigns('ann'))[0]?.approval).toMatchObject({ optionId: 'o1', version: 1 });
+    expect((await book.approvedFor('ann', 'l1'))?.pages[0]?.html).toBe('<h1>Green</h1>');
+  });
+
+  it('is refused to a role that may not write, and hidden from another project, keeping and telling nothing', async () => {
+    await show();
+    const project = (await db.projects.getProjects()).find(({ id }) => id === 'p1')!;
+    await db.projects.saveProjectInfo({ id: 'p1', roles: project.roles!.map((role) => ({ ...role, actions: ['see-builds' as const] })) });
+    expect(await answered(as(BO).post(versions, greener))).toEqual({ status: 403, data: { error: 'Your role on this project does not let you write in it.' } });
+    expect((await as(CY).post(versions, greener)).status).toBe(404);
+    expect((await as(ANN).post('/api/projects/p1/designs/d9/versions', greener)).status).toBe(404);
+    expect((await db.projects.getDesigns('ann'))[0]?.options[0]?.versions).toHaveLength(1);
+    expect(told).toEqual([]);
+  });
+
+  it('is refused for a version or a page that is not there, with nothing changed, for a page too long, and once its story is over', async () => {
+    await show();
+    const error = async (body: Record<string, unknown>) => (await answered(as(BO).post(versions, { ...greener, ...body })));
+    expect(await error({ version: 9 })).toEqual({ status: 400, data: { error: 'This design has no such version.' } });
+    expect(await error({ pages: [{ page: 3, html: '<p>x</p>' }] })).toEqual({ status: 400, data: { error: 'Version 1 has no page 3.' } });
+    expect(await error({ pages: [{ page: 1 }] })).toEqual({ status: 400, data: { error: 'Page 1 came without its html.' } });
+    expect(await error({ pages: [] })).toEqual({ status: 400, data: { error: 'No page was changed, so there is no new version to keep.' } });
+    expect(await error({ pages: [{ page: 1, html: '<h1>Green</h1>' }] })).toEqual({ status: 400, data: { error: 'No page was changed, so there is no new version to keep.' } });
+    expect(await error({ pages: [{ page: 1, html: 'x'.repeat(500_001) }] })).toEqual({ status: 400, data: { error: 'Sign in is over 500000 characters.' } });
+    await storyIs('succeeded');
+    expect(await error({})).toEqual({ status: 409, data: { error: 'The story this design was made for is over, so nothing would be built to a new version.' } });
+    expect(told).toEqual([]);
+  });
+
+  it('says why when it could not be kept, or when the design changed at the same moment', async () => {
+    const looked = versionOf(await show(), { optionId: 'o1', version: 1 })!;
+    expect((await as(BO).post(versions, greener)).status).toBe(201);
+    expect(await book.change('ann', looked, new Map([[looked.version.pages[0]!.path, '<h1>Mine</h1>']]))).toEqual({ ok: false, status: 409, error: 'Someone changed this design while your version was being kept, so it was not added. Save it again.' });
+    expect((await twin.files.at('ann', { kind: 'design', id: 'p1' }).files())).toHaveLength(5);
+    twin.room.free = 0;
+    expect((await answered(as(BO).post(versions, greener)))).toMatchObject({ status: 409, data: { error: expect.stringMatching(/^Your version was not kept\. This needs .* bytes/) as string } });
+    expect((await db.projects.getDesigns('ann'))[0]?.options[0]?.versions).toHaveLength(2);
   });
 });
 

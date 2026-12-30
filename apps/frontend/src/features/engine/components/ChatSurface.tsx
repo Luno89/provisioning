@@ -18,7 +18,7 @@ import { SoughtLine } from './Chat/SoughtLine.js';
 import { TypingLine } from './Chat/TypingLine.js';
 import { catchUpAsk } from '../lib/catch-up';
 import { type ConversationBinding, type SinceLastHere } from '../api/chat-pack.js';
-import { DesignCard, addressOf, designAt, useProjectDesigns } from '../../projects';
+import { DesignCard, OpenedDesign, addressOf, designAt, useProjectDesigns } from '../../projects';
 import { ChatFiles } from '../../files';
 import { type ChatMessageRecord } from './Chat/chat-stream.js';
 import { useChatScroll } from '../hooks/useChatScroll.js';
@@ -181,8 +181,10 @@ export default function ChatSurface({
   const repeats = useMemo(() => noticeRepeats(renderedMessages), [renderedMessages]);
   const cardsAt = useMemo(() => cardMarkers(renderedMessages, cards), [renderedMessages, cards]);
   const designsAt = useMemo(() => cardMarkers(renderedMessages, roomDesigns), [renderedMessages, roomDesigns]);
+  const [opened, setOpened] = useState<{ designId: string; optionId: string } | undefined>(undefined);
+  const openedDesign = roomDesigns.find(({ design }) => design.id === opened?.designId)?.design;
   const designsAfter = (index: number): ReactNode => (designsAt.get(index) ?? []).map(({ design }) => (
-    <DesignCard key={design.id} projectId={projectId!} design={design} approves={approvesDesigns} onAsk={asks && !streaming ? askKoalaHere : undefined} />
+    <DesignCard key={design.id} projectId={projectId!} design={design} approves={approvesDesigns} onOpen={(optionId) => setOpened({ designId: design.id, optionId })} onAsk={asks && !streaming ? askKoalaHere : undefined} />
   ));
   const waitingCards =cards.filter(isWaiting).length;
   const showing = cardsLayout === 'tab' && cards.length > 0 ? cardsTab : 'chat';
@@ -232,6 +234,7 @@ export default function ChatSurface({
 
   return (
     <div className="flex flex-col h-full min-h-0 w-full bg-[var(--bark-950,#090d0b)] text-slate-200 font-sans overflow-hidden">
+      {opened && openedDesign && <OpenedDesign projectId={projectId!} design={openedDesign} optionId={opened.optionId} approves={approvesDesigns} edits={changesMessages} onClose={() => setOpened(undefined)} />}
       {(!(channel || pinned) || mcpServers.length > 0 || conv.selectedConvId) && (
       <ChatHeader
         page={page}

@@ -1,11 +1,8 @@
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { build, stop } from 'esbuild';
 import { describe, expect, it } from 'vitest';
+import { drawnBy } from './drawn-component.js';
 import { onLoopback } from './loopback.js';
-
-const FRONTEND = fileURLToPath(new URL('../../apps/frontend/', import.meta.url));
 
 const MOCKUP = (koala: string) => `<!DOCTYPE html><html><head>
   <link rel="stylesheet" href="${koala}/api/sheet">
@@ -24,26 +21,11 @@ const MOCKUP = (koala: string) => `<!DOCTYPE html><html><head>
   </script>
 </body></html>`;
 
-const pageDrawing = async (): Promise<string> => {
-  const built = await build({
-    stdin: {
-      contents: `
-        import { createRoot } from 'react-dom/client';
-        import { LockedFrame } from './src/features/projects/components/Designs/LockedFrame';
-        window.draw = (html) => createRoot(document.getElementById('root')).render(<LockedFrame page={{ name: 'Orders', html }} width="390px" />);
-      `,
-      loader: 'tsx',
-      resolveDir: FRONTEND,
-    },
-    bundle: true,
-    write: false,
-    format: 'iife',
-    jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': '"production"' },
-  });
-  await stop();
-  return built.outputFiles[0]!.text;
-};
+const pageDrawing = async (): Promise<string> => (await drawnBy(`
+  import { createRoot } from 'react-dom/client';
+  import { LockedFrame } from './src/features/projects/components/Designs/LockedFrame';
+  window.draw = (html) => createRoot(document.getElementById('root')).render(<LockedFrame page={{ name: 'Orders', html }} width="390px" />);
+`)).script;
 
 describe('the frame a design is opened in', () => {
   it('shows how the page looks, and reaches nothing of the Koala it is opened on: not its session, not one address, not even when pressed', async () => {

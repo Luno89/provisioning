@@ -118,6 +118,18 @@ export function withShown(design: Design, shown: readonly ShownOption[], { by, a
   return { design: { ...design, options, updatedAt: at }, pages };
 }
 
+export function parseChanged(raw: unknown, { number, pages }: DesignVersion): ReadonlyMap<string, string> | { problem: string } {
+  const changed = new Map<string, string>();
+  for (const { page: at, html } of recordsIn(raw)) {
+    const page = pages[Number(at) - 1];
+    if (!page) return { problem: `Version ${number} has no page ${String(at)}.` };
+    if (typeof html !== 'string' || !html.trim()) return { problem: `Page ${String(at)} came without its html.` };
+    if (html.length > MAX_HTML) return { problem: `${page.name} is over ${MAX_HTML} characters.` };
+    changed.set(page.path, html);
+  }
+  return changed;
+}
+
 const isOver = (story: Leaf): boolean => story.status === 'succeeded' || story.status === 'cancelled';
 
 export function designStands(design: Pick<Design, 'approval' | 'leafId'>, story: Leaf | undefined): DesignStands {

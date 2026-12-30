@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { approveDesign, getDesignPages, getDesigns, takeDesignBack, type DesignPageShown, type ProjectDesign } from './designs'
+import { approveDesign, changeDesign, getDesignPages, getDesigns, takeDesignBack, type DesignPageShown, type ProjectDesign } from './designs'
 import { ownersPeople } from '../../../test/backend/projects'
 import type { Wire } from '../../../test/backend/wire'
 import type { DesignView } from '../../../../../backend/src/projects/services/DesignService'
@@ -38,6 +38,16 @@ describe('the designs Koala showed on a project, as its pages read them', () => 
     expect((await getDesigns(id))[0]).toMatchObject({ stands: 'waiting' })
   })
 
+  it('are changed by hand by someone the owner invited: a version of theirs with the page they left alone, and the room is told', async () => {
+    const design = await shown()
+    await backend.signInOn({ id, name: 'Shop' }, 'dee@example.com')
+    expect(await changeDesign(id, design, { optionId: 'o1', version: 1 }, [{ page: 2, html: '<h1>My orders</h1>' }])).toEqual({ version: 2 })
+    expect((await getDesigns(id)).find((held) => held.id === design)?.options[0]?.versions).toMatchObject([{ number: 1, by: 'Koala' }, { number: 2, by: 'You', pages: ['Sign in', 'Orders'] }])
+    expect(await getDesignPages(id, design, { optionId: 'o1', version: 2 })).toEqual([{ name: 'Sign in', html: '<h1>Green</h1>' }, { name: 'Orders', html: '<h1>My orders</h1>' }])
+    expect((await backend.db.engine.getConversation(OWNER, ROOM))!.messages.at(-1)?.notice).toMatchObject({ kind: 'design-changed', text: 'dee@example.com changed “Portal colours”, Green header: Orders. It is kept as version 2, beside every earlier one.' })
+    await expect(changeDesign(id, design, { optionId: 'o1', version: 2 }, [])).rejects.toMatchObject({ response: { status: 400 } })
+  })
+
   it('answers someone on another project nothing of them', async () => {
     const design = await shown()
     const other = await ownersProject('Books')
@@ -46,6 +56,7 @@ describe('the designs Koala showed on a project, as its pages read them', () => 
     await expect(getDesigns(id)).rejects.toMatchObject(missing)
     await expect(getDesignPages(id, design, { optionId: 'o1', version: 1 })).rejects.toMatchObject(missing)
     await expect(approveDesign(id, design, { optionId: 'o1', version: 1 })).rejects.toMatchObject(missing)
+    await expect(changeDesign(id, design, { optionId: 'o1', version: 1 }, [{ page: 1, html: '<p>x</p>' }])).rejects.toMatchObject(missing)
     await expect(takeDesignBack(id, design)).rejects.toMatchObject(missing)
   })
 
