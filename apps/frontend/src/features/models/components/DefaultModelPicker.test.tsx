@@ -1,5 +1,5 @@
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { DefaultModelPicker } from './DefaultModelPicker';
 import * as modelsApi from '../api';
@@ -128,6 +128,39 @@ describe('choosing the default', () => {
     expect(window.location.hash).toBe('#/settings/connections');
     fireEvent.click(await screen.findByRole('button', { name: 'manage' }));
     expect(window.location.hash).toBe('#/machines');
+  });
+});
+
+describe('how long the picker says a change was saved', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const clear = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the default' }));
+    await pass(0);
+  };
+
+  it('stops saying so after four seconds', async () => {
+    vi.mocked(modelsApi.setDefaultModel).mockResolvedValue(null);
+    setup(false);
+    await clear();
+    await pass(3999);
+    expect(screen.getByText('Default cleared.')).toBeInTheDocument();
+    await pass(1);
+    expect(screen.queryByText('Default cleared.')).toBeNull();
+  });
+
+  it('keeps saying a later change was not saved', async () => {
+    vi.mocked(modelsApi.setDefaultModel).mockResolvedValueOnce(null).mockRejectedValueOnce(refused(409, { error: 'That model is no longer in your list.' }));
+    setup(false);
+    await clear();
+    expect(screen.getByText('Default cleared.')).toBeInTheDocument();
+    await pass(2000);
+    await clear();
+    expect(screen.getByRole('alert')).toHaveTextContent('Not saved: That model is no longer in your list.');
+    await pass(10_000);
+    expect(screen.getByRole('alert')).toHaveTextContent('Not saved: That model is no longer in your list.');
   });
 });
 

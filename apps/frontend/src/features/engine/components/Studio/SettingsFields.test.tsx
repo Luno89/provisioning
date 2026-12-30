@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SettingsFields from './SettingsFields'
-import { builtInCatalogue } from '@koala/agent-engine/procedure'
+import { builtInCatalogue, type GroupSetting } from '@koala/agent-engine/procedure'
 
 const show = (schema: Parameters<typeof SettingsFields>[0]['schema'], value: unknown = {}) => {
   const onChange = vi.fn()
@@ -48,6 +49,39 @@ describe('what a Call Tool step actually offers in the inspector', () => {
 
     expect(screen.getByRole('checkbox', { name: 'The model may also choose this' })).toBeInTheDocument()
     expect(screen.getByLabelText('Tool')).toHaveValue('mark_done')
+  })
+})
+
+describe('a setting that is written or picked', () => {
+  const schema: GroupSetting = {
+    type: 'object',
+    properties: {
+      title: { type: 'string', title: 'Title' },
+      prompt: { type: 'string', title: 'Prompt', multiline: true },
+      tone: { type: 'string', title: 'Tone', enum: ['plain', 'warm'] },
+    },
+  }
+
+  function Settled({ settled }: { settled: (value: Record<string, unknown>) => void }) {
+    const [value, setValue] = useState<Record<string, unknown>>({ title: 'Draft', prompt: 'Be kind', tone: 'plain' })
+    return <SettingsFields schema={schema} value={value} disabled={false} onChange={(next) => { setValue(next); settled(next) }} />
+  }
+
+  it('shows what the person wrote and picked, and settles it beside the settings left alone', async () => {
+    const settled = vi.fn()
+    render(<Settled settled={settled} />)
+
+    await userEvent.type(screen.getByLabelText('Title'), ' two')
+    expect(screen.getByLabelText('Title')).toHaveValue('Draft two')
+    expect(settled).toHaveBeenLastCalledWith({ title: 'Draft two', prompt: 'Be kind', tone: 'plain' })
+
+    await userEvent.type(screen.getByLabelText('Prompt'), '{Enter}and brief')
+    expect(screen.getByLabelText('Prompt')).toHaveValue('Be kind\nand brief')
+    expect(settled).toHaveBeenLastCalledWith({ title: 'Draft two', prompt: 'Be kind\nand brief', tone: 'plain' })
+
+    await userEvent.selectOptions(screen.getByLabelText('Tone'), 'warm')
+    expect(screen.getByLabelText('Tone')).toHaveValue('warm')
+    expect(settled).toHaveBeenLastCalledWith({ title: 'Draft two', prompt: 'Be kind\nand brief', tone: 'warm' })
   })
 })
 
