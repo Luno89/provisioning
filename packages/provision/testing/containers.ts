@@ -181,7 +181,7 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       for (const network of networks) await containers.removeNetwork(network.name);
       return [...projects.map(({ project }) => project), ...orphans.map((one) => one.name), ...networks.map((one) => one.name)];
     },
-    async build(image, context, args = []) { await docker(['build', '-q', ...args, '-t', image, context], { env: { DOCKER_BUILDKIT: '1' } }); },
+    async build(image, context, args = []) { await docker(['build', ...args, '-t', image, context], { env: { DOCKER_BUILDKIT: '1' } }); },
     async tag(image, as) { await docker(['tag', image, as]); },
     async push(image) { await docker(['push', '-q', image]); },
   };

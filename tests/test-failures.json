@@ -122,6 +122,10 @@
   {
    "at": "2026-12-03T00:37:25.243Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-30T15:57:37.772Z",
+   "why": "failed: ✗ Settings shows the account and the instance's own settings, and logging out ends the session (settings-signs-out) failed: Hopeless [Error]: root asking for the password again, or saying this browser is signed out: the page reported 401 GET /api/home; 401 GET /api/talk; 401 GET /api/home (not shown; the page is at http://127.0.0.1:24829/ and shows no text); exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/browser-live-2026-12-30T15-56-55-299Z"
   }
  ],
  "tests/odoo-release-live.ts": [
@@ -390,6 +394,10 @@
   {
    "at": "2026-12-28T00:32:05.563Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-28T00-32-01-424Z"
+  },
+  {
+   "at": "2026-12-30T16:42:10.732Z",
+   "why": "stopped: ✗ the owner signs in on root's page and lands on their own Koala, signed in through root (signs-in) failed: locator.fill: Target page, context or browser has been closed; stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-30T16-31-22-044Z"
   }
  ],
  "apps/backend/src/engine-host/release-runs.integration.test.ts": [
@@ -1485,6 +1493,10 @@
   {
    "at": "2026-12-28T00:32:05.568Z",
    "why": "the owner signs in on root's page and lands on their own Koala, signed in through root: AssertionError [ERR_ASSERTION]: this Koala already has a default model (Radiance · qwen3.8-27b-iq8r-v4, serving qwen3.8-27b-iq8r-v4), so it never asks for a first model, and apps of the owner's on machine-8daa3355-015a-46e8-961a-079904d44060 (collaborators-check-my6en6b8, running; share-my6ji8a5, destroying); v1 starts from a fresh Koala: npm run dev:reset; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-28T00-32-01-424Z/run.log"
+  },
+  {
+   "at": "2026-12-30T16:42:10.741Z",
+   "why": "the owner signs in on root's page and lands on their own Koala, signed in through root: locator.fill: Target page, context or browser has been closed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-30T16-31-22-044Z/run.log"
   }
  ],
  "tests/lib/ci-tools.integration.test.ts": [
@@ -1637,6 +1649,10 @@
   {
    "at": "2026-12-28T00:47:20.920Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-28T00-43-20-754Z"
+  },
+  {
+   "at": "2026-12-30T17:13:43.429Z",
+   "why": "stopped: ✗ the owner signs in on root's page and lands on their own Koala (owner-signs-in) failed: Hopeless [Error]: Later on the prompt to give Koala a model: the page closed (locator.isVisible: Target page, context or browser has been closed); stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-30T17-02-55-064Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
@@ -1713,6 +1729,10 @@
   {
    "at": "2026-12-20T13:36:42.068Z",
    "why": "the owner signs in on root's page and lands on their own Koala: Error: root's sign-in form: your Koala at http://127.0.0.1:30320 stopped answering: fetch failed (not shown; the page is at http://koala.localhost:5175/ and shows no text); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-36-703Z/run.log"
+  },
+  {
+   "at": "2026-12-30T17:13:43.435Z",
+   "why": "the owner signs in on root's page and lands on their own Koala: Error: Later on the prompt to give Koala a model: the page closed (locator.isVisible: Target page, context or browser has been closed); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-30T17-02-55-064Z/run.log"
   }
  ],
  "tests/collaborators-live.ts#lands-in-odoo": [
@@ -1825,6 +1845,10 @@
   {
    "at": "2026-12-28T14:59:27.689Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T14-52-21-545Z"
+  },
+  {
+   "at": "2026-12-30T17:23:37.326Z",
+   "why": "stopped: ✗ the owner shares the app on its own with an address, giving its normal role, and root emails them the link (shared) failed: Hopeless [Error]: Later on the prompt to give Koala a model: the page closed (locator.isVisible: Target page, context or browser has been closed); stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-30T17-13-46-708Z"
   }
  ],
  "tests/sharing-live.ts#straight-to-it": [
@@ -2009,6 +2033,18 @@
   {
    "at": "2026-12-30T11:04:40.551Z",
    "why": "root's k3s runs its pods confined by SELinux, and SELinux denied root nothing through the whole rehearsal: AssertionError [ERR_ASSERTION]: SELinux denied root something after the whole rehearsal:; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-30T09-44-11-809Z/run.log"
+  }
+ ],
+ "tests/browser-live.ts#settings-signs-out": [
+  {
+   "at": "2026-12-30T15:57:37.777Z",
+   "why": "Settings shows the account and the instance's own settings, and logging out ends the session: Error: root asking for the password again, or saying this browser is signed out: the page reported 401 GET /api/home; 401 GET /api/talk; 401 GET /api/home (not shown; the page is at http://127.0.0.1:24829/ and shows no text); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/browser-live-2026-12-30T15-56-55-299Z/run.log"
+  }
+ ],
+ "tests/sharing-live.ts#shared": [
+  {
+   "at": "2026-12-30T17:23:37.342Z",
+   "why": "the owner shares the app on its own with an address, giving its normal role, and root emails them the link: Error: Later on the prompt to give Koala a model: the page closed (locator.isVisible: Target page, context or browser has been closed); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-30T17-13-46-708Z/run.log"
   }
  ]
 }

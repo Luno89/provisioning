@@ -2,6 +2,7 @@ import { childScopeEnv, type TestRun } from '@koala/environments/run';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { slowerFirst } from '../lib/timings.js';
 import type { Ran } from './collect.js';
 import { readRan } from './ran-record.js';
 import { COLLECTION, COLLECTION_OFF, RUN_TAG } from './staged.js';
@@ -79,7 +80,7 @@ export interface WorkspaceGather { timing: Timing; failed: Record<string, LayerF
 
 const tenths = (seconds: number): number => Math.round(seconds * 10) / 10;
 
-export async function gatherWorkspace(scripts: readonly string[], run: (script: string, covered: boolean) => Promise<LayerRun>, cost: boolean): Promise<WorkspaceGather> {
+export async function gatherWorkspace(scripts: readonly string[], run: (script: string, covered: boolean) => Promise<LayerRun>, cost: boolean, stopAtFirst = false): Promise<WorkspaceGather> {
   const layers: Record<string, LayerTiming> = {};
   const failed: Record<string, LayerFailed> = {};
   const plainFailed: Record<string, LayerFailed> = {};
@@ -92,6 +93,7 @@ export async function gatherWorkspace(scripts: readonly string[], run: (script: 
     if (!covered.passed) failed[layer] = { named: covered.failed, log: covered.log };
     if (covered.over) over[layer] = covered.over;
     if (plain && !plain.passed) plainFailed[layer] = { named: plain.failed, log: plain.log };
+    if (stopAtFirst && !covered.passed) break;
   }
   const all = Object.values(layers);
   const seconds = tenths(all.reduce((sum, one) => sum + one.seconds, 0));
@@ -102,14 +104,14 @@ export async function gatherWorkspace(scripts: readonly string[], run: (script: 
 export const layerLine = (workspace: string, layer: string, timing: LayerTiming): string =>
   `${workspace} ${layer}: ${timing.passed ? 'passed' : 'FAILED'} in ${timing.seconds}s with coverage${timing.plainSeconds === undefined ? '' : `, ${timing.plainSeconds}s without`}`;
 
-export function gatherSummary(gathered: readonly (WorkspaceGather & { workspace: string })[]): string {
+export function gatherSummary(gathered: readonly (WorkspaceGather & { workspace: string })[], slow: readonly string[] = []): string {
   const results = gathered.flatMap(({ workspace, timing }) => Object.entries(timing.layers ?? {}).map(([layer, one]) => layerLine(workspace, layer, one)));
   const overs = gathered.flatMap(({ workspace, over }) => Object.entries(over).map(([layer, named]) => overReport(`${workspace} ${layer}`, named)));
   const failures = gathered.flatMap(({ workspace, failed, plainFailed }) => [
     ...Object.entries(failed).map(([layer, one]) => failedReport(`${workspace} ${layer}`, one)),
     ...Object.entries(plainFailed).map(([layer, one]) => failedReport(`${workspace} ${layer} without coverage`, one)),
   ]);
-  return [...results, ...overs, ...failures].join('\n');
+  return [...slowerFirst(slow), ...results, ...overs, ...failures].join('\n');
 }
 
 export function runsIn(dir: string): Ran[] {

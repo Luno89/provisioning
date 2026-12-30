@@ -1701,8 +1701,9 @@ export const DECISIONS: Decision[] = [
     terms: ['stale images', 'build', 'disk', 'image cache'],
     words: [
       { at: '2026-12-29T05:53', answering: 'The image caches sit on /, which has 23 GB free.', text: '5 - already talked about we should clean up images that are stail and only build if there\'s a change, is that not implemented?' },
+      { at: '2026-12-30T15:26', text: 'dudeeee we need to figure out how to not fill up the disk, are all the images legit? if we build a new one we can delete the old one that should be part  the ship if it isn\'t' },
     ],
-    reading: 'Images Koala built itself and no longer uses are cleaned up, and an image is built again only when what goes into it changed. This is about what Koala builds, not what it downloads: downloaded images are still never deleted to free disk.',
+    reading: 'Images Koala built itself and no longer uses are cleaned up, and an image is built again only when what goes into it changed. A new build replaces the one before it, and ship ends by removing what was replaced. This is about what Koala builds, not what it downloads: downloaded images are still never deleted to free disk.',
   },
   {
     id: 'stuck-told-from-slow-by-its-own-record',

@@ -2,6 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import type { Reporter, TestModule } from 'vitest/node';
 import { keepTimings, OVER_BUDGET, overBudget, setupOverBudget, tierOf } from '../lib/timings.js';
+import { wasCut } from './whole-files.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -28,7 +29,7 @@ export default class TimingReporter implements Reporter {
     const commit = process.env.KOALA_GATE_COMMIT;
     if (!timings || !commit) return;
     const at = new Date().toISOString();
-    const passed = new Set(modules.filter((module) => module.state() === 'passed').map((module) => module.id));
+    const passed = new Set(modules.filter((module) => module.state() === 'passed' && !wasCut(module)).map((module) => module.id));
     keepTimings(timings, [
       ...modules.filter((module) => passed.has(module.id)).map((module) => ({ at, commit, kind: 'file' as const, name: relative(ROOT, module.moduleId), seconds: module.diagnostic().duration / 1000 })),
       ...tests.map((test) => ({ at, commit, kind: 'test' as const, name: test.name, seconds: test.seconds })),
