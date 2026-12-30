@@ -62,6 +62,24 @@ describe('the guard of each layer', () => {
     expect(ran.code).toBe(0);
   });
 
+  it('refuses a test that runs a program of this computer\'s own that can ask for the person\'s password, naming it', async () => {
+    const ran = await run('dependency', 'asks-for-password.computer.fixture.ts');
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain('a test runs `sudo --version` on this computer itself (/usr/bin/sudo), which can ask the person at it for their password; it needs a stand-in of its own first on PATH, or a container');
+  });
+
+  it('fails the file even when what the test runs takes the refusal and goes on', async () => {
+    const ran = await run('dependency', 'asks-for-password-unheard.computer.fixture.ts');
+    expect(ran.stdout + ran.stderr).toContain('this file ran on this computer itself what can ask the person at it for their password: `sudo --version`');
+    expect(ran.code).toBe(1);
+  });
+
+  it('lets a test run its own stand-in for such a program', async () => {
+    const ran = await run('dependency', 'own-sudo.computer.fixture.ts');
+    expect(ran.stdout + ran.stderr).toContain('1 passed');
+    expect(ran.code).toBe(0);
+  });
+
   it('leaves util.promisify(execFile) answering { stdout, stderr } under the guard', async () => {
     const ran = await run('integration', 'promisifies-exec-file.fixture.ts');
     expect(ran.stdout + ran.stderr).toContain('1 passed');

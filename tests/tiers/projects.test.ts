@@ -38,6 +38,11 @@ describe('the projects a workspace gets', () => {
     expect(names(test?.globalSetup)[1]).toBe('own-dependencies-setup.ts');
   });
 
+  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('keep the %s layer\'s tests from running what can ask for the password of the person at this computer', (name) => {
+    const setup = projects.find((one) => one.test?.name === name)?.test?.setupFiles;
+    expect((Array.isArray(setup) ? setup : []).map((file) => file.split('/').pop())).toContain('own-computer.ts');
+  });
+
   it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('never let vitest stop a %s test or hook by its own clock, whatever run it is in', (name) => {
     const test = projects.find((one) => one.test?.name === name)?.test;
     expect([test?.testTimeout, test?.hookTimeout]).toEqual([0, 0]);
