@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { createServer, type Server } from 'node:http';
@@ -9,12 +8,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { localCommands, removeSteps, runSteps } from '@koala/provision';
 import { memoryReporter, type ContainerContext } from '@koala/provision/testing';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
-import { runCaddyFolder } from '@koala/environments/testing';
 import { instanceRouteFiles } from '../../instances/lib/instance-routes.js';
 import { ROOT_TRUST_PROXY, trustProxyFrom, type TrustProxy } from '../lib/client-address.js';
 import type { PlatformRole } from '../lib/platform-role.js';
 import { memoryDatabase } from '../testing/memory-database.js';
-import { rootCaddy, type RootCaddy } from '../testing/edge-caddy.js';
+import { rootCaddy, rootCaddyFolder, type RootCaddy } from '../testing/edge-caddy.js';
 import { browserSessionsFor } from './BrowserSessions.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../..');
@@ -75,13 +73,7 @@ beforeAll(async () => {
   const caddyfile = readFileSync(join(REPO, 'Caddyfile'), 'utf8');
   if (!caddyfile.includes(ROOT_UPSTREAM)) throw new Error(`root's Caddyfile no longer proxies the app with "${ROOT_UPSTREAM}"`);
   const instanceHandles = instanceRouteFiles({ name: 'luno', meshIp: MESH_IP, nested: false }, INGRESS_DOMAIN).handles;
-  const folder = runCaddyFolder(`sessions-${randomUUID().slice(0, 6)}`);
-  mkdirSync(folder, { recursive: true });
-  for (const sub of ['tls', 'apps', 'instances', 'instance-sites', 'admin', 'log']) {
-    mkdirSync(join(folder, sub));
-    chmodSync(join(folder, sub), 0o777);
-  }
-  chmodSync(folder, 0o755);
+  const folder = rootCaddyFolder('sessions');
   writeFileSync(join(folder, 'instances', 'luno.caddy'), instanceHandles.replace(`${MESH_IP}:30320`, `${LOOPBACK}:${instancePort}`));
   caddy = rootCaddy(caddyfile.replace(ROOT_UPSTREAM, `reverse_proxy ${LOOPBACK}:${rootPort} {`), folder, { APP_DOMAIN, MESH_DOMAIN: 'mesh.localhost', INGRESS_DOMAIN, ACME_EMAIL: 'admin@example.com' },
     { https: await portToHandOn(), http: await portToHandOn(), metrics: await portToHandOn() });

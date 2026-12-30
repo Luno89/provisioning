@@ -105,6 +105,12 @@ describe("the egress proxy", () => {
     expect(object(s, "Service", "egress-proxy")?.spec?.ports).toEqual([{ port: 8888, targetPort: 8888 }]);
   });
 
+  it("says nothing in its config that Terraform would read as a template of its own and refuse", () => {
+    const config = object(synth("egress"), "ConfigMap", "squid-conf")?.data?.["squid.conf"];
+    expect(config).toContain("access_log stdio:/dev/stdout");
+    expect(config).not.toMatch(/[%$]\{/);
+  });
+
   it("starts its grants empty and never overwrites the grants Koala wrote since", () => {
     const s = synth("egress", { existing: new Set(["v1/ConfigMap/koala-egress/egress-grants"]) });
     const grants = Object.entries(s.resource.kubernetes_config_map ?? {}).find(([, map]) => map.metadata.name === "egress-grants");

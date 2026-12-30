@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DisposableVm } from '../lib/disposable-vm.js';
 import { runSteps, type CommandRunner } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
+import { SELINUX_DENIALS } from '../lib/release-lab.js';
 import { inStepVm, rebootStepVm, runStep, stepVm, stepVmCommands, STEP_REPO } from '../lib/root-steps.js';
 import { rootK3sIn, rootK3sStep } from '../../apps/backend/src/scripts/root-k3s.js';
 import { answeringIn, nodePortsOf, probeCommand } from '../lib/node-ports.js';
@@ -46,7 +47,7 @@ describe('root\'s k3s on AlmaLinux', () => {
     const runtime = await inStepVm(vm, `sudo /usr/local/bin/k3s --data-dir ${DATA} crictl info`);
     expect(runtime.out).toMatch(/"enableSelinux": true/);
     expect((await inStepVm(vm, `sudo ls -Zd ${DATA}`)).out).toMatch(/container_var_lib_t/);
-    expect((await inStepVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot')).out).toMatch(/<no matches>/);
+    expect((await inStepVm(vm, SELINUX_DENIALS)).out).toMatch(/<no matches>/);
   });
 
   it('starts again with root, which runs its monitoring on it, unlike a person\'s machine, whose k3s starts only when Koala has work there', async () => {

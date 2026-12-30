@@ -1,6 +1,6 @@
 import { markFailing } from './lib/failure-evidence.js';
 import { liveSteps, StepsFailed } from './lib/live-steps.js';
-import { keepPortEvidence, scanCommand, scanned } from './lib/port-evidence.js';
+import { keepPortEvidence, rootPublicPorts, scanCommand, scanned } from './lib/port-evidence.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -16,7 +16,7 @@ import { readRehearsedRoot, recordRehearsedRoot } from './lib/rehearsed-root.js'
 import { firstAccount, gitSshTo, imageOnRoot, inVm, labRootVm, openRootToLan, originOf, ownersKoala, sh, untilRootReady } from './lib/lab-root.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, LAB_DOMAIN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, setupCodeFrom, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
+import { LAB_CA, LAB_DOMAIN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, noted, platformLogsNamed, revisionRunning, selinuxDenials, SELINUX_DENIALS, STAND_IN_REF, setupCodeFrom, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
@@ -81,7 +81,7 @@ const note = (message: string) => console.log(`  ${message}`);
 const minutes = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)} min`;
 
 async function noSelinuxDenials(vm: DisposableVm, after: string): Promise<void> {
-  const { code, out } = await inVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot');
+  const { code, out } = await inVm(vm, SELINUX_DENIALS);
   if (code !== 0 && !out.includes('<no matches>')) throw new Error(`ausearch could not read root's audit log: ${out.slice(-1000)}`);
   assert.deepEqual(selinuxDenials(out), [], `SELinux denied root something after ${after}:\n${out.slice(-4000)}`);
 }
@@ -538,7 +538,7 @@ async function main(): Promise<void> {
     const candidates = [...new Set([80, ...listening, ...nodePorts, ...hostPorts])].filter((port) => Number.isInteger(port) && port > 0).sort((a, b) => a - b);
     const scan = scanned(await sh(instance, scanCommand(ROOT_LAN, candidates)));
     const answering = scan.filter((each) => each.answered).map((each) => each.port);
-    const allowed = [22, 53, 443, ROOT_PORT].sort((a, b) => a - b);
+    const allowed = [...rootPublicPorts(), 53, ROOT_PORT].sort((a, b) => a - b);
     const beyond = scan.filter((each) => each.answered && !allowed.includes(each.port));
     const kept = beyond.length ? `; ${beyond.map((each) => `${each.port} answered ${each.after} s into the scan`).join(', ')}; ${await keepPortEvidence({ host: ROOT_LAN, scan, beyond: beyond.map((each) => each.port), root: async (command) => (await inVm(root, command)).out, prober: async (command) => (await inVm(instance, command)).out })}` : '';
     assert.deepEqual(answering, allowed, `of the ${candidates.length} ports root listens on or its cluster serves (${candidates.join(', ')}), root answers the instance on ${answering.join(', ')}${kept}`);
@@ -867,6 +867,39 @@ async function main(): Promise<void> {
   note(`on ${previousTag} the machine runs the agent its Koala names, ${previousAgent.slice(0, 12)}, as pid ${ranBefore.pid}`);
   });
 
+  steps.independent('root-watched', "root, watched since the update, tells its operator of an SSH sign-in, a sudo, a planted key, a new user and a new port, each once", async () => {
+  const root = rootVm();
+  await untilRootTold(root, 'Root is watched from now on');
+  await sh(root, 'sudo /usr/bin/uptime >/dev/null');
+  await untilRootTold(root, 'signed in to root over SSH from ');
+  await untilRootTold(root, 'used sudo on root to run /usr/bin/uptime as root');
+  await sh(root, [
+    'sudo useradd rehearsal-eve',
+    'sudo mkdir -p /home/rehearsal-eve/.ssh',
+    'rm -f /tmp/planted /tmp/planted.pub && ssh-keygen -q -t ed25519 -N "" -f /tmp/planted && sudo cp /tmp/planted.pub /home/rehearsal-eve/.ssh/authorized_keys',
+    'sudo systemd-run --quiet --unit=rehearsal-listener python3 -m http.server 4444',
+    'until ss -Hltn "( sport = :4444 )" | grep -q 4444; do sleep 0.2; done',
+  ].join(' && '));
+  await sh(root, 'sudo systemctl start koala-watch-check.service && sudo systemctl start koala-watch-check.service');
+  for (const planted of ['a new user, rehearsal-eve', 'a new SSH key in /home/rehearsal-eve/.ssh/authorized_keys', 'something new listens on tcp 0.0.0.0:4444 by rehearsal-listener.service']) {
+    assert.equal(await toldByRoot(root, planted), 1, `root's watch did not tell once of "${planted}"`);
+  }
+  await sh(root, 'sudo systemctl stop rehearsal-listener && sudo userdel -r rehearsal-eve && sudo bash /usr/local/libexec/koala-watch/root-watch.sh accept');
+  note('root told of the sign-in, the sudo, and once each of the planted key, user and port');
+  });
+
+  steps.independent('root-access-log', "root's web access log holds a request with who, what and how it ended, and neither its query nor the token in its path", async () => {
+  const root = rootVm();
+  const secret = `t${Date.now().toString(36)}`;
+  await https(`app.${DOMAIN}`, `/api/people/invitation/${secret}?code=${secret}`, { headers: { 'user-agent': 'rehearsal-access-log' } });
+  const line = await until("the request in root's access log", async () => {
+    const found = (await inVm(root, `sudo grep -h rehearsal-access-log /var/log/koala-caddy/access.log | tail -1`)).out.trim();
+    return found.startsWith('{') ? found : waiting('no line names the request yet');
+  }, gone);
+  assert.ok(line.includes('/api/people/invitation/REDACTED') && !line.includes(secret), `root's access log keeps what it should mask: ${line}`);
+  note(`root's access log says ${line}`);
+  });
+
   steps.dependent('instance-upgrades', 'the instance upgrades itself through the real check-in, from the release before to the candidate', async () => {
   note(`from ${previousTag} to ${candidateTag}`);
   const askedThroughUpgrade = keepAsking(`the instance upgraded from ${previousTag} to ${candidateTag}`, UPGRADE_GAP_ALLOWED_MS);
@@ -1000,8 +1033,13 @@ async function main(): Promise<void> {
   steps.dependent('both-roll-back', `both roll back: update.sh ${PREVIOUS_LABEL} on root, helm rollback on the instance`, async () => {
   const root = rootVm();
   const back = Date.now();
+  await sh(root, 'sudo systemctl start koala-watch-check.service');
+  const toldBefore = await toldByRoot(root, 'Root changed');
   await sh(root, `sudo bash ${UPDATE_SH} ${previous}`, true);
   note(`update.sh ${PREVIOUS_LABEL} took ${minutes(back)}`);
+  await sh(root, 'sudo systemctl start koala-watch-check.service');
+  assert.equal(await toldByRoot(root, 'Root changed'), toldBefore, `root's watch told of what update.sh changed: ${await sh(root, `sudo sh -c 'ls -t /var/lib/koala-watch/queue/*-change-* /var/lib/koala-watch/sent/*-change-* 2>/dev/null | head -1 | xargs cat'`)}`);
+  note('root\'s watch told nothing of what the update changed');
   assert.equal(await rootHead(), previous, 'root is not back on the previous release');
   assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image again');
   assert.equal((await sh(root, headscaleAddressCommand(ROOT_HEADSCALE))).trim(), `https://mesh.${DOMAIN}`, 'root\'s Headscale lost its mesh address in the rollback');
@@ -1065,6 +1103,13 @@ async function main(): Promise<void> {
   note(`${imageTagOf(candidate)} passed the rehearsal, so the next one stands it in for a release no root can run`);
   passed = true;
 }
+
+async function toldByRoot(vm: DisposableVm, what: string): Promise<number> {
+  return Number((await sh(vm, `sudo sh -c 'cat /var/lib/koala-watch/queue/* /var/lib/koala-watch/sent/* 2>/dev/null | grep -cF -- "$1" || true' _ ${JSON.stringify(what)}`)).trim());
+}
+
+const untilRootTold = (vm: DisposableVm, what: string): Promise<true> =>
+  until(`root telling its operator "${what}"`, async () => ((await toldByRoot(vm, what)) > 0 ? true : waiting('no event says so yet')), gone);
 
 async function whatTheVmsSaid(err: unknown): Promise<void> {
   if (root) {

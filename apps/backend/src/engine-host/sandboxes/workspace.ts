@@ -1,5 +1,6 @@
 import { POD, WORK_DIR, type RunWorkspace } from '@koala/agent-engine';
 import { WORKSPACE_STAMP, workspaceStamp } from '../../engine/lib/published-workspace.js';
+import { sandboxNotes } from '../../engine/lib/egress-refusals.js';
 import { CLUSTER_DNS_EGRESS } from '../../engine/lib/workspace-spec.js';
 import { POD_PULL_SECRETS, REGISTRY_PULL_SECRET, registryPullSecret, type RegistryLogin } from '../../instances/lib/registry-pull.js';
 import { publicIpBlock } from '../../infrastructure/lib/egress-rules.js';
@@ -91,7 +92,7 @@ export function buildManifests(workspace: RunWorkspace, pull?: RegistryLogin | u
     {
       apiVersion: 'v1',
       kind: 'Pod',
-      metadata: { name: POD, namespace, labels, annotations: { [WORKSPACE_STAMP]: workspaceStamp(workspace) } },
+      metadata: { name: POD, namespace, labels, annotations: { [WORKSPACE_STAMP]: workspaceStamp(workspace), ...sandboxNotes(workspace) } },
       spec: {
         automountServiceAccountToken: false,
         ...(pull ? { imagePullSecrets: [...POD_PULL_SECRETS] } : {}),

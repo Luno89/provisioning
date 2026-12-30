@@ -37,7 +37,7 @@ import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensC
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
-import { RunTokens } from './engine/index.js';
+import { EgressRefusals, RunTokens } from './engine/index.js';
 import { wireSockets } from './machines/wiring/sockets.js';
 import { ignore } from '@koala/engine-core/failures';
 import { NotPlacedApps, workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
@@ -563,6 +563,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       wireSetupAgain(instanceSide, wired);
     }
     setUp.whenUp('egress', 'keeping the egress proxy in step with the grants', () => { void egress.keepSynced(); });
+    setUp.whenUp('egress', 'following what the egress proxy refuses', () => { void new EgressRefusals({ kube: clusterAccess, note: (refusals) => poisoning.refused(refusals) }).follow(); });
   }
   if (!settings.underTest && gitea && tenants) {
     setUp.whenUp('gitea', 'moving the projects\' build webhooks to reach this Koala', () => {

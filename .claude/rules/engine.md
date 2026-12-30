@@ -23,6 +23,8 @@ paths:
   tool asks, and auto mode (per agent, tree or chat) turns asking off.
 - **Poisoning is noticed, never blocked**. Hidden text never reaches the model. A call the watch could not check goes on, and the
   person sees it.
+- What the egress proxy refuses a sandbox again and again is told once per run, by the run's id on its pod. The proxy's log names
+  the host, port and verdict only.
 - **Memories are made by the memory keeper**, driven by events, never by a hidden model call.
 - **Checks** run each scenario in a fresh hidden space that is removed afterwards. Every mechanics check passes on an instance
   except those marked with why. A failed check says where it failed.

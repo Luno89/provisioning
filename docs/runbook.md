@@ -121,6 +121,26 @@ Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that 
   Headscale are refused until that command renews it.
 - **Releases**: `koala-release-watch.timer`, hourly once started, runs `scripts/root-node/release-watch.sh`: it finds
   GitHub's newest published release and, when newer than root's, runs `update.sh` with it.
+- **Root's watch** mails the operator (`ACME_EMAIL` in `/opt/nowrinkles/.env`), through root's own mail server and whether
+  or not root's backend runs:
+  - each SSH sign-in and each use of sudo, as it happens; refused sign-ins as one mail when a burst starts (20 within 10
+    minutes) and one when it has been quiet for an hour;
+  - every five minutes, once each, whatever changed: users, groups, SSH keys, sudo rules, sshd's settings, scheduled jobs,
+    services and timers that start by themselves, programs in `/usr/local`, what listens, the firewall, SELinux, the
+    installed release's files and routes in Caddy that Koala did not write. Names and paths only.
+
+  Several things at once are one mail. What cannot be mailed yet waits in `/var/lib/koala-watch/queue`. Root's admin page,
+  Health, shows that something happened for an hour, and an alert when the watch has gone silent or its mail does not go.
+  It runs as the user `koala-watch` (`units.sh` installs it; `koala-watch.service`, `koala-watch-check.timer`,
+  `koala-watch-mail.path`). `update.sh` records root as it leaves it, so an update is not reported, but a new user, key or
+  sudo rule during one still is. After a change of your own: `sudo bash /usr/local/libexec/koala-watch/root-watch.sh accept`.
+  To mail someone else, change `ACME_EMAIL` and run `bash scripts/root-node/units.sh`.
+- **Who asked root for what**: `/var/log/koala-caddy/access.log`, one JSON line per request to any of root's addresses
+  (time, address, method, host, path, status, size, duration, browser), kept 30 days (`roll_keep_for` in the `Caddyfile`),
+  root's alone to read. It never holds a query, a header or a cookie, and what a path carries as a credential is `REDACTED`.
+- **What sandboxes asked the internet for** (on each Koala's own machine): `kubectl logs -n koala-egress deployment/egress-proxy`,
+  one JSON line per request (time, the sandbox's address, host, port, verdict), kept as long as any pod's log. Ten refusals in
+  one sandbox tell that Koala's owner, naming the run and the places (`REFUSED_OFTEN` in `engine/lib/egress-refusals.ts`).
 - **Root's services**: `nowrinkles.service` (the backend) and `nowrinkles-workers.service` (the host worker, which runs root's work: removals at root, the dependency watch).
   `journalctl -u nowrinkles -n 200`, `journalctl -u nowrinkles-workers -n 200`.
 - **Watching instances**: root probes every instance and emails its owner after 10 minutes unreachable (on the branch
@@ -229,6 +249,25 @@ data (it lives on the person's machine).
 - **`METRICS_TOKEN`**: change it in `.env`, restart.
 - **A sign-in provider's client secret**: make a new secret at the provider (Google Cloud console, GitHub's OAuth app, the
   organisation's provider), revoke the old one there, replace the line in `apps/backend/.env`, `systemctl restart nowrinkles`.
+
+### Someone got in
+
+A mail from root's watch says someone signed in, used sudo or changed something, and it was not you:
+
+1. Cut them off from outside: in OVHcloud's control panel, limit the server's firewall to your own address, or start it in
+   rescue mode. Do not only close their session; they may have left another way in.
+2. Keep what there is before it is gone: copy `/var/lib/koala-watch`, `/var/log/koala-caddy`, `/var/log/audit` and
+   `journalctl -o export` off the server.
+3. Read what they did: `journalctl -t sudo -t sshd -t sshd-session`, the mails in order, and `access.log` for the address
+   they came from.
+4. Someone who had root may have changed anything, the watch included. Set up root anew from the newest signed release
+   (section 1), restore from a backup made before the first mail (section 5), then change every secret as section 7 says.
+
+**What the watch cannot tell you.** Whoever has root can stop it, empty its queue before a mail goes, change what it knows,
+and edit the journal and `access.log`. A sign-in is mailed within seconds, before most of that can be done, and a watch that
+goes silent is an alert in root's admin page and by email, but that alert comes from the same server. Nothing is copied off
+the server yet. It also does not see sign-ins at the server's console, `su`, services a user starts for themselves, rules put
+straight into nftables, a Caddy setting loaded without a file, or changes to the installed `node_modules`.
 
 ## 8. When something breaks on the box
 

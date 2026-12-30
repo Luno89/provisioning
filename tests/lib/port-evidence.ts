@@ -1,9 +1,17 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { redacted } from '../../apps/backend/src/infrastructure/lib/server-orders.js';
 import { EVIDENCE_VARIABLE, secretsOf } from './failure-evidence.js';
 
 export const PORT_EVIDENCE_FILE = 'answering-ports.txt';
+
+const LISTENING_SH = new URL('../../scripts/root-node/listening.sh', import.meta.url);
+
+export function rootPublicPorts(): number[] {
+  const named = /^PUBLIC_PORTS="([\d ]+)"$/m.exec(readFileSync(LISTENING_SH, 'utf8'))?.[1];
+  if (!named) throw new Error('scripts/root-node/listening.sh no longer names the ports root opens to anyone (PUBLIC_PORTS)');
+  return named.split(' ').map(Number);
+}
 
 export interface Scanned { port: number; answered: boolean; said: string; after: number }
 

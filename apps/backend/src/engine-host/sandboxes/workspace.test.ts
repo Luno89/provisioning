@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { RunWorkspace } from '@koala/agent-engine';
 import { buildManifests, labelValue, workspaceName } from './workspace.js';
+import { sandboxAt } from '../../engine/lib/egress-refusals.js';
 import { koalaRightsIn } from '../../platform/testing/pod-rights.js';
 
 describe('a run\'s sandbox pod', () => {
@@ -70,6 +71,14 @@ describe('labelling a workspace', () => {
         expect(value, key).toMatch(/^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/);
       }
     }
+  });
+});
+
+describe('knowing whose sandbox a pod is', () => {
+  it('writes the run, its person and its agent on the pod exactly as Koala calls them, whatever a label would cut', () => {
+    const pod = buildManifests(workspace({ runId: `${LONG_RUN}/With:More`, ownerId: 'User_1' })).find((manifest) => manifest.kind === 'Pod');
+    const listed = JSON.stringify({ items: [{ metadata: { uid: 'u', creationTimestamp: '2026-12-29T09:00:00Z', ...(pod!.metadata as object) } }] });
+    expect(sandboxAt(listed, '2026-12-29T09:00:01Z')).toMatchObject({ runId: `${LONG_RUN}/With:More`, ownerId: 'User_1', agentSlug: 'executor' });
   });
 });
 

@@ -1,9 +1,9 @@
 import { createHmac } from 'node:crypto';
 import type { SourceClass } from './tool-access.js';
 
-import { KIND_TITLES, SIGNAL_KINDS, type SignalKind, type SignalSeverity, type SignalState } from './signal-kinds.js';
+import { KIND_TITLES, type SignalKind, type SignalSeverity, type SignalState } from './signal-kinds.js';
 
-export { KIND_TITLES, SIGNAL_KINDS, type SignalKind, type SignalSeverity, type SignalState };
+export { KIND_TITLES, type SignalKind, type SignalSeverity, type SignalState };
 
 export const SEVERITY_OF: Readonly<Record<SignalKind, SignalSeverity>> = {
   canary: 'certain',
@@ -12,6 +12,7 @@ export const SEVERITY_OF: Readonly<Record<SignalKind, SignalSeverity>> = {
   'unvouched-host': 'low',
   'hidden-in-repo': 'low',
   unchecked: 'medium',
+  'refused-out': 'high',
 };
 
 const RANK: Readonly<Record<SignalSeverity, number>> = { certain: 0, high: 1, medium: 2, low: 3 };
