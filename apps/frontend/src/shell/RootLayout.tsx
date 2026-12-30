@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
@@ -34,6 +34,7 @@ import { useGroveChanges, useTalkChanges } from '../features/projects';
 import { safeHref } from '../shared/lib/safe-href';
 import { unreadOf } from '../shared/lib/unread';
 import ReadFailed from '../shared/components/ReadFailed';
+import { KoalaLoading } from '../shared/components/KoalaLoading';
 import { LeaveQuestion } from '../shared/components/LeaveQuestion';
 
 const TOAST_TONE: Record<ToastKind, { border: string; icon: string }> = {
@@ -66,6 +67,23 @@ function Toasts() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+const QUIET_BUTTON = 'rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800';
+
+function NotOpened({ children, again, leave }: { children: ReactNode; again: () => void; leave?: () => void }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
+      <div className="max-w-md space-y-4 text-center">
+        <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
+        <p role="alert" className="text-sm">{children}</p>
+        <div className="flex justify-center gap-3">
+          <button type="button" onClick={again} className={QUIET_BUTTON}>Try again</button>
+          {leave && <button type="button" onClick={leave} className={QUIET_BUTTON}>Sign out</button>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -328,15 +346,7 @@ function Shell({ leaving, handleLogout }: { leaving: boolean; handleLogout: () =
 
   if (whoFailed !== undefined) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
-        <div className="max-w-md space-y-4 text-center">
-          <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
-          <p role="alert" className="text-sm">Koala could not tell who is signed in: {whoFailed}</p>
-          <div className="flex justify-center">
-            <button type="button" onClick={() => { setWhoFailed(undefined); setWhoAsked((asked) => asked + 1); }} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Try again</button>
-          </div>
-        </div>
-      </div>
+      <NotOpened again={() => { setWhoFailed(undefined); setWhoAsked((asked) => asked + 1); }}>Koala could not tell who is signed in: {whoFailed}</NotOpened>
     );
   }
 
@@ -347,7 +357,7 @@ function Shell({ leaving, handleLogout }: { leaving: boolean; handleLogout: () =
   if (authLoading || ((!user || again) && signInUrl.isPending) || (!user && !resume && signInUrl.data) || (user && placement.isPending)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans">
-        <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
+        <KoalaLoading label={authLoading ? 'Finding out who is signed in…' : user && !again ? 'Finding your work…' : 'Opening the sign-in page…'} />
       </div>
     );
   }
@@ -358,30 +368,13 @@ function Shell({ leaving, handleLogout }: { leaving: boolean; handleLogout: () =
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
-        <div className="max-w-md space-y-4 text-center">
-          <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
-          <p className="text-sm">Koala could not find where to sign in: {signInUrl.isError ? errorMessage(signInUrl.error) : 'the server named no place'}</p>
-          <div className="flex justify-center">
-            <button type="button" onClick={() => void signInUrl.refetch()} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Try again</button>
-          </div>
-        </div>
-      </div>
+      <NotOpened again={() => void signInUrl.refetch()}>Koala could not find where to sign in: {signInUrl.isError ? errorMessage(signInUrl.error) : 'the server named no place'}</NotOpened>
     );
   }
 
   if (placement.isError) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
-        <div className="max-w-md space-y-4 text-center">
-          <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
-          <p className="text-sm">Koala could not tell whether this server holds your work: {errorMessage(placement.error)}</p>
-          <div className="flex justify-center gap-3">
-            <button type="button" onClick={() => void placement.refetch()} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Try again</button>
-            <button type="button" onClick={() => void handleLogout()} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Sign out</button>
-          </div>
-        </div>
-      </div>
+      <NotOpened again={() => void placement.refetch()} leave={() => void handleLogout()}>Koala could not tell whether this server holds your work: {errorMessage(placement.error)}</NotOpened>
     );
   }
 

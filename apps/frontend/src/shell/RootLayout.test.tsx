@@ -209,7 +209,7 @@ describe('an owner held back from their Koala', () => {
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
     show();
     act(() => { router.history.push('/projects-on?refused=1'); });
-    expect((await screen.findByRole('status')).textContent).toBe('That Koala did not let you in: you are not on any of its projects.');
+    expect(await screen.findByText('That Koala did not let you in: you are not on any of its projects.')).toHaveAttribute('role', 'status');
     expect(await screen.findByTestId('add-a-machine')).toBeInTheDocument();
     act(() => { router.history.push('/'); });
   });
@@ -294,6 +294,12 @@ describe('where a signed-out person goes', () => {
     stood.restore();
   });
 
+  it('says what it is waiting for while the server has not answered who is signed in, instead of a page without a word', async () => {
+    vi.mocked(authApi.getMe).mockReturnValue(new Promise(() => undefined));
+    show();
+    expect(await screen.findByRole('status')).toHaveTextContent('Finding out who is signed in…');
+  });
+
   it('says at once why it cannot tell who is signed in when the server failed, asks no more by itself, and asks again when the person says so', async () => {
     vi.mocked(authApi.getMe).mockRejectedValue(Object.assign(new Error('Request failed with status code 500'), { response: { status: 500, data: { error: 'the session store did not answer', errorId: 'e-7' } } }));
     show();
@@ -357,7 +363,7 @@ describe('where a signed-out person goes', () => {
     vi.mocked(authApi.signInPlace).mockRejectedValue(new Error('Request failed with status code 502'));
     window.history.replaceState({}, '', `/?resume=${encodeURIComponent('/oidc/interaction/u1')}`);
     show();
-    expect(await screen.findByText(/Koala could not find where to sign in: Request failed with status code 502/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not find where to sign in: Request failed with status code 502');
     expect(screen.queryByRole('button', { name: /^sign in$/i })).toBeNull();
     vi.mocked(authApi.signInPlace).mockResolvedValue({ url: START, providers: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -491,7 +497,7 @@ describe('signing out of a Koala', () => {
   it('signs out, or asks again, when Koala cannot tell whether this server holds their work', async () => {
     vi.mocked(identityApi.getMyInstance).mockRejectedValue(new Error('Request failed with status code 502'));
     show();
-    expect(await screen.findByText(/Koala could not tell whether this server holds your work: Request failed with status code 502/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not tell whether this server holds your work: Request failed with status code 502');
     const asked = vi.mocked(identityApi.getMyInstance).mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(vi.mocked(identityApi.getMyInstance).mock.calls.length).toBeGreaterThan(asked));

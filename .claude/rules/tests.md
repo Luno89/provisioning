@@ -30,6 +30,11 @@ paths:
 - **A build or a run leaves behind only what Koala still uses or would have to download again**. Whatever new thing it makes and
   keeps on this computer gets its part in the one sweep (`tests/lib/leftovers-sweep.ts`), and its room is checked before, on the
   filesystem it really lands on.
+- **A run boots VMs only where their memory is there**, with swap not counted and what the VMs already running have yet to take
+  taken off: each round, each suite run alone and each VM is refused first, naming the figures and the largest users. What a VM
+  is given is named in `tests/lib/vm-memory.ts`, and a suite's total is their sum.
+- **No test runs on this computer itself what can ask for its password**: it brings its own stand-in first on PATH, or runs it
+  in a container, a sandbox or a VM. Every layer below the live suites refuses such a command before it starts, naming it.
 - **A fake is held to the real thing by one contract suite** run against both. A mock only says what was called, never how
   something behaves.
 - **One implementation per dependency, used by production and tests alike**. A test reaches Mongo, Temporal, a cluster, a process

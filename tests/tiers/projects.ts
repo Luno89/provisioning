@@ -17,6 +17,7 @@ export const REPORTERS = ['default', here('./soonest-first.ts'), here('./stuck-r
 const UNIT_GUARD = here('./unit-guard.ts');
 const OWN_DEPENDENCIES = here('./own-dependencies.ts');
 const OWN_DEPENDENCIES_SETUP = here('./own-dependencies-setup.ts');
+const OWN_COMPUTER = here('./own-computer.ts');
 const COMPONENT_GUARD = here('./component-guard.ts');
 const CONTRACT_GUARD = here('./contract-guard.ts');
 const CONTAINER_GUARD = here('./container-guard.ts');
@@ -87,7 +88,7 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
         globalSetup: [...(clusters ? [CLUSTER_TURN] : []), SETUP_LIMIT_START, OWN_DEPENDENCIES_SETUP, WORLD, ...(layerOptions?.globalSetup ?? []), ...optional.map((one) => one.globalSetup), SETUP_LIMIT_END],
         ...(layerOptions?.env ? { env: layerOptions.env } : {}),
         ...(layerOptions?.environment ? { environment: layerOptions.environment } : {}),
-        setupFiles: [OWN_PROCESSES, OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, ...(guard ? [guard] : []), ...setup, ...(layerOptions?.setupFiles ?? []), ...optional.flatMap((one) => one.setupFiles ?? []), COUPLING],
+        setupFiles: [OWN_PROCESSES, OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, OWN_COMPUTER, ...(guard ? [guard] : []), ...setup, ...(layerOptions?.setupFiles ?? []), ...optional.flatMap((one) => one.setupFiles ?? []), COUPLING],
       },
     };
   };
@@ -95,7 +96,7 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   return [
     {
       extends: true,
-      test: { name: 'unit', ...timeLimits('unit'), globalSetup: [SETUP_LIMIT_START, OWN_DEPENDENCIES_SETUP, UNIT_WORLD, SETUP_LIMIT_END], include: options.include, exclude: [...exclude, INTEGRATION, ONE_REAL, COMPONENT, CONTRACT, DEPENDENCY, CONTAINER, ...integration, ...named(options.include, 'component'), ...named(options.include, 'contract'), ...named(options.include, 'dependency'), ...named(options.include, 'container')], setupFiles: [OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, UNIT_GUARD, ...setup, ...(options.unit?.setupFiles ?? []), COUPLING], expect: { requireAssertions: true } },
+      test: { name: 'unit', ...timeLimits('unit'), globalSetup: [SETUP_LIMIT_START, OWN_DEPENDENCIES_SETUP, UNIT_WORLD, SETUP_LIMIT_END], include: options.include, exclude: [...exclude, INTEGRATION, ONE_REAL, COMPONENT, CONTRACT, DEPENDENCY, CONTAINER, ...integration, ...named(options.include, 'component'), ...named(options.include, 'contract'), ...named(options.include, 'dependency'), ...named(options.include, 'container')], setupFiles: [OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, OWN_COMPUTER, UNIT_GUARD, ...setup, ...(options.unit?.setupFiles ?? []), COUPLING], expect: { requireAssertions: true } },
     },
     layer('component', named(options.include, 'component'), options.component, COMPONENT_GUARD),
     layer('contract', named(options.include, 'contract'), options.contract ?? options.component, CONTRACT_GUARD),
