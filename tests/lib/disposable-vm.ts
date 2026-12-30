@@ -12,13 +12,11 @@ import { DISK_TESTS, vmFolderOf } from '@koala/environments';
 import { lanNicArgument, macFor, netplanFor, type LanSocket } from './vm-network.js';
 import { ensureImageCaches, hostFromVm, registriesYamlForVm } from './image-cache.js';
 import { randomBytes } from 'crypto';
-import { cachedDownload } from './cached-download.js';
-import { createHash } from 'crypto';
-import { vmImageOf, type VmImage, type VmOs } from './vm-images.js';
+import { keptVmImage } from './vm-cache.js';
+import { vmImageOf, type VmOs } from './vm-images.js';
 import { monitorRefusal } from './vm-monitor.js';
 import { keepThen, VM_FACTS_FILE } from './failure-evidence.js';
 
-const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '.vm-cache');
 const PINS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'dependencies.pins.json');
 
 export interface DisposableVm {
@@ -103,17 +101,6 @@ async function checkPrereqs(): Promise<void> {
   }
 }
 
-const ensureBaseImage = (image: VmImage): Promise<string> => cachedDownload(path.join(CACHE_DIR, image.file), async (to) => {
-  console.log(`  ⬇  Downloading ${image.file} (cached at ${CACHE_DIR} for future runs)...`);
-  await succeeded(here, { command: 'curl', args: ['-fL', '-o', to, image.url] });
-  if (image.sha256) {
-    const hash = createHash('sha256');
-    for await (const chunk of fssync.createReadStream(to)) hash.update(chunk as Buffer);
-    const sha256 = hash.digest('hex');
-    if (sha256 !== image.sha256) throw new Error(`${image.file} has sha256 ${sha256}, not the pinned ${image.sha256}`);
-  }
-});
-
 function running(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -154,7 +141,7 @@ export interface DisposableVmOptions {
 export async function createDisposableVm(name: string, options: DisposableVmOptions = {}): Promise<DisposableVm & { identity: VmIdentity }> {
   await checkPrereqs();
   const image = vmImageOf(options.os ?? 'ubuntu-22.04', JSON.parse(await fs.readFile(PINS_FILE, 'utf8')) as Parameters<typeof vmImageOf>[1]);
-  const baseImage = options.baseImage ?? await ensureBaseImage(image);
+  const baseImage = options.baseImage ?? await keptVmImage(image);
   const caches = options.imageCaches ?? true;
   if (caches) await ensureImageCaches();
 
