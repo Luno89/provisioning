@@ -11,6 +11,7 @@ import { inVm, labMachineVm, sh } from './lib/lab-root.js';
 import { holdsForNext, worldA, type WorldA } from './lib/world-a.js';
 import { LAB_DOMAIN } from './lib/release-lab.js';
 import { until, waiting } from './lib/until.js';
+import { MESH_MACHINE_MB, OTHER_MACHINE_MB } from './lib/vm-memory.js';
 import type { Waiting } from '@koala/provision';
 import { liveSteps, made, StepsFailed } from './lib/live-steps.js';
 
@@ -133,7 +134,7 @@ async function main(): Promise<void> {
   });
 
   steps.dependent('second-machine-joins', 'a second machine of the owner\'s, with no Node.js, a coding agent that speaks ACP (gemini), and Claude Code and Codex without their adapters, runs the command from their Koala\'s Machines: it joins the mesh, brings Koala\'s own Node.js, lists the agents it found without installing an adapter (--adapters none), and runs as a service that starts with the machine', async () => {
-  const machineVm = await labMachineVm(`mesh-mach-${STAMP}`, root, { memoryMB: 6144, diskGB: 20, address: MACHINE_LAN, keep, reboots: true });
+  const machineVm = await labMachineVm(`mesh-mach-${STAMP}`, root, { memoryMB: MESH_MACHINE_MB, diskGB: 20, address: MACHINE_LAN, keep, reboots: true });
   madeMachineVm = machineVm;
   await login(machineVm, 'mkdir -p ~/.aws && echo made-up-cloud-key > ~/.aws/credentials && echo made-up-note > ~/notes.txt');
   await login(machineVm, `mkdir -p ~/agents && printf '%s\\n' 'export PATH="$HOME/agents:$PATH"' >> ~/.profile`);
@@ -450,7 +451,7 @@ async function main(): Promise<void> {
   const otherUser = (JSON.parse(await headscale('users list -o json')) as Array<{ id: number; name: string }>).find((user) => user.name === OTHER_USER);
   assert.ok(otherUser, `headscale did not make ${OTHER_USER}`);
   const otherKey = (JSON.parse(await headscale(`preauthkeys create --user ${otherUser.id} --expiration 1h -o json`)) as { key: string }).key;
-  const otherVm = await labMachineVm(`mesh-other-${STAMP}`, root, { memoryMB: 2048, diskGB: 10, address: OTHER_LAN, keep });
+  const otherVm = await labMachineVm(`mesh-other-${STAMP}`, root, { memoryMB: OTHER_MACHINE_MB, diskGB: 10, address: OTHER_LAN, keep });
   await login(otherVm, `curl -fsSL https://tailscale.com/install.sh | sh >/dev/null && sudo tailscale up --login-server=${MESH} --authkey=${otherKey} --accept-dns=false`);
   const otherMeshIp = await meshIp(otherVm);
   note(`the other person's machine is ${otherMeshIp}`);

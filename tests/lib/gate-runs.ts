@@ -6,7 +6,7 @@ import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, op
 import { failedSaid, overBudgetIn, timingKept, timingSaid, WORST_SHOWN } from './run-summary.js';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { changedBesidesLedger, failedDuring, failedFilesDuring, judgeVulnerabilities, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, voidedResults, voidSaid, type InOrder, type JudgedVulnerability, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { changedBesidesLedger, failedDuring, failedFilesDuring, judgeVulnerabilities, LEDGER_FILES, memoryOfRound, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, roundsSaid, shortName, stepFailed, unmetNeeds, voidedResults, voidSaid, type InOrder, type JudgedVulnerability, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { minutesSince } from './app-image.js';
 import { gatesDir, WORLD_A_VARIABLE } from './suite-contract.js';
 import { auditFileOf, auditHolds, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
@@ -19,7 +19,7 @@ import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { endedFooter, runs } from './running-logs.js';
 import { showGrowing } from './show-growing.js';
 import { MEASURED_STACK } from './e2e-env.js';
-import { refuseWithoutRoom } from '../tiers/room.js';
+import { MemoryShortError, refuseWithoutRoom, roomInMemory } from '../tiers/room.js';
 import { GATE_BRANCH, GATE_FAILURES } from '../tiers/stuck-verdicts.js';
 import { saidBeside, STOP_AT_FIRST } from './at-once.js';
 import { watchQuiet } from './quiet-watch.js';
@@ -439,6 +439,16 @@ async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: 
 
 export const VM_LOGS = 'tests/.vm-logs';
 
+export async function ranRound(round: readonly RoundEntry[], room: (purpose: string, needsMB: number) => Promise<void>, run: (entry: RoundEntry) => Promise<RoundResult[]>): Promise<RoundResult[]> {
+  try {
+    await room(roundsSaid([round]), memoryOfRound(round));
+  } catch (err) {
+    if (!(err instanceof MemoryShortError)) throw err;
+    return round.flatMap((entry) => entry.steps.map((step) => ({ step, passed: false, minutes: 0, seconds: 0, log: '', notRun: err.message })));
+  }
+  return (await Promise.all(round.map(run))).flat();
+}
+
 export async function runRounds(repo: string, commit: string, rounds: readonly RoundEntry[][], env: Record<string, string>, onResult: (result: RoundResult) => void = () => undefined): Promise<RoundResult[]> {
   refuseWithoutRoom(repo, Math.max(1, ...rounds.map((round) => round.length)), true);
   const logs = join(repo, VM_LOGS);
@@ -448,9 +458,9 @@ export async function runRounds(repo: string, commit: string, rounds: readonly R
   for (const [index, round] of rounds.entries()) {
     if (runs.stoppedBy()) break;
     console.log(`\n━━ round ${index + 1}/${rounds.length}: ${round.map((entry) => entry.steps.map((step) => step.name).join(' → ')).join(' · ')}`);
-    const ended = (await Promise.all(round.map((entry) => (entry.world === undefined
+    const ended = await ranRound(round, roomInMemory, (entry) => (entry.world === undefined
       ? Promise.all(entry.steps.map((step) => runLogged(repo, commit, step, env, logOf(step.script))))
-      : runInWorld(repo, commit, entry, env, logOf))))).flat();
+      : runInWorld(repo, commit, entry, env, logOf)));
     const moved = checkoutMoved(repo, commit);
     if (moved) throw new Error(`${moved} while round ${index + 1} ran, so what it tested is not this commit; run it again once the checkout is back`);
     const finished: RoundResult[] = voidedResults(ended, changedNow(repo));
