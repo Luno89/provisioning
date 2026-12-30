@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Koala: your own Koala on your own machines (mockup, sample content)</title>
+<meta name="description" content="Koala deploys apps and model servers on computers you own, and runs agents that work on your projects there.">
+<style>
+:root{
+  --bark-900:#171a17;--bark-800:#1e221e;--bark-700:#2a2f2a;--bark-600:#3b423b;
+  --leaf:#65a30d;--leaf-light:#84cc16;--leaf-stem:#4d7c0f;
+  --fur:#9ca3af;--fur-dark:#6b7280;--ear:#cc9999;
+  --text:#e5e7eb;--soft:#a3aab0;--faint:#8a9297;
+  --warn:#fbbf24;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bark-900);color:var(--text);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+a{color:#bfe38a;text-underline-offset:3px}
+a:focus-visible,.btn:focus-visible{outline:2px solid var(--leaf-light);outline-offset:3px;border-radius:4px}
+h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}
+ul,ol{list-style:none}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:12px;top:44px;background:var(--bark-800);padding:8px 12px;z-index:3}
+
+.rig{background:#2b2413;border-bottom:1px solid #6b5a1e;color:#f5e6b3;font-size:13px;padding:7px 16px;text-align:center}
+.rig b{color:#fff3c4}
+
+.wrap{max-width:1080px;margin:0 auto;padding:0 28px}
+.top{display:flex;align-items:center;gap:26px;padding-top:18px;padding-bottom:18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;color:var(--text);text-decoration:none}
+.top nav{display:flex;gap:22px;margin-left:auto;font-size:15px}
+.top nav a{color:var(--soft);text-decoration:none}
+.top nav a:hover{color:var(--text);text-decoration:underline}
+.btn{display:inline-block;border:1px solid var(--bark-600);border-radius:8px;padding:9px 16px;font-size:15px;font-weight:600;color:var(--text);text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--bark-700)}
+.btn.primary{background:var(--leaf-stem);border-color:var(--leaf-stem);color:#fff}
+.btn.primary:hover{background:#5a8f12}
+.btn.big{padding:13px 22px;font-size:17px}
+
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:40px;align-items:center;padding-top:54px;padding-bottom:70px}
+.hero h1{font-size:clamp(38px,5.4vw,64px);line-height:1.04;letter-spacing:-.025em;font-weight:760;text-wrap:balance}
+.hero .lede{margin-top:22px;font-size:20px;line-height:1.5;color:#cfd5d1;max-width:34em}
+.acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:30px}
+.hero .fine{margin-top:14px;font-size:14.5px;color:var(--soft);max-width:36em}
+.tree{width:100%;height:auto;display:block}
+.tree text{font:600 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.tree .cap{font-weight:400;font-size:14px;fill:var(--soft)}
+
+.band{border-top:1px solid var(--bark-700)}
+.band>.wrap{padding-top:64px;padding-bottom:64px}
+.one{font-size:clamp(22px,2.7vw,30px);line-height:1.35;font-weight:500;max-width:27em;text-wrap:pretty}
+h2{font-size:clamp(26px,3.2vw,36px);line-height:1.15;letter-spacing:-.015em;font-weight:720;margin-bottom:10px}
+.sub{color:var(--soft);max-width:38em;margin-bottom:34px}
+
+.does{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:56px}
+.does>div{padding:24px 0;border-top:1px solid var(--bark-600)}
+.does h3{font-size:20px;font-weight:680;margin-bottom:6px}
+.does p{color:#c3c9c5;max-width:30em}
+
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding-top:52px}
+.steps li::before{content:counter(s);position:absolute;top:0;left:0;width:36px;height:36px;border-radius:50%;background:var(--leaf-stem);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+.steps li::after{content:"";position:absolute;top:18px;left:48px;right:-22px;border-top:1px dashed var(--bark-600)}
+.steps li:last-child::after{display:none}
+.steps h3{font-size:19px;font-weight:680;margin-bottom:6px}
+.steps p{color:#c3c9c5;font-size:16px}
+.cmd{margin-top:14px;background:#0f110f;border:1px solid var(--bark-600);border-radius:8px;padding:10px 12px;font:13.5px/1.4 ui-monospace,Menlo,Consolas,monospace;color:var(--soft);overflow-wrap:anywhere}
+
+.shot{margin-top:46px;border:2px dashed var(--bark-600);border-radius:14px;aspect-ratio:16/8.2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:24px;color:var(--soft);background:repeating-linear-gradient(135deg,transparent 0 18px,rgba(255,255,255,.018) 18px 36px)}
+.shot b{color:var(--text);font-size:18px}
+
+.runs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:18px 40px;align-items:baseline}
+.runs dt{color:var(--soft);font-size:16px;padding-top:18px;border-top:1px solid var(--bark-600)}
+.runs dd{font-size:clamp(20px,2.4vw,27px);font-weight:600;line-height:1.4;padding-top:14px;border-top:1px solid var(--bark-600)}
+.runs dd span{color:var(--faint);font-weight:400}
+.runs .more{font-size:16px;font-weight:400;color:var(--soft)}
+
+.plain{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.plain>div{border:1px solid var(--bark-600);border-radius:12px;padding:26px;background:var(--bark-800)}
+.plain>div.need{border-color:#713f12;background:#221c10}
+.plain h3{font-size:20px;font-weight:680;margin-bottom:12px}
+.plain li{position:relative;padding-left:22px;margin-top:9px;color:#d2d7d3;font-size:16px}
+.plain li::before{content:"";position:absolute;left:2px;top:.62em;width:8px;height:8px;border-radius:50%;background:var(--leaf)}
+.plain .need li::before{background:var(--warn)}
+
+.last{text-align:left;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between}
+.last h2{margin:0;max-width:16em}
+footer{border-top:1px solid var(--bark-700);color:var(--soft);font-size:14.5px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;padding-top:26px;padding-bottom:40px}
+footer .links{display:flex;flex-wrap:wrap;gap:8px 22px;margin-left:auto}
+footer a{color:var(--soft)}
+
+@media (max-width:860px){
+  body{font-size:16px}
+  .wrap{padding:0 20px}
+  .top nav{display:none}
+  .top .btn{margin-left:auto}
+  .hero{grid-template-columns:minmax(0,1fr);gap:30px;padding-top:30px;padding-bottom:46px}
+  .hero .lede{font-size:18px}
+  .band>.wrap{padding-top:46px;padding-bottom:46px}
+  .does,.plain,.runs{grid-template-columns:minmax(0,1fr)}
+  .runs{gap:0}
+  .runs dd{border-top:0;padding-top:4px;padding-bottom:18px}
+  .steps{grid-template-columns:minmax(0,1fr);gap:0}
+  .steps li{padding:0 0 30px 54px}
+  .steps li::after{top:42px;bottom:6px;left:18px;right:auto;border-top:0;border-left:1px dashed var(--bark-600)}
+  .shot{aspect-ratio:4/3}
+  .acts .btn{flex:1 1 auto;text-align:center}
+  footer .links{margin-left:0}
+}
+</style>
+</head>
+<body>
+<div class="rig" role="note"><b>Mockup. Sample content.</b> A proposal for the page a signed-out visitor sees at root. Nothing here is built.</div>
+<a class="skip" href="#main">Skip to what Koala is</a>
+
+<header class="wrap top">
+  <a class="brand" href="#" aria-label="Koala, front page">
+    <svg width="34" height="34" viewBox="0 0 100 100" aria-hidden="true"><circle cx="22" cy="30" r="16" fill="#6b7280"/><circle cx="22" cy="30" r="9" fill="#cc9999" opacity=".6"/><circle cx="78" cy="30" r="16" fill="#6b7280"/><circle cx="78" cy="30" r="9" fill="#cc9999" opacity=".6"/><ellipse cx="50" cy="52" rx="30" ry="28" fill="#9ca3af"/><ellipse cx="39" cy="47" rx="4" ry="5" fill="#1f2937"/><ellipse cx="61" cy="47" rx="4" ry="5" fill="#1f2937"/><ellipse cx="50" cy="60" rx="11" ry="8" fill="#374151"/><path d="M 43 70 Q 50 75 57 70" stroke="#374151" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    Koala
+  </a>
+  <nav aria-label="On this page">
+    <a href="#does">What it does</a>
+    <a href="#how">How it works</a>
+    <a href="#runs">What you can run</a>
+    <a href="#need">What you need</a>
+  </nav>
+  <a class="btn" href="#">Sign in</a>
+</header>
+
+<main id="main">
+<section class="wrap hero">
+  <div>
+    <h1>Your own Koala, on your own machines.</h1>
+    <p class="lede">Koala deploys apps and model servers on computers you own, and runs agents that work on your projects there.</p>
+    <div class="acts">
+      <a class="btn primary big" href="#">Create your account</a>
+      <a class="btn big" href="#">Sign in</a>
+    </div>
+    <p class="fine">Accounts are by invite for now: have your invite code ready. Already have an account? Sign in and Koala takes you to your own.</p>
+  </div>
+  <figure>
+    <svg class="tree" viewBox="0 0 470 372" role="img" aria-labelledby="tree-t tree-d">
+      <title id="tree-t">How Koala is laid out</title>
+      <desc id="tree-d">A tree. The trunk is root, which holds your account and signs you in. Two branches are two of your machines: a desktop with GPUs carrying vLLM and Open WebUI, and a laptop carrying Nextcloud and Audiobookshelf. A koala sits on the first branch.</desc>
+      <rect x="404" y="0" width="52" height="372" rx="10" fill="#2a2f2a"/>
+      <path d="M414 24v60M448 250v96" stroke="#3b423b" stroke-width="2" stroke-linecap="round"/>
+      <path d="M410 156 C 320 150 220 164 60 148" stroke="#3b423b" stroke-width="15" stroke-linecap="round" fill="none"/>
+      <path d="M410 300 C 330 296 240 306 110 294" stroke="#3b423b" stroke-width="13" stroke-linecap="round" fill="none"/>
+
+      <g transform="translate(296 52)">
+        <svg width="104" height="104" viewBox="0 0 100 100"><circle cx="22" cy="30" r="16" fill="#6b7280"/><circle cx="22" cy="30" r="9" fill="#cc9999" opacity=".6"/><circle cx="78" cy="30" r="16" fill="#6b7280"/><circle cx="78" cy="30" r="9" fill="#cc9999" opacity=".6"/><ellipse cx="50" cy="52" rx="30" ry="28" fill="#9ca3af"/><ellipse cx="39" cy="47" rx="4" ry="5" fill="#1f2937"/><ellipse cx="61" cy="47" rx="4" ry="5" fill="#1f2937"/><ellipse cx="50" cy="60" rx="11" ry="8" fill="#374151"/><path d="M 43 70 Q 50 75 57 70" stroke="#374151" stroke-width="2" fill="none" stroke-linecap="round"/><ellipse cx="50" cy="90" rx="24" ry="12" fill="#9ca3af"/><ellipse cx="34" cy="97" rx="9" ry="5" fill="#6b7280"/><ellipse cx="66" cy="97" rx="9" ry="5" fill="#6b7280"/></svg>
+      </g>
+
+      <path d="M112 150 Q 104 124 92 112" stroke="#4d7c0f" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <rect x="34" y="78" width="104" height="36" rx="18" fill="#4d7c0f"/>
+      <text x="86" y="101" text-anchor="middle" fill="#fff">vLLM</text>
+      <path d="M214 158 Q 214 126 208 110" stroke="#4d7c0f" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <rect x="150" y="74" width="132" height="36" rx="18" fill="#4d7c0f"/>
+      <text x="216" y="97" text-anchor="middle" fill="#fff">Open WebUI</text>
+      <text class="cap" x="60" y="188">Your desktop, with GPUs</text>
+
+      <path d="M166 296 Q 160 268 150 258" stroke="#4d7c0f" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <rect x="84" y="222" width="124" height="36" rx="18" fill="#4d7c0f"/>
+      <text x="146" y="245" text-anchor="middle" fill="#fff">Nextcloud</text>
+      <path d="M300 300 Q 300 270 296 258" stroke="#4d7c0f" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <rect x="220" y="222" width="160" height="36" rx="18" fill="#4d7c0f"/>
+      <text x="300" y="245" text-anchor="middle" fill="#fff">Audiobookshelf</text>
+      <text class="cap" x="110" y="334">Your laptop, no GPU</text>
+
+      <text class="cap" x="435" y="186" text-anchor="middle" transform="rotate(-90 435 186)" style="font-size:15px;fill:#cfd5d1">Root: your account and sign-in</text>
+    </svg>
+  </figure>
+</section>
+
+<section class="band" aria-label="What Koala is">
+  <div class="wrap">
+    <p class="one">Koala turns the computers you already have into one place to run your apps, your own AI models and the agents that build things for you, behind a single sign-in.</p>
+  </div>
+</section>
+
+<section class="band" id="does">
+  <div class="wrap">
+    <h2>What it does</h2>
+    <p class="sub">Four things, each on your own hardware.</p>
+    <div class="does">
+      <div><h3>Deploys apps for you</h3><p>Pick an app, pick a machine, and Koala sets it up and gives it an address. Odoo, WordPress, Nextcloud, Audiobookshelf, Open WebUI and others.</p></div>
+      <div><h3>Runs your own models</h3><p>Deploy a model server, vLLM or TabbyAPI, on a machine’s GPUs and chat with a model that runs on your hardware.</p></div>
+      <div><h3>Puts agents to work on your projects</h3><p>Hand software work to agents that plan it, build it in a sandbox and have it judged before it counts. The coding agents on your machine can join in: Claude Code, Codex, Gemini, Antigravity and Goose.</p></div>
+      <div><h3>Lets you bring people in</h3><p>Invite someone to a project by email, or share a single app with them. They sign in and reach only what you shared.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="sub">Three steps from an account to people working with you.</p>
+    <ol class="steps">
+      <li><h3>Add a machine</h3><p>Run one command on a computer you own, as yourself. It joins your account by dialling outward, so a computer behind your home router needs no port forwarding.</p><div class="cmd" aria-label="Sample: the join command your account shows you">the join command your account shows you</div></li>
+      <li><h3>Sign in once</h3><p>Root holds your account and signs you in to your Koala and to the apps you deploy. Your Koala itself runs on your machine, which starts when something runs on it and stops when idle.</p></li>
+      <li><h3>Invite collaborators</h3><p>Invite people to a project by email. They get an account, sign in to your Koala and see only the projects they are on.</p></li>
+    </ol>
+    <div class="shot" role="img" aria-label="Placeholder for a screenshot of the real app">
+      <b>Screenshot placeholder</b>
+      <span>A real screenshot of Koala goes here: a project with its agents at work.</span>
+      <span>Not drawn, so nothing on this page pretends to be the app.</span>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="runs">
+  <div class="wrap">
+    <h2>What you can run</h2>
+    <p class="sub">Each of these is deployed by Koala onto a machine you pick.</p>
+    <dl class="runs">
+      <dt>Model servers, on your GPUs</dt>
+      <dd>vLLM <span>/</span> TabbyAPI</dd>
+      <dt>Apps</dt>
+      <dd>Odoo <span>/</span> WordPress <span>/</span> Nextcloud <span>/</span> Audiobookshelf <span>/</span> Open WebUI <span class="more">and others</span></dd>
+      <dt>Coding agents, on your machine</dt>
+      <dd>Claude Code <span>/</span> Codex <span>/</span> Gemini <span>/</span> Antigravity <span>/</span> Goose</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="band" id="need">
+  <div class="wrap">
+    <h2>What you need, and what Koala is not</h2>
+    <p class="sub">Said plainly, so you know before you start.</p>
+    <div class="plain">
+      <div>
+        <h3>What you need</h3>
+        <ul>
+          <li>A computer of your own to add as a machine.</li>
+          <li>Linux on it: the Fedora and RedHat families, Debian or Ubuntu.</li>
+          <li>For model servers, a GPU. Without one, a machine still runs apps.</li>
+          <li>An invite code to create your account.</li>
+        </ul>
+      </div>
+      <div class="need">
+        <h3>What Koala is not</h3>
+        <ul>
+          <li>Not somewhere else’s computers: your apps, models and agents run on machines you add.</li>
+          <li>Not always on by itself: when a machine is off, what runs on it is off.</li>
+          <li>Not open to everyone yet: accounts are by invite.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap last">
+    <h2>Have an invite? Start with one machine.</h2>
+    <div class="acts" style="margin:0">
+      <a class="btn primary big" href="#">Create your account</a>
+      <a class="btn big" href="#">Sign in</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Koala</span>
+    <span>This page sets no cookies and loads nothing from anyone else: no trackers, no outside fonts.</span>
+    <span class="links"><a href="#">Sign in</a><a href="#">Create your account</a></span>
+  </div>
+</footer>
+</body>
+</html>

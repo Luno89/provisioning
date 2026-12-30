@@ -712,6 +712,16 @@ export const DECISIONS: Decision[] = [
     reading: 'MinIO is the instance\'s object store, as Mongo is its record store: the instance chart runs it beside Mongo in the instance\'s namespace, reached only by the instance\'s own pods by its service name, its console not exposed, its credentials made by the chart. Every file the person or Koala keeps (uploads, attachments, a story\'s files, run artifacts) is there; code, and what agents write while they work, is in Gitea, since agents writing at once are merged by git. Files are not kept as plain files in a person\'s folder: a project whose content was a folder on the person\'s computer becomes an ordinary project. Neither Mongo nor MinIO has a size limit by default; the pool keeps its 10 GB for files. A MinIO someone deploys is an app like any other. A finished deliverable also landing in Files is a later feature, not decided.',
   },
   {
+    id: 'file-store-maintained',
+    subject: 'Koala\'s own file store is something still maintained, so MinIO is replaced',
+    terms: ['minio', 'file store', 'object store', 'maintained', 'garage', 'seaweedfs'],
+    words: [
+      { at: '2026-12-20T08:08', text: 'is there an alternative? we should probably not be using something that isn\'t maintained' },
+      { at: '2026-12-20T08:56', text: 'yeah lets plan to use Garage as long as its safe and maintained' },
+    ],
+    reading: 'MinIO\'s community repository is archived, so the instance\'s file store moves to Garage; until then Koala runs the community fork\'s current release. Garage is kept on two conditions, each checked rather than assumed: safe, meaning the S3 suite passes against the pinned Garage image for every operation and failure mode Koala relies on and its known advisories at that version are reviewed; and maintained, meaning recent releases, active maintainers and answered security advisories, recorded with sources when the pin is taken and checked again at every bump. If Garage fails either, SeaweedFS is run through the same suite and the choice goes back to the owner. How existing instances\' files move is docs/plans/file-store.md, its other questions still open. Everything else in instance-stores holds: records in Mongo, code in Gitea, every other file in the instance\'s one file store.',
+  },
+  {
     id: 'outside-dependencies',
     subject: 'Every outside dependency goes through one layer that says when it is down, and work that can wait for it waits',
     terms: ['dependency', 'dependencies', 'down', 'retry', 'timeout', 'connect', 'fallback'],
@@ -1835,5 +1845,33 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-30T22:34', answering: 'Should the soak refuse on a computer where the memory watchdog isn\'t running?', text: 'I wouldn\'t refuse outright no, just have it try we should be able to start if from a super small process that just records? did you not do that?' },
     ],
     reading: 'The soak runs in a memory group of its own, from a terminal and from the nightly timer alike, so a shortage ends the soak and not the terminal it was started from. A small process outside that group starts it, waits for it and records on the commit how it ended, and the next soak of that commit says so when it was cut short. Where the memory watchdog is not running the soak says so and runs. Where the person has no systemd session to make the group with, it still refuses with the reason, until the owner says otherwise.',
+  },
+  {
+    id: 'koala-cli',
+    subject: 'A CLI a person downloads to use their Koala from the terminal',
+    terms: ['cli', 'command line', 'terminal', 'download'],
+    words: [
+      { at: '2026-12-23T20:10', text: 'Lets plan out a cli for this project, I would like users to be able to down load a cli and be able to use their koala' },
+      { at: '2026-12-23T20:39', text: 'yeah we can start a new branch and work on that' },
+    ],
+    reading: 'A person downloads the Koala CLI — an npm package, or a single checked binary from a signed release — and signs in to root with their own sign-in, through a browser on the same machine or with a user code where there is no browser. The CLI keeps the person\'s root tokens and, for one Koala at a time, asks root for a short token for a Koala the person is admitted to (the owner of it, or a share on it). The Koala holds the CLI\'s requests the way it holds the browser\'s: through the permissions table and the collaborator\'s route list, so a collaborator\'s CLI reaches what their share allows and nothing else, and a revocation is felt at the next request, not the token\'s expiry. The CLI is a client of Koala\'s existing APIs, not an agent: it makes no clusters, runs no workflows, holds no kubeconfig and is not the machine\'s agent, and it reaches a Koala only through the Koala\'s own address. The audit, the design and the steps, signed off 2026-12-23, are docs/plans/koala-cli.md.',
+  },
+  {
+    id: 'project-is-a-place',
+    subject: 'The web app\'s redesign: a project is where its people, Koala and its work are together',
+    terms: ['redesign', 'front end', 'reactions', 'gifs', 'voice', 'epics', 'agile', 'sprints', 'mock ups'],
+    words: [
+      { at: '2026-12-27T18:40', text: 'No we don\'t have any live users' },
+      { at: '2026-12-28T05:30', text: 'I think you should do an audit of the front end as well, Its kinda weird the way its all divided up right now. I\'m going to bed but if you can do some real deep research and then sub agent out to fable for a redesign of the how everything works now that would be great.' },
+      { at: '2026-12-28T13:16', text: 'Hummm I think the colaboration aspect should be more prominent as part of the redesign' },
+      { at: '2026-12-28T13:18', text: 'I think your missing some of the point with having the project have chat context with it' },
+      { at: '2026-12-28T13:18', text: 'looking at the origins of slack and the reasons discord is so previlant would be good' },
+      { at: '2026-12-28T13:24', text: 'I think some chat features like gifs and reactions are some of the most important espects of work communication, every major chat implementation has them' },
+      { at: '2026-12-28T13:24', text: 'we can table voice but I wouldn\'t exclude it outright' },
+      { at: '2026-12-28T13:26', text: 'but some jira like features with epics and some agile concepts would be good as well' },
+      { at: '2026-12-28T13:30', text: 'I maybe some ui design features as well? kinda like what we\'re doing now? like enable koala to do show preview mock ups?' },
+      { at: '2026-12-28T13:41', text: 'not sure we really need sprints I don\'t really like them' },
+    ],
+    reading: 'What the owner said of the redesign in docs/plans/frontend-structure.md while it was a proposal, before saying yes to building the whole mockup (see redesign-first-part-before-release): collaboration is prominent in a project, whose talk carries the project\'s context; reactions and gifs belong in that talk; voice is tabled, not excluded; the plan side has epics and agile concepts, without sprints; and Koala can show mockups to preview a design. With no live users, an address the redesign moves needs no redirect until the first release.',
   },
 ];
