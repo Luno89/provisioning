@@ -11,13 +11,14 @@ export function useStoryChats({ conversations, reading }: { conversations: ChatC
 } {
   const onStories = conversations.some((conversation) => conversation.kind === 'item' && Boolean(conversation.leafId));
   const leavesRead = useQuery({ queryKey: groveKeys.leaves(), queryFn: listLeaves, staleTime: 30_000, enabled: reading && onStories });
+  const stories = leavesRead.data;
   return {
     unread: unreadOf({ stories: leavesRead }),
     placeOf: (conversationId) => {
       const conversation = conversations.find((one) => one.id === conversationId);
       if (conversation?.kind !== 'item') return { at: 'chat' };
-      if (conversation.leafId && !leavesRead.data) return { at: 'unknown' };
-      const address = itemChatAddress(conversation, leavesRead.data ?? []);
+      if (conversation.leafId && !stories) return { at: 'unknown' };
+      const address = itemChatAddress(conversation, stories ?? []);
       return address ? { at: 'story', address } : { at: 'chat' };
     },
   };

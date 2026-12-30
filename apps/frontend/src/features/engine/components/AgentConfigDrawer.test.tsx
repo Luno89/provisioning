@@ -125,6 +125,15 @@ describe('AgentConfigDrawer', () => {
     expect(await screen.findByText('Claude Code · desk')).toBeInTheDocument();
   });
 
+  it.each(['open Agents', 'Open on Agents'])('closes and leads to Agents on "%s", choosing no agent on the way', async (way) => {
+    window.history.replaceState(null, '', '#/chat');
+    const { onSelectAgent, onClose } = renderDrawer({ selectedAgentSlug: 'heron' });
+    fireEvent.click(await screen.findByRole('button', { name: way }));
+    expect(window.location.hash).toBe('#/agents');
+    expect(onClose).toHaveBeenCalled();
+    expect(onSelectAgent).not.toHaveBeenCalled();
+  });
+
   it('commits the drafted agent and closes', async () => {
     const { onSelectAgent, onClose } = renderDrawer({ selectedAgentSlug: 'koala' });
 
