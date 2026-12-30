@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { KUBE_TOOLS } from '@koala/provision';
+import { CONTACTS_NOBODY } from 'cdktf-infra/contacts-nobody';
 import { nodeProcesses, nodeRunner, nodeStreams } from '../../platform/index.js';
 import { stateLockName } from '../lib/terraform-state.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
@@ -25,7 +26,7 @@ const stack = (slow: boolean) => JSON.stringify({
   resource: { terraform_data: { thing: { input: 'one', ...(slow ? { provisioner: [{ 'local-exec': { command: 'sleep 600' } }] } : {}) } } },
 });
 
-const env = { PATH: process.env.PATH, HOME: process.env.HOME, TF_IN_AUTOMATION: 'true', CHECKPOINT_DISABLE: '1' };
+const env = { PATH: process.env.PATH, HOME: process.env.HOME, TF_IN_AUTOMATION: 'true', ...CONTACTS_NOBODY };
 const terraform = (args: string[]) => nodeRunner.run({ command: TERRAFORM, args: [...args, '-no-color'], cwd: work, env });
 const leaseHolder = async (): Promise<string> => {
   const read = await access.kubectl(target, ['get', 'lease', stateLockName(STACK), '-n', NAMESPACE, '--ignore-not-found', '-o', 'jsonpath={.spec.holderIdentity}']);

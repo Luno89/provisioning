@@ -97,6 +97,7 @@ const hclList = (items: readonly string[]): string => `[${items.map((item) => JS
 
 export function terraformCliConfig(mirror: string): string {
   return [
+    'disable_checkpoint = true',
     'provider_installation {',
     '  filesystem_mirror {',
     `    path    = ${JSON.stringify(mirror)}`,
