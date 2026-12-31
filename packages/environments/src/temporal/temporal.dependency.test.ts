@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Client, Connection } from '@temporalio/client';
+import { Client, type Connection } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import { describe, expect, it } from 'vitest';
 import { readyNamespace } from '@koala/engine-core/temporal-setup';
 import { temporalServerExecutable } from '@koala/engine-core/testing/shared';
+import { connectionTo } from '@koala/engine-core/testing/temporal';
 import { localCommands, removeSteps, runSteps } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import { alive } from '../run.js';
@@ -30,7 +31,7 @@ async function stepFor(place?: Partial<TemporalProcessPlace>) {
 }
 
 async function on<T>(address: string, ask: (connection: Connection) => Promise<T>, ca?: string): Promise<T> {
-  const connection = await Connection.connect({ address, ...(ca ? { tls: { serverRootCACertificate: Buffer.from(ca) } } : {}) });
+  const connection = await connectionTo(address, ca ? { tls: { serverRootCACertificate: Buffer.from(ca) } } : {});
   try {
     return await ask(connection);
   } finally {

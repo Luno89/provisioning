@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bytes } from '@koala/provision';
+import { dockerUsage } from './docker-usage.js';
 import { said } from './processes.js';
 import { MAIN } from './worktree-sweep.js';
 
@@ -87,7 +88,7 @@ export function cacheReport(swept: SweptCache, dryRun: boolean): string[] {
   ];
 }
 
-export const cacheRecords = async (): Promise<CacheRecord[]> => cacheRecordsIn(await said('docker', 'system', 'df', '-v', '--format', '{{json .BuildCache}}'));
+export const cacheRecords = async (): Promise<CacheRecord[]> => cacheRecordsIn(await dockerUsage(['-v', '--format', '{{json .BuildCache}}']));
 
 export async function forgetSteps(records: readonly CacheRecord[]): Promise<void> {
   for (const one of records) await said('docker', 'buildx', 'prune', '--force', '--all', '--filter', `id=${one.id}`);

@@ -1,6 +1,5 @@
-import { Connection } from '@temporalio/client';
 import { createClient } from '@koala/engine-core/temporal';
-import { testPayloads } from '@koala/engine-core/testing/temporal';
+import { connectionTo, testPayloads } from '@koala/engine-core/testing/temporal';
 import { describe, expect, inject, it } from 'vitest';
 import { startedFor } from '../platform/lib/workflow-owner.js';
 import { testDatabaseStamp } from '../platform/lib/test-database.js';
@@ -11,7 +10,7 @@ describe('a Temporal namespace for one test file', () => {
     const first = await freshNamespace();
     const second = await freshNamespace();
     expect(first.namespace).not.toBe(second.namespace);
-    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const connection = await connectionTo(inject('temporalAddress'));
     const payloads = testPayloads();
     const client = createClient({ connection, namespace: first.namespace, payloads });
     await client.workflow.start('nothing', { taskQueue: 'nowhere', workflowId: 'owned', args: [], ...startedFor('bo') });

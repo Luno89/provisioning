@@ -9,6 +9,7 @@ import { bytes, freeAt, localCommands, roomStep, runSteps, StepFailed, terminalR
 import { IMAGE_BUILD_NEEDS, RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
 import { DISK_TESTS } from '@koala/environments';
 import { RUN_VARIABLE } from '@koala/environments/run';
+import { askedThrough, dockerUsage } from '../lib/docker-usage.js';
 import { locked } from '../lib/file-lock.js';
 import { computerNow, givenBack, largestUsers, type Computer } from '../lib/memory.js';
 import { dropWaiting, keepWaiting, memoryWaits, runsDir } from '../lib/test-runs.js';
@@ -47,7 +48,7 @@ export async function dockerRooms(commands: CommandRunner, purpose: string, need
   const found = (await Promise.all(clusters.map(async (one) => ({ ...one, place: await at(one.path) })))).flatMap(({ place, ...one }) => (place === undefined ? [] : [{ ...one, place }]));
   const left = (place: Place): number => Math.ceil(place.size * PODS_STOP_UNDER);
   const reserve = found.some(({ place }) => place.device === images.device) ? left(images) : 0;
-  const using = async (): Promise<string> => (await saidBy(commands, 'docker', 'system', 'df', '--format', '{{.Type}} ({{.Size}})')).split('\n').join(', ');
+  const using = async (): Promise<string> => (await dockerUsage(['--format', '{{.Type}} ({{.Size}})'], askedThrough(commands))).split('\n').join(', ');
   const step = (path: string, place: Place, asks: string, amount: number): Promise<Step<RoomContext>> =>
     roomStep({ id: `room-${path}`, for: asks, path, needs: amount, free: async () => (await at(path) ?? place).free, using, frees: SWEEP_COMMAND });
   return Promise.all([

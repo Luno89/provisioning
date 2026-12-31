@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { dockerContext } from './bootstrap-inputs.js';
+import { dockerUsage } from './docker-usage.js';
 import { locked, running } from './file-lock.js';
 import { dockerSaid as docker, here } from './processes.js';
 import { readRehearsedRoot } from './rehearsed-root.js';
@@ -179,14 +180,14 @@ export async function usedTags(repo: string, marks: Marks = KOALA, forget = fals
 }
 
 async function taken(): Promise<string> {
-  const listed = await docker('system', 'df', '--format', '{{.Type}}\t{{.Size}}');
+  const listed = await dockerUsage(['--format', '{{.Type}}\t{{.Size}}']);
   const images = listed.split('\n').find((line) => line.startsWith('Images\t'));
   if (images === undefined) throw new Error(`docker system df named no images: ${listed}`);
   return images.split('\t')[1]!;
 }
 
 async function sizesOf(): Promise<Record<string, string>> {
-  const listed = JSON.parse(await docker('system', 'df', '-v', '--format', '{{json .Images}}')) as { ID: string; Repository: string; Tag: string; UniqueSize: string }[];
+  const listed = JSON.parse(await dockerUsage(['-v', '--format', '{{json .Images}}'])) as { ID: string; Repository: string; Tag: string; UniqueSize: string }[];
   return Object.fromEntries(listed.flatMap((one) => [[one.ID, one.UniqueSize], [`${one.Repository}:${one.Tag}`, one.UniqueSize]]));
 }
 

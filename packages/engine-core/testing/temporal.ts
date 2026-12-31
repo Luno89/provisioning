@@ -6,9 +6,12 @@ import { TestWorkflowEnvironment, TimeSkippingWorkflowClient } from '@temporalio
 import { bundleWorkflowCode, type Worker, type WorkflowBundle } from '@temporalio/worker';
 import { inject } from 'vitest';
 import type { BlobReach, SecretKey, StoredBlob } from '../src/payload-codec.js';
-import { temporalTestServerExecutable } from './shared.js';
+import { timeSkippingServer } from '@koala/environments/testing/time-skipping-server';
 import { untilFound, waiting } from '../src/probed.js';
 import { createClient, createWorker, payloadConverter, type KoalaClientOptions, type KoalaWorkerOptions, type TemporalPayloads } from '../src/temporal.js';
+import { connected } from './temporal-connection.js';
+
+export { connectionTo } from './temporal-connection.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -56,12 +59,25 @@ export interface TemporalAt {
 
 export async function temporalAt(address: string = inject('temporalAddress'), at: TemporalAt = {}): Promise<TestTemporal> {
   const payloads = at.payloads ?? testPayloads();
-  const env = await TestWorkflowEnvironment.createFromExistingServer({ address, ...(at.namespace ? { namespace: at.namespace } : {}), ...sealing(payloads) });
+  const env = await connected(address, () => TestWorkflowEnvironment.createFromExistingServer({ address, ...(at.namespace ? { namespace: at.namespace } : {}), ...sealing(payloads) }));
   return carrying(env, payloads);
 }
 
+type SkippingTimeOnAServer = { server: { type: 'existing' }; supportsTimeSkipping: true; address: string } & ReturnType<typeof sealing>;
+
+const skippingTimeOn = TestWorkflowEnvironment as unknown as { create(options: SkippingTimeOnAServer): Promise<TestWorkflowEnvironment> };
+
 export async function timeSkippingTemporal(payloads: TemporalPayloads = testPayloads()): Promise<TestTemporal> {
-  const env = await TestWorkflowEnvironment.createTimeSkipping({ server: { executable: temporalTestServerExecutable() }, ...sealing(payloads) });
+  const server = await timeSkippingServer();
+  const env = await connected(server.address, () => skippingTimeOn.create({ server: { type: 'existing' }, supportsTimeSkipping: true, address: server.address, ...sealing(payloads) })).catch(async (failure: unknown) => {
+    await server.remove();
+    throw failure;
+  });
+  const disconnect = env.teardown.bind(env);
+  env.teardown = async () => {
+    await disconnect();
+    await server.remove();
+  };
   return carrying(env, payloads);
 }
 
