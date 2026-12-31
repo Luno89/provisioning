@@ -16,6 +16,14 @@ export class EdgeRevocations {
     await this.db.instances.oidcUpsert('EdgeRevokedClient', clientId, { at: this.now() }, EDGE_REVOCATION_TTL_SECONDS);
   }
 
+  async recordSignInEnded(signIn: string): Promise<void> {
+    await this.db.instances.oidcUpsert('EdgeEndedSignIn', signIn, { at: this.now() }, EDGE_REVOCATION_TTL_SECONDS);
+  }
+
+  async signInEnded(signIn: string): Promise<boolean> {
+    return (await this.db.instances.oidcFind('EdgeEndedSignIn', signIn)) !== undefined;
+  }
+
   async isClientRevoked(clientId: string): Promise<boolean> {
     return (await this.db.instances.oidcFind('EdgeRevokedClient', clientId)) !== undefined;
   }

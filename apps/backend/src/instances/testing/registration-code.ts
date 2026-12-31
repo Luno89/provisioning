@@ -15,7 +15,7 @@ type RootDb = Pick<Database, 'instances' | 'accounts' | 'machines'>;
 const REGISTRATION_DATA = createHash('sha256').update('a-provider-that-only-makes-a-registration-code').digest('hex');
 
 export const unwatchedMachineTokens: MachineTokens = { issued: async () => undefined };
-export const unwatchedSignIns: SignInsSeen = { signedIn: async () => undefined };
+export const unwatchedSignIns: SignInsSeen = { signedIn: async () => undefined, changed: () => undefined };
 
 export const rootProviderAt = (root: { db: RootDb; url: string; signing: IdentityKeyPair; machineTokens?: MachineTokens | undefined }): RootProvider =>
   new RootProvider({ issuer: `${root.url}/oidc`, signing: root.signing, cookieKey: 'a-provider-that-only-makes-a-registration-code', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(root.url), dataKey: REGISTRATION_DATA, machineTokens: root.machineTokens ?? unwatchedMachineTokens, signIns: unwatchedSignIns }, root.db);

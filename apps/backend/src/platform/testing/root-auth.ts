@@ -38,7 +38,8 @@ export interface RootAuthWorld {
   signedIn(id: string): Promise<SignedInAtRoot>;
 }
 
-export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partial<Pick<AuthDeps, 'publicUrl' | 'setupCode' | 'peopleChanged'>> & { revocations?: AccessRevocations | undefined; signing?: IdentityKeyPair | undefined; instanceReach?: InstanceReach | undefined }): RootAuthWorld {
+export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partial<Pick<AuthDeps, 'publicUrl' | 'setupCode' | 'peopleChanged'>> & { revocations?: AccessRevocations | undefined; signing?: IdentityKeyPair | undefined; instanceReach?: InstanceReach | undefined; signInsChanged?: ((personId: string) => void) | undefined }): RootAuthWorld {
+  const changed = deps.signInsChanged ?? (() => undefined);
   const publicUrl = deps.publicUrl ?? 'http://localhost:3001';
   const revocations = deps.revocations ?? new AccessRevocations();
   const sessions = browserSessionsFor('root', publicUrl, { store: db.platform, secret: ROOT_SESSIONS });
@@ -46,7 +47,7 @@ export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partia
   const provider = rootProviderFor({
     role: { role: 'root', signing: deps.signing ?? ROOT_SIGNING } as never,
     publicUrl, keys: { session: ROOT_SESSIONS, data: ROOT_DATA }, db, proxied: false, reach: deps.instanceReach ?? new InstanceReach({ open: true }), webKeys, machineTokens: unwatchedMachineTokens,
-    signIns: { signedIn: (req, res, who) => signIns.signedIn(req, res, who) },
+    signIns: { signedIn: (req, res, who) => signIns.signedIn(req, res, who), changed },
   })!;
   revocations.listen((revoked) => provider.revoke(revoked));
   let mounted = false;
@@ -58,7 +59,7 @@ export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partia
   const signIn = rootWebSignInFor({ publicUrl, webKeys, keys: { data: ROOT_DATA }, db, revocations, reach, sessions, dependency: { failed: () => undefined } });
   const auth = createAuth({ db, publicUrl, role: 'root', open: deps.open, setupCode: deps.setupCode, bearer: (token, asked) => provider.cliBearer(token, asked), throughRoot: { sessions, signIn }, revocations, peopleChanged: deps.peopleChanged ?? (() => undefined) });
   const { security, happenings } = securityOver(db);
-  const signIns = signInsSeenFor({ auth, store: db.accounts, security });
+  const signIns = signInsSeenFor({ auth, store: db.accounts, security, changed });
 
   const mount = (app: express.Express, accounts: Partial<Omit<InteractionRouterDeps, 'interactions'>> = {}): void => {
     const authService = accounts.authService ?? new AuthService(db, { codeKey: ROOT_DATA, security, happenings });

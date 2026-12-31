@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeJwt, decodeProtectedHeader, SignJWT } from 'jose';
-import { APP_SCOPE, appResourceOf, KOALA_CLAIMS, ROOT_WEB_CLIENT, RSA_SIGNING_ALG, SIGNING_ALG } from '../lib/oidc.js';
+import { APP_SCOPE, appResourceOf, CLI_CLIENT, KOALA_CLAIMS, ROOT_WEB_CLIENT, RSA_SIGNING_ALG, SIGNING_ALG } from '../lib/oidc.js';
 import { MemoryInstancesStore } from '../testing/memory-store.js';
 import { appSigningKeysFrom, generateAppSigningKey, generateIdentityKey, identityKeysFrom } from '../lib/identity-token.js';
 import { injectedFetch } from '../../platform/testing/injected-fetch.js';
@@ -68,6 +68,48 @@ describe('the apps of a Koala its owner can share', () => {
       { app: 'shop', name: 'shop sign-in', normal: 'user', admin: 'admin', choices: ['user', 'admin'], address: 'https://shop.example' },
     ]);
     expect(apps).toHaveLength(2);
+  });
+});
+
+describe('a person\'s open pages while the CLI\'s sign-ins end', () => {
+  const rootWithTheCli = async () => {
+    const instances = new MemoryInstancesStore();
+    const told: string[] = [];
+    const rp = new RootProvider({ issuer: url, signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'the-cli-signs-in-here', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(url), dataKey: 'd'.repeat(64), machineTokens: unwatchedMachineTokens, signIns: { ...unwatchedSignIns, changed: (personId) => { told.push(personId); } } }, { ...nothingHeld, instances });
+    const signedIn = (accountId: string, clientId: string): Promise<string> => new rp.provider.Grant({ accountId, clientId }).save();
+    return { rp, told, signedIn };
+  };
+
+  it('are told when one is ended from the Security list, and not when there was none to end', async () => {
+    const { rp, told, signedIn } = await rootWithTheCli();
+    const [anns, bos, web] = [await signedIn('ann', CLI_CLIENT), await signedIn('bo', CLI_CLIENT), await signedIn('ann', ROOT_WEB_CLIENT)];
+    expect(await rp.cliSignInsOf('ann')).toEqual(new Set([anns]));
+    for (const notHers of [bos, web, 'nothing']) await rp.endCliSignIn('ann', notHers);
+    expect(told).toEqual([]);
+    expect([await rp.provider.Grant.find(bos), await rp.provider.Grant.find(web)]).not.toContain(undefined);
+    await rp.endCliSignIn('ann', anns);
+    expect(told).toEqual(['ann']);
+    expect(await rp.cliSignInsOf('ann')).toEqual(new Set());
+  });
+
+  it('are told when koala logout ends it, once it has', async () => {
+    const { rp, told, signedIn } = await rootWithTheCli();
+    const grantId = await signedIn('ann', CLI_CLIENT);
+    const client = (await rp.provider.Client.find(CLI_CLIENT))!;
+    const token = await new rp.provider.RefreshToken({ accountId: 'ann', client, grantId, gty: 'authorization_code', scope: 'openid offline_access' } as never).save();
+    const served = rp.provider.callback();
+    const answer = await injectedFetch((req, res) => { void served(req, res); })(`${url}/token/revocation`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: CLI_CLIENT, token }) });
+    expect(answer.status).toBe(200);
+    expect(told).toEqual(['ann']);
+    expect(await rp.cliSignInsOf('ann')).toEqual(new Set());
+  });
+
+  it('are told when the person signs out everywhere', async () => {
+    const { rp, told, signedIn } = await rootWithTheCli();
+    await signedIn('ann', CLI_CLIENT);
+    await rp.revoke({ personId: 'ann', because: 'signed-out-everywhere', at: '2026-12-30T10:00:00.000Z' });
+    expect(told).toEqual(['ann']);
+    expect(await rp.cliSignInsOf('ann')).toEqual(new Set());
   });
 });
 

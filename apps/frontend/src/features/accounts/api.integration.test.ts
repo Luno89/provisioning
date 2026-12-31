@@ -1,12 +1,15 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
-  changePassword, endOtherSessions, getApiClientsRevoked, getSecurityEvents, listSessions, forgotPassword, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople,
+  changePassword, endCliSignIn, endOtherSessions, getApiClientsRevoked, getSecurityEvents, listSessions, forgotPassword, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople,
   getMyRemovalProgress, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits,
 } from './api'
 import type { Invite, PersonEntry, ProjectInviteLimits, RemovalPreview, SecurityEventsShown, SessionListed } from './types'
-import { getMe, signIn } from '../platform'
-import { PASSWORD, startBackend } from '../../test/backend/site'
-import { followedTemporal, mountAccounts } from '../../test/backend/accounts'
+import { getMe, getSocket, signIn } from '../platform'
+import { CLI_CLIENT_ID } from '@koala/engine-core/root-client'
+import { SIGN_INS_CHANGED } from '@koala/engine-core/socket-again'
+import { PASSWORD, startBackend, type Site } from '../../test/backend/site'
+import { followedTemporal, mountAccounts, ROOT_ROLE } from '../../test/backend/accounts'
+import { pageSocketsOf, type PageSockets } from '../../test/backend/sockets'
 import type { Wire } from '../../test/backend/wire'
 import { anyOf, objectWith } from '../../../../backend/src/platform/lib/test-matchers'
 import type { InviteView } from '../../../../backend/src/platform/lib/invite-codes'
@@ -17,7 +20,13 @@ import type { InviteLimits } from '../../../../backend/src/accounts/lib/project-
 import type { ProjectInvitePerson } from '../../../../backend/src/accounts/services/ProjectInviteLimitsService'
 
 const temporal = followedTemporal()
-const backend = await startBackend((site) => mountAccounts(site, temporal))
+let sockets!: PageSockets
+let root!: Site
+const backend = await startBackend((site) => {
+  root = site
+  mountAccounts(site, temporal)
+  sockets = pageSocketsOf(site, ROOT_ROLE)
+})
 const NEW_PASSWORD = 'a different integration password'
 
 expectTypeOf<Wire<InviteView>>().toExtend<Invite>()
@@ -98,6 +107,23 @@ describe('a person\'s own password, second factor and sessions, combined', () =>
     expect(events.map((event) => event.kind)).toEqual(['password-changed', 'signed-in'])
     expect(events[0]).toEqual({ id: anyOf(String), kind: 'password-changed', at: anyOf(String), said: 'Your Koala password was changed.', address: anyOf(String), device: anyOf(String) })
     await expect(getSecurityEvents('nowhere')).rejects.toMatchObject({ response: { status: 400, data: { error: 'That is not a place in this list; open the list again' } } })
+  })
+
+  it('signs a CLI out from the list, tells the person\'s open page so over its socket, and refuses to end what is no CLI\'s sign-in', async () => {
+    const me = (await getMe())!
+    const signIn = await new root.rootProvider!.provider.Grant({ accountId: me.id, clientId: CLI_CLIENT_ID }).save()
+    await root.security.record({ ownerId: me.id, kind: 'signed-in', cli: { signIn } })
+    const cli = async () => (await getSecurityEvents()).events.find((event) => event.cli)
+    const listed = (await cli())!
+    expect(listed).toMatchObject({ cli: 'signed-in', said: 'The Koala CLI was signed in to your Koala account.' })
+    await sockets.open()
+    const told = new Promise<void>((resolve) => { getSocket().once(SIGN_INS_CHANGED, () => resolve()) })
+    await endCliSignIn(listed.id)
+    await told
+    expect(await cli()).toMatchObject({ id: listed.id, cli: 'ended' })
+    expect(await root.rootProvider!.cliSignInsOf(me.id)).toEqual(new Set())
+    const other = (await getSecurityEvents()).events.find((event) => !event.cli)!
+    await expect(endCliSignIn(other.id)).rejects.toMatchObject({ response: { status: 404, data: { error: 'That is not a sign-in of the CLI on your account' } } })
   })
 
   it('turns two-factor on with the password as proof, after which a confirmation code is mailed', async () => {

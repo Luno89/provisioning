@@ -2,11 +2,12 @@ import { addPushDevice, getNotifications, getPush, notificationKeys, pushKeys, r
 import { abilitiesOf, pushSupport, subscribeThisDevice, thisDeviceEndpoint, unsubscribeThisDevice } from './lib/this-device'
 import { useRef } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { accountKeys, changePassword, endOtherSessions, getApiClientsRevoked, getSecurityEvents, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
+import { accountKeys, changePassword, endCliSignIn, endOtherSessions, getApiClientsRevoked, getSecurityEvents, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
 import type { Proof, RemovalStarted, TwoFactorChange, TwoFactorSaved } from './types'
 import { getInstanceAddresses, instanceAddressKeys, setNestedAddresses } from '../instances'
 import { deploymentKeys } from '../apps'
-import { accountPagePlace, accountRemovalPlace, useSigningOut } from '../platform'
+import { SIGN_INS_CHANGED } from '@koala/engine-core/socket-again'
+import { accountPagePlace, accountRemovalPlace, heardChange, useSigningOut, useSocketEvent } from '../platform'
 
 export { confirmMatches, koalaAwayText, koalaProblemText, refusalBlockers, removalText } from './lib/removal-text'
 export { apiClientsText } from './lib/api-clients'
@@ -72,7 +73,14 @@ export function useAccountPagePlace(enabled: boolean) {
   return useQuery({ queryKey: ['auth', 'account-page'], queryFn: accountPagePlace, enabled, staleTime: Infinity })
 }
 
+export function useEndCliSignIn() {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: (id: string) => endCliSignIn(id), onSuccess: () => heardChange(client, { queryKey: accountKeys.security() }) })
+}
+
 export function useSecurityEvents(enabled: boolean) {
+  const client = useQueryClient()
+  useSocketEvent(SIGN_INS_CHANGED, () => heardChange(client, { queryKey: accountKeys.security() }))
   return useInfiniteQuery({
     queryKey: accountKeys.security(),
     queryFn: ({ pageParam }) => getSecurityEvents(pageParam),

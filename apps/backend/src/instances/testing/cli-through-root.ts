@@ -6,6 +6,8 @@ import { CLI_CLIENT_ID, TOKEN_EXCHANGE } from '@koala/engine-core/root-client';
 import type { AccessRevoked } from '../../platform/lib/revocations.js';
 import { SIGN_IN_PASSWORD, signedInWithPassword } from '../../accounts/testing/password-sign-in.js';
 import { People } from '../../accounts/services/People.js';
+import { SecurityEvents } from '../../accounts/services/SecurityEvents.js';
+import { accountRouter } from '../../accounts/routes/account.js';
 import { peopleRouter } from '../../accounts/routes/people.js';
 import { instancesRouter } from '../routes/instances.js';
 import { IdentityService } from '../services/IdentityService.js';
@@ -79,9 +81,138 @@ export const allowedOnTheDevicePage = async (jar: Jar, page: string): Promise<Pa
 export const browserOf = async <S extends Served>(world: SignInWorld<S>, person: string): Promise<Jar> =>
   (await signedInWithPassword(world.root.url, world.rootDb.accounts, person)).jar;
 
+const CLI_ASKED_FROM = '198.51.100.7';
+
+export const cliSignedInWithACode = async <S extends Served>(world: SignInWorld<S>, jar: Jar): Promise<CliTokens> => {
+  const cli = new CliClient({
+    rootUrl: world.root.url,
+    reach: (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('x-forwarded-for', CLI_ASKED_FROM);
+      return fetch(url, { ...init, headers });
+    },
+  });
+  const device = await cli.startDevice();
+  await allowedOnTheDevicePage(jar, device.verification_uri_complete!);
+  return polled(cli, device);
+};
+
+interface Listed { id: string; said: string; cli?: 'signed-in' | 'ended' }
+
+function rootShowsTheAccount<S extends Served>(world: SignInWorld<S>): { listed(jar: Jar): Promise<Listed[]>; end(jar: Jar, id: string): Promise<Response> } {
+  rootServesTheCli(world);
+  world.root.app.use('/api/account', accountRouter({
+    removal: { preview: async () => undefined, remove: async () => { throw new Error('nobody removes an account here'); }, removalProgress: async () => undefined },
+    clearSession: () => undefined,
+    confirmed: async () => undefined,
+    progressKey: 'no-removal-is-followed-here',
+    security: new SecurityEvents({ db: world.rootDb }),
+    cliSignIns: world.provider,
+  }));
+  return {
+    listed: async (jar) => (await (await fetch(`${world.root.url}/api/account/security`, { headers: { cookie: cookieOf(jar) } })).json() as { events: Listed[] }).events.filter((event) => event.said.includes('CLI')),
+    end: (jar, id) => fetch(`${world.root.url}/api/account/security/${id}/end-sign-in`, { method: 'POST', headers: { cookie: cookieOf(jar) } }),
+  };
+}
+
+const EACH_WAY = [
+  ['through a browser', cliSignedInFrom, /^The Koala CLI was signed in to your Koala account/],
+  ['with a code', cliSignedInWithACode, /^The Koala CLI was signed in to your Koala account with a code, asked for from 198\.51\.100\.7\./],
+] as const;
+
+function cliInTheSecurityList<S extends Served>(world: SignInWorld<S>): void {
+  const cli = (): CliClient => new CliClient({ rootUrl: world.root.url });
+  const atTheKoala = (token: string): Promise<Response> => fetch(`${world.instance.url}/api/whoami`, { headers: { authorization: `Bearer ${token}` } });
+
+  it.each(EACH_WAY)('lists a sign-in made %s once, as the CLI\'s and still signed in, to its own person alone', async (_way, signedIn, said) => {
+    const account = rootShowsTheAccount(world);
+    const [mine, theirs] = [await browserOf(world, 'u1'), await browserOf(world, 'u2')];
+    await signedIn(world, mine);
+    const rows = await account.listed(mine);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ cli: 'signed-in', said: expect.stringMatching(said) as string });
+    expect(await account.listed(theirs)).toEqual([]);
+    expect((await account.end(theirs, rows[0]!.id)).status).toBe(404);
+    expect(await account.listed(mine)).toEqual(rows);
+  });
+
+  it.each(EACH_WAY)('stops the CLI signed in %s at once when its person ends it there: at root, for a new Koala token, and for the one it already holds', async (_way, signedIn) => {
+    await world.signIn.register();
+    const account = rootShowsTheAccount(world);
+    const jar = await browserOf(world, 'u1');
+    const tokens = await signedIn(world, jar);
+    const held = await cli().koalaToken(tokens.accessToken, 'inst-u1');
+    const koalasAtRoot = (): Promise<Response> => fetch(`${world.root.url}/api/instances/mine`, { headers: { authorization: `Bearer ${tokens.accessToken}` } });
+    expect([(await atTheKoala(held)).status, (await koalasAtRoot()).status]).toEqual([200, 200]);
+
+    expect((await account.end(jar, (await account.listed(jar))[0]!.id)).status).toBe(200);
+    await world.provider.deliverLogouts();
+
+    expect((await koalasAtRoot()).status).toBe(401);
+    await expect(cli().refresh(tokens.refreshToken)).rejects.toMatchObject({ error: 'invalid_grant' });
+    await expect(cli().koalaToken(tokens.accessToken, 'inst-u1')).rejects.toMatchObject({ error: 'invalid_grant' });
+    const refused = await atTheKoala(held);
+    expect([refused.status, await refused.json()]).toEqual([401, { error: expect.stringContaining('this sign-in of the CLI has ended at root; run koala login again') as string }]);
+    expect(await account.listed(jar)).toMatchObject([{ cli: 'ended' }]);
+  });
+
+  it('ends that one sign-in alone: the CLI on another computer and the person\'s browsers stay signed in', async () => {
+    await world.signIn.register();
+    const account = rootShowsTheAccount(world);
+    const { instanceJar, rootJar } = await world.signInAs('u1');
+    await cliSignedInFrom(world, rootJar);
+    const [here] = await account.listed(rootJar);
+    const there = await cliSignedInFrom(world, rootJar);
+    const held = await cli().koalaToken(there.accessToken, 'inst-u1');
+    await account.end(rootJar, here!.id);
+    await world.provider.deliverLogouts();
+    expect((await account.listed(rootJar)).map((row) => [row.id === here!.id, row.cli]).sort()).toEqual([[false, 'signed-in'], [true, 'ended']]);
+    expect((await atTheKoala(held)).status).toBe(200);
+    expect((await atTheKoala(await cli().koalaToken(there.accessToken, 'inst-u1'))).status).toBe(200);
+    expect((await world.whoami(instanceJar)).status).toBe(200);
+  });
+
+  it('refuses the token held for a Koala shared with the person too', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    const account = rootShowsTheAccount(world);
+    const jar = await browserOf(world, 'u2');
+    const held = await cli().koalaToken((await cliSignedInFrom(world, jar)).accessToken, 'inst-u1');
+    expect((await atTheKoala(held)).status).toBe(200);
+    await account.end(jar, (await account.listed(jar))[0]!.id);
+    await world.provider.deliverLogouts();
+    expect((await atTheKoala(held)).status).toBe(401);
+  });
+
+  it('shows one that koala logout or signing out everywhere ended as ended', async () => {
+    const account = rootShowsTheAccount(world);
+    const jar = await browserOf(world, 'u1');
+    await cli().revoke((await cliSignedInFrom(world, jar)).refreshToken);
+    expect((await account.listed(jar)).map((row) => row.cli)).toEqual(['ended']);
+    await cliSignedInWithACode(world, jar);
+    await world.provider.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
+    const again = await browserOf(world, 'u1');
+    expect((await account.listed(again)).map((row) => row.cli)).toEqual(['ended', 'ended']);
+  });
+
+  it.each(EACH_WAY)('signs no CLI in %s when the sign-in could not be written down', async (_way, signedIn) => {
+    const jar = await browserOf(world, 'u1');
+    const { accounts } = world.rootDb;
+    const write = accounts.addSecurityEvent.bind(accounts);
+    accounts.addSecurityEvent = async () => { throw new Error('the store did not answer'); };
+    await expect(signedIn(world, jar)).rejects.toThrow();
+    accounts.addSecurityEvent = write;
+    expect((await world.rootDb.instances.oidcGrantsOf('u1')).filter((grant) => grant.clientId === CLI_CLIENT_ID)).toEqual([]);
+  });
+}
+
 export function theCliThroughRoot<S extends Served>(world: SignInWorld<S>): void {
   describe('the Koala CLI as a public client of root', () => {
     cliSignsInThroughRoot(world);
+  });
+
+  describe('the CLI\'s sign-ins in the account\'s Security list', () => {
+    cliInTheSecurityList(world);
   });
 
   describe('root\'s API as the Koala CLI reaches it', () => {

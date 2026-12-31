@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { decodeJwt } from 'jose';
 import { ignore } from '@koala/engine-core/failures';
+import { SIGN_INS_CHANGED } from '@koala/engine-core/socket-again';
+import { userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
 import type { AccessRevocations, BrowserSessions, Database, DependencyReporter, InstanceClient, LocalAgentDeviceMetadata, Off, PlatformKeys, RoleConfig, SecretKey } from '../../platform/index.js';
 import type { SignInsSeen } from '../../accounts/index.js';
 import { ODOO_PROJECT_APP } from '../../releases/index.js';
@@ -43,6 +45,8 @@ export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; key
     signIns: deps.signIns,
   }, deps.db);
 }
+
+export const signInsToldOn = (io: SocketLike): SignInsSeen['changed'] => (personId) => { io.to(userRoom(personId)).emit(SIGN_INS_CHANGED); };
 
 export interface MeshAddressCheck {
   checkMeshAddress(machine: LocalAgentDeviceMetadata): Promise<void>;

@@ -5,7 +5,7 @@ import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test
 import { accountRouter } from './account.js';
 import { adminRouter } from './admin.js';
 import { AccountRemovalService, type AccountRemovalWorkflows, type RemovalWorkflowState } from '../services/AccountRemovalService.js';
-import { SecurityEvents } from '../services/SecurityEvents.js';
+import { SecurityEvents, type CliSignIns } from '../services/SecurityEvents.js';
 import { ProjectInviteLimitsService } from '../services/ProjectInviteLimitsService.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { ROOT_REMOVAL_STEPS, ROOT_REMOVAL_WORKFLOW } from '../lib/account-removal.js';
@@ -45,6 +45,8 @@ const confirmed = async (req: { body?: { password?: string } }) => {
   return req.body?.password === PROOF ? undefined : { status: 403 as const, error: 'Enter your password to do this' };
 };
 
+const cliSignIns: CliSignIns = { cliSignInsOf: async () => new Set(), endCliSignIn: async () => { throw new Error('nobody is signed in to the CLI here'); } };
+
 const principalFor = (user: { id: string; roles?: ('operator')[] | undefined }) => principalOf(user, { role: 'root' });
 
 const mount = async (prefix: '/api/account' | '/api/admin') => {
@@ -55,7 +57,7 @@ const mount = async (prefix: '/api/account' | '/api/admin') => {
       await seedPeople(db);
       const removal = new AccountRemovalService({ store: db, workflows, now: () => 'now', principalFor });
       return prefix === '/api/account'
-        ? accountRouter({ removal, clearSession: (res) => { cleared += 1; res.clearCookie('session'); }, confirmed, progressKey: PROGRESS_KEY, security: new SecurityEvents({ db }) })
+        ? accountRouter({ removal, clearSession: (res) => { cleared += 1; res.clearCookie('session'); }, confirmed, progressKey: PROGRESS_KEY, security: new SecurityEvents({ db }), cliSignIns })
         : adminRouter({ db, operatorOnly, removal, mailer, happenings, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }) });
     },
   });
@@ -220,7 +222,7 @@ describe('a person removing their own account on root', () => {
           now: () => 'now',
           principalFor,
         });
-        return accountRouter({ removal, clearSession: () => { cleared += 1; }, confirmed, progressKey: PROGRESS_KEY, security: new SecurityEvents({ db }) });
+        return accountRouter({ removal, clearSession: () => { cleared += 1; }, confirmed, progressKey: PROGRESS_KEY, security: new SecurityEvents({ db }), cliSignIns });
       },
     });
     expect((await call('get', '/api/account/removal')).data).toEqual({ email: PERSON.email, blockers: [], instance: { name: 'bob', status: 'ready', url: 'https://bob.koala.dev', autoUpdates: true } });

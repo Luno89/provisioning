@@ -329,9 +329,9 @@ Steps 1 to 3 are built in part, and none is done: `cli-live` is not written and 
 - **Step 1, partly built**: `koala login` in a browser and with a code, `logout`, `whoami` (`apps/cli/src/run.ts:37-42`; the public
   client at `instances/lib/oidc.ts:150`, the code's pages at `RootProvider.ts:533`). Both ways, root asks the person before the CLI
   gets anything, naming the CLI, every time. The wait ends when they allow it, when they refuse it, or when they press Ctrl-C; a
-  browser that was only closed tells the terminal nothing, so the terminal shows the address again and how to stop. Left: `cli-live`,
-  and the account's Security list, which main gained since: it is written only when a browser's sign-in is given a code
-  (`RootProvider.ts:685`), so a sign-in with a device code is not in it, and one through a browser is not named as the CLI's.
+  browser that was only closed tells the terminal nothing, so the terminal shows the address again and how to stop. Both ways,
+  the account's Security list says it was the CLI, and signs that one out: root and each Koala the person reaches then refuse it,
+  the token it already holds included. Left: `cli-live`.
 - **Step 2, partly built**: root answers the CLI's token for the three routes its commands read (`RootProvider.ts:167`,
   `instances/lib/cli-reaches.ts`), `koala use`, `koala machines`. Left: each machine's GPUs, cores and memory, which the machine
   reports to its Koala and root does not hold; `cli-live`.
@@ -401,7 +401,7 @@ piece adds its own entry, and nothing else but what a piece names. Paths are und
 | 7 | Apps | `koala apps deploy, stop, open, logs`; `koala models set-default` | `commands/apps.ts`, `commands/models.ts`, `status.ts` (the machines; piece 11 comes after) | unit; component: the routes as a CLI principal | 1; `logs`, 2 |
 | 8 | Files | `koala files get` and `put`, told the size and asked before it overwrites | `commands/files.ts` | unit; integration: a file there and back | 1 |
 | 9 | Chat | `koala chat "<words>"`, answered as it is written, and carried on by its id | `commands/chat.ts` | unit; component: a turn as a CLI principal | 1, 3 |
-| 10 | The CLI in the account's Security list | See in the browser that the CLI was signed in, whichever way | backend `instances/services/RootProvider.ts`, `accounts` sign-ins seen | unit: `RootProvider.test.ts`; integration: both ways of signing in | none |
+| 10 | The CLI in the account's Security list (built on `cli/2-security-list`) | See in the browser that the CLI was signed in, whichever way, and sign that one out | backend `instances/services/RootProvider.ts`, `RootSignIn.ts`, `CliBearers.ts` and `EdgeRevocations.ts`, `accounts` sign-ins seen and `routes/account.ts`; frontend `features/accounts/components/Security.tsx` | unit: `RootProvider.test.ts`; integration: `instances/testing/cli-through-root.ts`, both ways of signing in and of each one ended | none; the socket of a CLI signed out here closes with piece 2, by the token's `sid` |
 | 11 | Download it | `npm install -g`, or one checked file; `koala status` says its version beside the latest release | `apps/cli/scripts/`, `.github/workflows/release.yml`, `tests/release.ts`, `status.ts` | unit: the version line; the pipeline's own checks; live: `release-live` | 1, question 1 |
 | 12 | `cli-live` | Nothing new: the commands proven on the running dev stack | new `tests/cli-live.ts`, `tests/lib/gates.ts`, `package.json` | live | 4, then grows with 6 to 9 |
 

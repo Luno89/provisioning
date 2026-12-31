@@ -234,6 +234,12 @@ describe('an instance as root\'s client', () => {
     expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u2', at: '2026-10-29T00:00:00.000Z', why: 'removed-from-app', appId: 'dep-shop' }, 1_800_000_000)).not.toHaveProperty('koala_project');
   });
 
+  it('names the one sign-in that ended, and claims nothing else of the person was revoked', () => {
+    const claims = logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u1', signIn: 'grant-1' }, 1_800_000_000);
+    expect(claims).toMatchObject({ aud: 'inst-u1', sub: 'u1', sid: 'grant-1', events: { [LOGOUT_EVENT]: {} } });
+    for (const revocation of ['koala_revoked_at', 'koala_why']) expect(claims).not.toHaveProperty(revocation);
+  });
+
   it('sends someone on only to a path of its own', () => {
     expect(safeNextPath('/projects/abc')).toBe('/projects/abc');
     expect(safeNextPath('//evil.example.com')).toBeUndefined();

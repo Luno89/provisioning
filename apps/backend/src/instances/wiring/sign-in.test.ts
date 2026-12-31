@@ -3,7 +3,8 @@ import { AccessRevocations, generateKey, type DeploymentMetadata, type LocalAgen
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { DEPLOYMENT_UPDATED } from '../../infrastructure/index.js';
 import type { PersonAdmitted } from '../services/AppAccounts.js';
-import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
+import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootTokenOf, SignInFollowing, signInsToldOn, type MeshAddressCheck } from './sign-in.js';
+import { SIGN_INS_CHANGED } from '@koala/engine-core/socket-again';
 
 const desk = { id: 'dev-1', name: 'desk' } as LocalAgentDeviceMetadata;
 
@@ -24,6 +25,14 @@ describe('a machine given its token by root', () => {
   it('fails with what the check found', async () => {
     const tokens = machineTokensCheckedBy(() => ({ checkMeshAddress: async () => { throw new Error('desk has no mesh address yet'); } }));
     await expect(tokens.issued(desk)).rejects.toThrow('desk has no mesh address yet');
+  });
+});
+
+describe('a person\'s sign-ins changing at root', () => {
+  it('is told to their own open pages and no one else\'s', () => {
+    const told: unknown[] = [];
+    signInsToldOn({ to: (room) => ({ emit: (event) => { told.push([room, event]); } }) })('ann');
+    expect(told).toEqual([['user:ann', SIGN_INS_CHANGED]]);
   });
 });
 

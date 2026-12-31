@@ -26,6 +26,11 @@ export interface SignedInKoala {
   app?: string | undefined;
 }
 
+export interface SignedInCli {
+  signIn: string;
+  code?: { askedFrom?: string | undefined } | undefined;
+}
+
 export interface SecurityEvent extends SignedFrom {
   id: string;
   ownerId: string;
@@ -33,6 +38,7 @@ export interface SecurityEvent extends SignedFrom {
   at: string;
   by?: 'operator' | undefined;
   koala?: SignedInKoala | undefined;
+  cli?: SignedInCli | undefined;
   newBrowser?: boolean | undefined;
   provider?: string | undefined;
   machine?: string | undefined;
@@ -61,6 +67,7 @@ export interface SecurityEventView extends SignedFrom {
   said: string;
   place?: string | undefined;
   by?: 'operator' | undefined;
+  cli?: 'signed-in' | 'ended' | undefined;
 }
 
 const DEVICE_SAID_MAX = 120;
@@ -98,7 +105,15 @@ const codesGo = (to: SecurityEvent['codesGoTo']): string => (to === 'sms' ? 'by 
 
 const quoted = (name: string | undefined): string => `"${onOneLine(name ?? '')}"`;
 
-export function eventSaid(event: Pick<SecurityEvent, 'kind' | 'newBrowser' | 'provider' | 'machine' | 'codesGoTo' | 'emails'>): string {
+const CLI_SIGNED_IN = 'The Koala CLI was signed in to your Koala account';
+
+function cliSaid({ code }: SignedInCli, newBrowser: boolean | undefined): string {
+  const how = code ? ` with a code${code.askedFrom ? `, asked for from ${code.askedFrom}` : ''}` : '';
+  return `${CLI_SIGNED_IN}${how}.${newBrowser ? ' It was allowed from a browser your account had not been used in before.' : ''}`;
+}
+
+export function eventSaid(event: Pick<SecurityEvent, 'kind' | 'cli' | 'newBrowser' | 'provider' | 'machine' | 'codesGoTo' | 'emails'>): string {
+  if (event.cli) return cliSaid(event.cli, event.newBrowser);
   switch (event.kind) {
     case 'signed-in': return event.newBrowser ? 'Your Koala account was signed in to from a browser it had not been used in before.' : 'Your Koala account was signed in to.';
     case 'password-changed': return 'Your Koala password was changed.';
@@ -134,7 +149,7 @@ const SUBJECTS: Record<SecurityEventKind, string> = {
   'machine-removed': 'A machine was removed from your Koala account',
 };
 
-export const securitySubject = (event: SecurityEvent): string => SUBJECTS[event.kind];
+export const securitySubject = (event: SecurityEvent): string => (event.cli ? CLI_SIGNED_IN : SUBJECTS[event.kind]);
 
 const WHEN = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' });
 
@@ -173,6 +188,7 @@ function ifNotYou(event: SecurityEvent, mailed: MailedTo): string[] {
     secured,
     `2. If you cannot sign in, choose "Forgot password" at ${mailed.rootUrl}.`,
     ...(event.kind === 'machine-joined' ? ['3. Remove the machine on its page under Machines in your Koala.'] : []),
+    ...(event.cli ? [`3. Sign the Koala CLI out under Security at ${page}.`] : []),
   ];
 }
 
@@ -196,7 +212,7 @@ export function securityMail(event: SecurityEvent, mailed: MailedTo): MailMessag
   };
 }
 
-export function eventView(event: SecurityEvent, viewer: { ownerId: string; koalaOwner?: string | undefined }): SecurityEventView {
+export function eventView(event: SecurityEvent, viewer: { ownerId: string; koalaOwner?: string | undefined; cliSignedIn: ReadonlySet<string> }): SecurityEventView {
   const place = placeSaid(event.koala, viewer);
   return {
     id: event.id,
@@ -207,5 +223,6 @@ export function eventView(event: SecurityEvent, viewer: { ownerId: string; koala
     said: eventSaid(event),
     ...(place ? { place } : {}),
     ...(event.by ? { by: event.by } : {}),
+    ...(event.cli ? { cli: viewer.cliSignedIn.has(event.cli.signIn) ? 'signed-in' as const : 'ended' as const } : {}),
   };
 }

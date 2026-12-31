@@ -18,14 +18,15 @@ function set() {
   const db = memoryDatabase();
   const { auth } = rootAuthOver(db, { open: openRoutesOf('root') });
   const { recorded, security } = heardSecurity();
-  const seen = signInsSeenFor({ auth, store: db.accounts, security, now: () => NOW });
-  const signIn = async (accountId: string, cookie?: string, koala?: NewSecurityEvent['koala']) => {
+  const told: Array<{ person: string; written: number }> = [];
+  const seen = signInsSeenFor({ auth, store: db.accounts, security, now: () => NOW, changed: (person) => { told.push({ person, written: recorded.length }); } });
+  const signIn = async (accountId: string, cookie?: string, koala?: NewSecurityEvent['koala'], cli?: NewSecurityEvent['cli']) => {
     const res = mock<Response>();
-    await seen.signedIn(requestWith(cookie), res, { accountId, koala });
+    await seen.signedIn(requestWith(cookie), res, { accountId, koala, cli });
     const [name, value, options] = res.cookie.mock.calls[0] as unknown as [string, string, { maxAge: number; httpOnly: boolean }];
     return { cookie: `${name}=${value}`, value, options };
   };
-  return { db, recorded, signIn };
+  return { db, recorded, signIn, told };
 }
 
 describe('where a request came from', () => {
@@ -78,14 +79,23 @@ describe('telling a browser an account has used from one it has not', () => {
     expect(recorded[0]).toMatchObject({ koala: { instanceId: 'i1', ownerId: 'bo', app: 'Nextcloud' } });
   });
 
+  it('says it was the CLI that was signed in, and tells the person\'s open pages once it is written down', async () => {
+    const { recorded, signIn, told } = set();
+    await signIn('ann', undefined, undefined, { signIn: 'grant-1', code: { askedFrom: '198.51.100.7' } });
+    expect(recorded).toEqual([{ ownerId: 'ann', kind: 'signed-in', cli: { signIn: 'grant-1', code: { askedFrom: '198.51.100.7' } }, ...FROM }]);
+    expect(told).toEqual([{ person: 'ann', written: 1 }]);
+  });
+
   it('leaves the browser unmarked when the sign-in could not be written down, so the next one still alerts', async () => {
     const db = memoryDatabase();
     const { auth } = rootAuthOver(db, { open: openRoutesOf('root') });
     await db.accounts.rememberSeenBrowser('ann', 'laptop', 't');
-    const failing = signInsSeenFor({ auth, store: db.accounts, security: { record: async () => { throw new Error('no database'); } } });
+    const told: string[] = [];
+    const failing = signInsSeenFor({ auth, store: db.accounts, security: { record: async () => { throw new Error('no database'); } }, changed: (person) => { told.push(person); } });
     const res = mock<Response>();
     await expect(failing.signedIn(requestWith(), res, { accountId: 'ann' })).rejects.toThrow('no database');
     expect(res.cookie).not.toHaveBeenCalled();
+    expect(told).toEqual([]);
     expect(await db.accounts.accountLeftovers('ann')).toEqual({ seenBrowsers: 1 });
   });
 });

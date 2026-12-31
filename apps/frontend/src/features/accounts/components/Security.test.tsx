@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { SIGN_INS_CHANGED } from '@koala/engine-core/socket-again'
+import { socketHandlers } from '../../../test/socket-events'
 import { Security } from './Security'
 import * as api from '../api'
 import * as platformApi from '../../platform/api'
@@ -9,7 +11,8 @@ import { refused } from '../../../test/refused'
 import { saysItCouldNotRead } from '../../../test/read-failed'
 import type { SecurityEventView } from '../types'
 
-vi.mock('../api', async (original) => (await import('../../../test/mocked-module')).withMocked(original<typeof api>, 'getSecurityEvents'))
+vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
+vi.mock('../api', async (original) => (await import('../../../test/mocked-module')).withMocked(original<typeof api>, 'getSecurityEvents', 'endCliSignIn'))
 vi.mock('../../platform/api', async (original) => (await import('../../../test/mocked-module')).withMocked(original<typeof platformApi>, 'accountPagePlace'))
 
 const AT = '2026-12-29T14:03:00.000Z'
@@ -46,6 +49,38 @@ describe('what happened to the security of your account', () => {
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2))
     expect(vi.mocked(api.getSecurityEvents).mock.calls).toEqual([[undefined], ['place-1']])
     expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull()
+  })
+
+  const cli = (id: string, over: Partial<SecurityEventView> = {}): SecurityEventView => ({ id, kind: 'signed-in', at: AT, said: 'The Koala CLI was signed in to your Koala account.', address: '203.0.113.4', device: 'Firefox on Linux', cli: 'signed-in', ...over })
+
+  it('lets a person sign out a CLI that is still signed in, says which are signed out, and offers it on nothing else', async () => {
+    vi.mocked(api.getSecurityEvents).mockResolvedValueOnce({ events: [cli('c2'), cli('c1', { cli: 'ended' }), newBrowser] }).mockResolvedValue({ events: [cli('c2', { cli: 'ended' }), cli('c1', { cli: 'ended' }), newBrowser] })
+    vi.mocked(api.endCliSignIn).mockResolvedValue(undefined)
+    show()
+    const rows = await screen.findAllByRole('listitem')
+    expect(rows.map((row) => [within(row).queryByRole('button', { name: 'Sign this CLI out' }) !== null, /no longer signed in/.test(row.textContent ?? '')])).toEqual([[true, false], [false, true], [false, false]])
+    fireEvent.click(screen.getByRole('button', { name: 'Sign this CLI out' }))
+    await waitFor(() => expect(screen.getAllByText(/no longer signed in/)).toHaveLength(2))
+    expect(vi.mocked(api.endCliSignIn).mock.calls).toEqual([['c2']])
+    expect(screen.queryByRole('button', { name: 'Sign this CLI out' })).toBeNull()
+  })
+
+  it('says why a CLI could not be signed out, and leaves it shown as signed in', async () => {
+    vi.mocked(api.getSecurityEvents).mockResolvedValue({ events: [cli('c1')] })
+    vi.mocked(api.endCliSignIn).mockRejectedValue(refused(500, { error: 'the store did not answer' }))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign this CLI out' }))
+    expect(await screen.findByText('the store did not answer')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign this CLI out' })).toBeEnabled()
+  })
+
+  it('shows at once a sign-in made or ended elsewhere, as root says so', async () => {
+    vi.mocked(api.getSecurityEvents).mockResolvedValueOnce({ events: [cli('c1')] }).mockResolvedValue({ events: [cli('c2'), cli('c1', { cli: 'ended' })] })
+    show()
+    await screen.findByRole('button', { name: 'Sign this CLI out' })
+    socketHandlers.get(SIGN_INS_CHANGED)!()
+    expect(await screen.findByText(/no longer signed in/)).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
   })
 
   it('says nothing has happened yet, and says why the list could not be read rather than showing none', async () => {

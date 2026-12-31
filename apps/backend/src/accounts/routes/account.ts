@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, authorize, principalFrom, removalProgressOf, removalProgressToken, type OpenRoute, type SecretKey } from '../../platform/index.js';
-import type { SecurityEvents } from '../services/SecurityEvents.js';
+import type { CliSignIns, SecurityEvents } from '../services/SecurityEvents.js';
 import type { AccountRemovalService } from '../services/AccountRemovalService.js';
 import type { Refusal } from '../services/AuthService.js';
 
@@ -12,7 +12,8 @@ export interface AccountRouterDeps {
   clearSession: (res: Response) => void;
   confirmed: (req: Request) => Promise<Refusal | undefined>;
   progressKey: SecretKey;
-  security: Pick<SecurityEvents, 'mine'>;
+  security: Pick<SecurityEvents, 'mine' | 'cliSignInOf'>;
+  cliSignIns: CliSignIns;
 }
 
 export const ACCOUNT_OPEN: readonly OpenRoute[] = ['/removal/progress'];
@@ -35,7 +36,17 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     if (!decision.allowed) return res.status(decision.status).json({ error: decision.error });
     const { before } = req.query;
     res.setHeader('Cache-Control', 'no-store');
-    return res.json(await deps.security.mine(principal.id, typeof before === 'string' ? before : undefined));
+    return res.json(await deps.security.mine(principal.id, await deps.cliSignIns.cliSignInsOf(principal.id), typeof before === 'string' ? before : undefined));
+  }));
+
+  router.post('/security/:id/end-sign-in', asyncRoute(async (req: Request<{ id: string }>, res: Response) => {
+    const principal = principalFrom(req);
+    const decision = authorize(principal, 'see-security-events', { kind: 'account', id: principal.id });
+    if (!decision.allowed) return res.status(decision.status).json({ error: decision.error });
+    const signIn = await deps.security.cliSignInOf(principal.id, req.params.id);
+    if (!signIn) return res.status(404).json({ error: 'That is not a sign-in of the CLI on your account' });
+    await deps.cliSignIns.endCliSignIn(principal.id, signIn);
+    return res.json({ ended: true });
   }));
 
   router.get('/removal', asyncRoute(async (req: Request, res: Response) => {

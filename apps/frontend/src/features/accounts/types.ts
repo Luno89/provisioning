@@ -140,6 +140,7 @@ export interface SecurityEventView {
   device?: string
   place?: string
   by?: 'operator'
+  cli?: 'signed-in' | 'ended'
 }
 
 export interface SecurityEventsShown {

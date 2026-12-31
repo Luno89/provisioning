@@ -74,6 +74,7 @@ export interface AccountsStore extends AreaStore {
   moveProjectMembersToShares(): Promise<{ moved: number }>;
   addSecurityEvent(event: SecurityEvent, tx?: Tx): Promise<void>;
   hasSecurityEvent(id: string, tx?: Tx): Promise<boolean>;
+  securityEventOf(ownerId: string, id: string): Promise<SecurityEvent | undefined>;
   securityEventsOf(ownerId: string, page: EventsPage): Promise<SecurityEvent[]>;
   signInsTo(instanceId: string, page: EventsPage): Promise<SecurityEvent[]>;
   queueSecurityMail(mail: SecurityMail, tx?: Tx): Promise<void>;
@@ -221,6 +222,10 @@ export class MongoAccountsStore implements AccountsStore {
     const older = page.before ? { $or: [{ at: { $lt: page.before.at } }, { at: page.before.at, _id: { $lt: page.before.id } }] } : {};
     const found = await this.securityEvents.find({ ...filter, ...older }).sort({ at: -1, _id: -1 }).limit(page.limit).toArray();
     return found.map(({ _id, expiresAt: _expiresAt, ...rest }) => ({ id: _id, ...rest }) as unknown as SecurityEvent);
+  }
+
+  async securityEventOf(ownerId: string, id: string): Promise<SecurityEvent | undefined> {
+    return (await this.eventsWhere({ _id: id, ownerId }, { limit: 1 }))[0];
   }
 
   securityEventsOf(ownerId: string, page: EventsPage): Promise<SecurityEvent[]> {

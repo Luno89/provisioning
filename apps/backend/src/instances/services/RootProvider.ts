@@ -16,7 +16,7 @@ import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_F
 import { deviceCodePage, deviceConfirmPage, deviceDonePage, programApprovalPage } from '../lib/device-pages.js';
 import type { LocalAgentDeviceMetadata, Share, UserMetadata } from '../../platform/index.js';
 import type { AppOnKoala, AppRoleChoice, SignedInKoala, SignInsSeen } from '../../accounts/index.js';
-import type { LogoutDelivery } from '../lib/sign-in-state.js';
+import type { AccessEnded, LogoutDelivery, OneSignInEnded } from '../lib/sign-in-state.js';
 import type { InstanceReach } from './InstanceReach.js';
 import { appRoleClaimNames, appRoleClaims, appRolesOf, isBuiltInPkceExempt } from '../../infrastructure/index.js';
 
@@ -144,6 +144,7 @@ export class RootProvider {
     this.provider.on('grant.error', (ctx: KoaContextWithOIDC, refusal: TokenRefusal) => {
       console.warn(tokenRefusalLine(refusedClientOf({ clientId: ctx.oidc?.client?.clientId, params: ctx.oidc?.params as Record<string, unknown> | undefined, authorization: ctx.get('authorization') }), refusal));
     });
+    this.provider.on('grant.revoked', (ctx: KoaContextWithOIDC, grantId: string) => { this.cliGrantGone(ctx, grantId); });
     this.provider.use((ctx: KoaContextWithOIDC, next) => next().then(() => this.codeIssued(ctx)));
     this.provider.registerGrantType(TOKEN_EXCHANGE, (ctx) => this.exchange(ctx), ['subject_token', 'subject_token_type', 'resource', 'koala_run', 'koala_space']);
   }
@@ -281,7 +282,7 @@ export class RootProvider {
     const claims = await this.cliClaimsAt(params.resource, user);
     const at = new this.provider.AccessToken({ accountId: user.id, client, grantId, gty: 'token_exchange', scope: CLI_TOKEN_SCOPE });
     at.resourceServer = this.cliServer(String(params.resource));
-    this.cliTokenClaims.set(at, { [KOALA_CLAIMS]: claims, koala_email: user.email, act: { sub: client.clientId } });
+    this.cliTokenClaims.set(at, { [KOALA_CLAIMS]: claims, koala_email: user.email, sid: grantId, act: { sub: client.clientId } });
     const accessToken = await at.save();
     if (!(await this.cliSignIn(subjectToken))) throw new errors.CustomOIDCProviderError('invalid_grant', CLI_SIGN_IN_ENDED);
     ctx.body = { access_token: accessToken, issued_token_type: ACCESS_TOKEN_TYPE, token_type: 'Bearer', expires_in: at.expiration, scope: CLI_TOKEN_SCOPE };
@@ -683,11 +684,46 @@ export class RootProvider {
   }
 
   private async codeIssued(ctx: KoaContextWithOIDC): Promise<void> {
-    if (ctx.oidc?.route !== 'authorization' && ctx.oidc?.route !== 'resume') return;
-    const code = ctx.oidc.entities.AuthorizationCode;
+    if (!ctx.oidc || !['authorization', 'resume', 'device_resume'].includes(ctx.oidc.route)) return;
+    const { AuthorizationCode, DeviceCode } = ctx.oidc.entities;
+    const code = AuthorizationCode ?? DeviceCode;
     const client = ctx.oidc.client;
     if (!code?.accountId || !client) return;
-    await this.settings.signIns.signedIn(ctx.req as Asked, ctx.res as Answer, { accountId: code.accountId, koala: await this.signedInTo(client) });
+    const { accountId } = code;
+    if (kindOf(client).kind !== 'cli') {
+      await this.settings.signIns.signedIn(ctx.req as Asked, ctx.res as Answer, { accountId, koala: await this.signedInTo(client) });
+      return;
+    }
+    if (!code.grantId) throw new Error('root let the CLI in under no grant, so nobody could end that sign-in');
+    const askedFrom = DeviceCode?.deviceInfo?.ip;
+    const cli = { signIn: code.grantId, ...(DeviceCode ? { code: typeof askedFrom === 'string' && askedFrom ? { askedFrom } : {} } : {}) };
+    try {
+      await this.settings.signIns.signedIn(ctx.req as Asked, ctx.res as Answer, { accountId, cli });
+    } catch (err) {
+      await this.forgetGrant(code.grantId);
+      throw err;
+    }
+  }
+
+  private cliGrantGone(ctx: KoaContextWithOIDC, grantId: string): void {
+    const { RefreshToken, AccessToken, DeviceCode, AuthorizationCode } = ctx.oidc.entities;
+    const held = [RefreshToken, AccessToken, DeviceCode, AuthorizationCode].find((token) => token?.grantId === grantId);
+    if (held?.accountId && held.clientId === CLI_CLIENT) this.settings.signIns.changed(held.accountId);
+  }
+
+  async cliSignInsOf(personId: string): Promise<ReadonlySet<string>> {
+    const now = Math.floor(this.now() / 1000);
+    const live = (await this.store.instances.oidcGrantsOf(personId)).filter((grant) => grant.clientId === CLI_CLIENT && Number(grant.exp ?? 0) > now);
+    return new Set(live.flatMap((grant) => (typeof grant.jti === 'string' ? [grant.jti] : [])));
+  }
+
+  async endCliSignIn(personId: string, signIn: string): Promise<void> {
+    if (!(await this.cliSignInsOf(personId)).has(signIn)) return;
+    const at = new Date(this.now()).toISOString();
+    for (const instanceId of await this.koalasOf(personId)) await this.queueLogout(instanceId, personId, at, { signIn });
+    await this.forgetGrant(signIn);
+    this.settings.signIns.changed(personId);
+    void this.deliverAndSchedule();
   }
 
   async continueInteraction(req: IncomingMessage, res: ServerResponse, signedIn: { accountId: string; sessionAt: number } | undefined): Promise<{ resume: string; again: boolean } | undefined> {
@@ -852,10 +888,12 @@ export class RootProvider {
     const grantIds = (await this.store.instances.oidcGrantsOf(personId))
       .filter((grant) => typeof grant.clientId === 'string' && of.has(grant.clientId) && typeof grant.jti === 'string')
       .map((grant) => grant.jti as string);
-    for (const grantId of grantIds) {
-      await Promise.all([this.provider.AccessToken, this.provider.RefreshToken, this.provider.AuthorizationCode].map((model) => model.revokeByGrantId(grantId)));
-      await (await this.provider.Grant.find(grantId))?.destroy();
-    }
+    for (const grantId of grantIds) await this.forgetGrant(grantId);
+  }
+
+  private async forgetGrant(grantId: string): Promise<void> {
+    await Promise.all([this.provider.AccessToken, this.provider.RefreshToken, this.provider.AuthorizationCode, this.provider.DeviceCode].map((model) => model.revokeByGrantId(grantId)));
+    await (await this.provider.Grant.find(grantId))?.destroy();
   }
 
   private async machineKeyClaim(ctx: KoaContextWithOIDC | undefined, clientId: string | undefined): Promise<{ [MACHINE_KEY_CLAIM]: string } | undefined> {
@@ -899,11 +937,16 @@ export class RootProvider {
   async revoke(event: AccessRevoked): Promise<void> {
     await this.store.instances.deleteOwnerApiClients(event.personId);
     const clientIds = await this.store.instances.oidcForgetAccount(event.personId, event.kept?.rootSid);
-    const own = (await this.store.instances.getInstances(event.personId)).filter((instance) => instance.signIn).map((instance) => instance.id);
-    const joined = (await this.store.accounts.shares({ personId: event.personId })).map((share) => share.instanceId);
     const everJoined = event.because === 'account-removed' ? await this.koalasEverJoined(event.personId) : [];
-    for (const clientId of new Set([...clientIds, ...own, ...joined, ...everJoined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
+    for (const clientId of new Set([...clientIds, ...await this.koalasOf(event.personId), ...everJoined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
+    this.settings.signIns.changed(event.personId);
     void this.deliverAndSchedule();
+  }
+
+  private async koalasOf(personId: string): Promise<Set<string>> {
+    const own = (await this.store.instances.getInstances(personId)).filter((instance) => instance.signIn).map((instance) => instance.id);
+    const joined = (await this.store.accounts.shares({ personId })).map((share) => share.instanceId);
+    return new Set([...own, ...joined]);
   }
 
   private async koalasEverJoined(personId: string): Promise<string[]> {
@@ -943,7 +986,7 @@ export class RootProvider {
 
   async appLogoutsWaiting(instanceId: string): Promise<AppLogoutWaiting[]> {
     const clients = new Map((await this.store.instances.getAppClients(instanceId)).map((client) => [client.clientId, client]));
-    const waiting = (await this.store.instances.pendingLogouts()).filter((delivery) => clients.has(delivery.clientId) && (delivery.attempts ?? 0) > 0);
+    const waiting = (await this.store.instances.pendingLogouts()).flatMap((delivery) => (delivery.why && clients.has(delivery.clientId) && (delivery.attempts ?? 0) > 0 ? [delivery] : []));
     return Promise.all(waiting.map(async (delivery) => {
       const app = clients.get(delivery.clientId)!;
       const email = (await this.store.accounts.getUserById(delivery.subject))?.email;
@@ -974,15 +1017,13 @@ export class RootProvider {
     return (await this.store.instances.getAppClient(clientId))?.backchannelLogoutUri;
   }
 
-  private async enqueueLogout(clientId: string, subject: string, revokedAt: string, why: AccessRevoked['because'], on?: SharedThing, left = false): Promise<void> {
+  private async queueLogout(clientId: string, subject: string, revokedAt: string, ended: AccessEnded | OneSignInEnded): Promise<void> {
     const url = await this.logoutAddress(clientId);
-    if (!url) return;
-    await this.store.instances.enqueueLogout({
-      id: crypto.randomUUID(),
-      clientId,
-      url,
-      subject,
-      revokedAt,
+    if (url) await this.store.instances.enqueueLogout({ id: crypto.randomUUID(), clientId, url, subject, revokedAt, ...ended });
+  }
+
+  private async enqueueLogout(clientId: string, subject: string, revokedAt: string, why: AccessRevoked['because'], on?: SharedThing, left = false): Promise<void> {
+    await this.queueLogout(clientId, subject, revokedAt, {
       why,
       ...(on?.kind === 'project' ? { projectId: on.id } : {}),
       ...(on?.kind === 'app' ? { appId: on.id } : {}),
@@ -1014,7 +1055,7 @@ export class RootProvider {
   }
 
   async logoutToken(delivery: LogoutDelivery): Promise<string> {
-    const claims = logoutClaims(this.settings.issuer, delivery.clientId, { subject: delivery.subject, at: delivery.revokedAt, why: delivery.why, projectId: delivery.projectId, appId: delivery.appId, left: delivery.left }, Math.floor(this.now() / 1000));
+    const claims = logoutClaims(this.settings.issuer, delivery.clientId, { ...delivery, at: delivery.revokedAt }, Math.floor(this.now() / 1000));
     const toApp = (await this.store.instances.getAppClient(delivery.clientId)) !== undefined;
     const key = toApp ? this.settings.appSigning ?? this.settings.signing : this.settings.signing;
     return new SignJWT({ ...claims })

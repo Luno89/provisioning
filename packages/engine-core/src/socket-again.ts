@@ -6,6 +6,8 @@ export const DEPENDENCY_CHANGED = 'dependency:changed';
 
 export const SESSION_CHANGED = 'session:changed';
 
+export const SIGN_INS_CHANGED = 'account:sign-ins-changed';
+
 export interface DependencyChanged {
   dependency: string;
   state: 'answering' | 'down' | 'refused';

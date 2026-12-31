@@ -200,6 +200,11 @@ export class MemoryAccountsStore implements AccountsStore {
     return this.events.get(id) !== undefined;
   }
 
+  async securityEventOf(ownerId: string, id: string): Promise<SecurityEvent | undefined> {
+    const event = this.events.get(id);
+    return event?.ownerId === ownerId ? event : undefined;
+  }
+
   private eventsWhere(matches: (event: SecurityEvent) => boolean, page: EventsPage): SecurityEvent[] {
     const older = ({ at, id }: SecurityEvent): boolean => !page.before || at < page.before.at || (at === page.before.at && id < page.before.id);
     const newestFirst = (a: SecurityEvent, b: SecurityEvent): number => (a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1);

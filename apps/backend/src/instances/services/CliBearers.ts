@@ -1,12 +1,12 @@
 import type { BearerSignIn, Database, UserMetadata } from '../../platform/index.js';
-import { cliRefusal } from '../lib/oidc.js';
+import { CLI_SIGN_IN_ENDED, cliRefusal } from '../lib/oidc.js';
 import type { CheckedCliToken, RootSignIn } from './RootSignIn.js';
 import type { EdgeRevocations } from './EdgeRevocations.js';
 
 export interface CliBearersDeps {
   tokens: Pick<RootSignIn, 'checkCliToken'>;
   accounts: Pick<Database['accounts'], 'getUserById' | 'savePersonFromRoot'>;
-  revocations: Pick<EdgeRevocations, 'userRevokedAt'>;
+  revocations: Pick<EdgeRevocations, 'userRevokedAt' | 'signInEnded'>;
   ownerId: string | undefined;
 }
 
@@ -16,6 +16,7 @@ export class CliBearers {
   async signIn(token: string): Promise<BearerSignIn> {
     const checked = await this.deps.tokens.checkCliToken(token);
     if (typeof checked === 'string') return { refused: checked };
+    if (await this.deps.revocations.signInEnded(checked.signIn)) return { refused: CLI_SIGN_IN_ENDED };
     const revokedAt = await this.deps.revocations.userRevokedAt(checked.personId);
     if (revokedAt > 0 && checked.issuedAtMs <= revokedAt) return { refused: 'This token was issued before your sessions were revoked.' };
     const refused = cliRefusal(this.deps.ownerId, checked.personId, checked.claims);

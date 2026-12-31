@@ -104,6 +104,35 @@ describe('what a person is emailed about the security of their account', () => {
   });
 });
 
+describe('a sign-in made by the CLI', () => {
+  const inABrowser = event('signed-in', { cli: { signIn: 'grant-1' } });
+  const withACode = event('signed-in', { cli: { signIn: 'grant-2', code: { askedFrom: '198.51.100.7' } } });
+
+  it('is said to be the CLI\'s, which way it was made, and where the code was asked for', () => {
+    expect(eventSaid(inABrowser)).toBe('The Koala CLI was signed in to your Koala account.');
+    expect(eventSaid(withACode)).toBe('The Koala CLI was signed in to your Koala account with a code, asked for from 198.51.100.7.');
+    expect(eventSaid({ ...withACode, cli: { signIn: 'grant-2', code: {} } })).toBe('The Koala CLI was signed in to your Koala account with a code.');
+    expect(eventSaid({ ...inABrowser, newBrowser: true })).toBe('The Koala CLI was signed in to your Koala account. It was allowed from a browser your account had not been used in before.');
+  });
+
+  it('is shown as still signed in or ended, without what root knows the sign-in by, and no other event says either', () => {
+    const live = new Set(['grant-1']);
+    expect(eventView(inABrowser, { ownerId: 'ann', cliSignedIn: live })).toMatchObject({ cli: 'signed-in' });
+    expect(eventView(withACode, { ownerId: 'ann', cliSignedIn: live })).toMatchObject({ cli: 'ended' });
+    expect(JSON.stringify([eventView(inABrowser, { ownerId: 'ann', cliSignedIn: live }), eventView(withACode, { ownerId: 'ann', cliSignedIn: live })])).not.toContain('grant-');
+    expect(eventView(event('signed-in'), { ownerId: 'ann', cliSignedIn: live })).not.toHaveProperty('cli');
+  });
+
+  it('is mailed only when allowed from a new browser, as the CLI\'s, with where to sign it out', () => {
+    expect(mailedTo(withACode, 'ann@example.com')).toEqual([]);
+    const mail = securityMail({ ...withACode, newBrowser: true }, to());
+    expect(mail.subject).toBe('The Koala CLI was signed in to your Koala account');
+    expect(mail.text).toContain('Signed in to: your account at https://koala.example');
+    expect(mail.text).toContain('3. Sign the Koala CLI out under Security at https://koala.example/#/account.');
+    expect(securityMail(event('signed-in', { newBrowser: true }), to()).text).not.toContain('CLI');
+  });
+});
+
 describe('where a person was, as their Koala passes it on to root', () => {
   it('keeps the address and the device it was given, shortened, and nothing else', () => {
     expect(signedFromGiven({ from: { address: '203.0.113.4', device: 'd'.repeat(500), password: 'p' } })).toEqual({ address: '203.0.113.4', device: 'd'.repeat(120) });
@@ -135,11 +164,11 @@ describe('the record of what happened to an account', () => {
   });
 
   it('is shown with what happened, when, from where and on which Koala, and nothing that names a browser\'s cookie', () => {
-    expect(eventView(event('signed-in', { newBrowser: true, koala: { instanceId: 'i1', ownerId: 'bo' } }), { ownerId: 'ann', koalaOwner: 'bo@example.com' })).toEqual({
+    expect(eventView(event('signed-in', { newBrowser: true, koala: { instanceId: 'i1', ownerId: 'bo' } }), { ownerId: 'ann', koalaOwner: 'bo@example.com', cliSignedIn: new Set() })).toEqual({
       id: 'e1', kind: 'signed-in', at: '2026-12-29T14:03:20.000Z', address: '203.0.113.4', device: 'Firefox on Linux',
       said: 'Your Koala account was signed in to from a browser it had not been used in before.', place: 'bo@example.com\'s Koala',
     });
-    expect(eventView(event('password-changed'), { ownerId: 'ann' })).toEqual({ id: 'e1', kind: 'password-changed', at: '2026-12-29T14:03:20.000Z', address: '203.0.113.4', device: 'Firefox on Linux', said: 'Your Koala password was changed.' });
-    expect(eventView(event('email-changed', { ...FULL['email-changed'], by: 'operator' }), { ownerId: 'ann' })).toMatchObject({ by: 'operator' });
+    expect(eventView(event('password-changed'), { ownerId: 'ann', cliSignedIn: new Set() })).toEqual({ id: 'e1', kind: 'password-changed', at: '2026-12-29T14:03:20.000Z', address: '203.0.113.4', device: 'Firefox on Linux', said: 'Your Koala password was changed.' });
+    expect(eventView(event('email-changed', { ...FULL['email-changed'], by: 'operator' }), { ownerId: 'ann', cliSignedIn: new Set() })).toMatchObject({ by: 'operator' });
   });
 });

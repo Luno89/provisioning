@@ -32,6 +32,8 @@ import { getMe, logout, register, resumePathFrom, signIn as signInAt, verifySign
 import { INTERACTION_PATH, START_PATH } from '../../../../backend/src/instances/lib/oidc'
 import { LOGOUT_SCRIPT } from '../../../../backend/src/instances/services/served-scripts'
 import { openRoutesOf } from '../../../../backend/src/open-routes'
+import { signInsToldOn } from '../../../../backend/src/instances/wiring/sign-in'
+import type { RootProvider } from '../../../../backend/src/instances/services/RootProvider'
 import { InstanceReach } from '../../../../backend/src/instances/services/InstanceReach'
 import { SESSION_ID_COOKIE, servedThroughRoot, signInThroughRoot, type Served } from '../../../../backend/src/instances/testing/through-root'
 
@@ -50,6 +52,7 @@ export interface Site {
   presence: ProjectPresence
   security: SecurityEvents
   happenings: SecurityHappenings
+  rootProvider: RootProvider | undefined
 }
 
 export interface Mail {
@@ -134,7 +137,7 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
     })
     : undefined
   if (throughRoot) await throughRoot.signIn.register()
-  const world = throughRoot ? undefined : rootAuthOver(db, { publicUrl: origin, open: openRoutesOf('root'), setupCode: SETUP_CODE, revocations })
+  const world = throughRoot ? undefined : rootAuthOver(db, { publicUrl: origin, open: openRoutesOf('root'), setupCode: SETUP_CODE, revocations, signInsChanged: signInsToldOn(io) })
   const auth = throughRoot ? throughRoot.instanceAuth : world!.auth
   const mailbox: Mail[] = []
   const { security, happenings } = securityOver(db)
@@ -151,7 +154,7 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   refuseWorkOfDeletingProjects(app, db)
   const api = express.Router()
   app.use('/api', api)
-  await mount({ db, api, auth, devices, origin, io, presence: wirePresence({ db, io }), security, happenings })
+  await mount({ db, api, auth, devices, origin, io, presence: wirePresence({ db, io }), security, happenings, rootProvider: world?.provider })
   app.use(errorResponder)
 
   moveThePageTo(origin)

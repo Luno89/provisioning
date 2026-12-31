@@ -18,6 +18,9 @@ export const accountKeys = {
 export const getSecurityEvents = (before?: string): Promise<SecurityEventsShown> =>
   api.get<SecurityEventsShown>('/account/security', { params: before ? { before } : {} }).then((r) => r.data)
 
+export const endCliSignIn = (id: string): Promise<void> =>
+  api.post(apiPath`/account/security/${id}/end-sign-in`, {}).then(() => undefined)
+
 export const getProjectInviteLimits = (): Promise<ProjectInviteLimits> =>
   api.get<ProjectInviteLimits>('/admin/project-invites').then((r) => r.data)
 

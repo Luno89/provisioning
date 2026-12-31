@@ -4,7 +4,7 @@ import type { Principal } from '../../platform/lib/permissions.js';
 import { removalProgressOf, removalProgressToken, signJWT } from '../../platform/lib/auth.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { OPERATOR, PERSON, routesInProcess } from '../../platform/testing/routes.js';
-import { SecurityEvents } from '../services/SecurityEvents.js';
+import { SecurityEvents, type CliSignIns } from '../services/SecurityEvents.js';
 import type { AccountRemovalService } from '../services/AccountRemovalService.js';
 import { accountRouter } from './account.js';
 
@@ -17,8 +17,14 @@ const set = async (user: typeof PERSON | null = PERSON) => {
   const clearSession = vi.fn();
   const confirmed = vi.fn(async () => undefined);
   const security = new SecurityEvents({ db: memoryDatabase() });
-  const routes = await routesInProcess({ prefix: '/api/account', router: () => accountRouter({ removal, clearSession, confirmed, progressKey: KEY, security }), user, open: user === null });
-  return { removal, clearSession, confirmed, security, routes };
+  const live = new Map<string, Set<string>>();
+  const ended: Array<[string, string]> = [];
+  const cliSignIns: CliSignIns = {
+    cliSignInsOf: async (personId) => live.get(personId) ?? new Set(),
+    endCliSignIn: async (personId, signIn) => { ended.push([personId, signIn]); },
+  };
+  const routes = await routesInProcess({ prefix: '/api/account', router: () => accountRouter({ removal, clearSession, confirmed, progressKey: KEY, security, cliSignIns }), user, open: user === null });
+  return { removal, clearSession, confirmed, security, routes, live, ended };
 };
 
 const onClock = async (use: (at: (time: string) => void) => Promise<void>): Promise<void> => {
@@ -48,6 +54,27 @@ describe('what happened to the person\'s account', () => {
   it('is asked for signed in', async () => {
     const { routes } = await set();
     expect((await routes.get('/api/account/security', { user: null })).status).toBe(401);
+    expect((await routes.post('/api/account/security/e1/end-sign-in', {}, { user: null })).status).toBe(401);
+  });
+
+  it('ends the sign-in of the CLI a person names in their own list, and nothing that is not one or is someone else\'s', async () => {
+    const { routes, security, live, ended } = await set();
+    live.set(PERSON.id, new Set(['grant-1']));
+    await security.record({ ownerId: PERSON.id, kind: 'signed-in', cli: { signIn: 'grant-1' } });
+    await security.record({ ownerId: OPERATOR.id, kind: 'signed-in', cli: { signIn: 'grant-2' } });
+    await security.record({ ownerId: PERSON.id, kind: 'password-changed' });
+    const listed = async (user: typeof PERSON) => (await routes.get<{ events: Array<{ id: string; kind: string; cli?: string }> }>('/api/account/security', { user })).data.events;
+    const mine = await listed(PERSON);
+    const cli = mine.find((event) => event.kind === 'signed-in')!;
+    expect(cli.cli).toBe('signed-in');
+    const end = (id: string) => routes.post(`/api/account/security/${id}/end-sign-in`, {});
+    for (const id of [mine.find((event) => event.kind === 'password-changed')!.id, (await listed(OPERATOR))[0]!.id, 'nothing']) {
+      const refused = await end(id);
+      expect([refused.status, refused.data]).toEqual([404, { error: 'That is not a sign-in of the CLI on your account' }]);
+    }
+    expect(ended).toEqual([]);
+    expect((await end(cli.id)).data).toEqual({ ended: true });
+    expect(ended).toEqual([[PERSON.id, 'grant-1']]);
   });
 });
 

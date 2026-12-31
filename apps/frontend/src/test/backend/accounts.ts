@@ -33,10 +33,13 @@ export function followedTemporal(): FollowedTemporal {
   return { client: outsideThisTier<Client>('Temporal', { workflow: outsideThisTier<Client['workflow']>('Temporal workflow', workflow as unknown as Partial<Client['workflow']>) }), started }
 }
 
+export const ROOT_ROLE = roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey() })
+
 export function mountAccounts(site: Site, temporal: FollowedTemporal): void {
   wireAccounts({
     app: { use: (path, router) => site.api.use(path.replace(/^\/api/, ''), router) },
-    role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()}),
+    role: ROOT_ROLE,
+    cliSignIns: site.rootProvider,
     db: site.db,
     temporal: () => temporal.client,
     operatorOnly: site.auth.requireOperator('manage-accounts'),

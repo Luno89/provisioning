@@ -8,6 +8,7 @@ import { checkoutSourceOf } from './checkout-source.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
 import { routeUnproven, type InstanceRecord } from './instances.js';
 import { installUnfinished } from './koala-installs.js';
+import type { AccessEnded, OneSignInEnded } from './sign-in-state.js';
 import { ACCESS_TOKEN_TYPE, CLI_CLIENT_ID, CLI_REDIRECT_HOST, CLI_REDIRECT_PATH, clientPrivateJwkOf, clientPublicJwkOf, koalaResourceOf, machineRegistration, METRICS_SCOPE, metricsClientIdOf, OIDC_PATH, TOKEN_EXCHANGE, type ClientPublicJwk } from '@koala/engine-core/root-client';
 
 export { ACCESS_TOKEN_TYPE, OIDC_PATH, TOKEN_EXCHANGE };
@@ -492,14 +493,15 @@ export interface LogoutClaims {
   exp: number;
   jti: string;
   events: Record<string, Record<string, never>>;
-  koala_revoked_at: string;
-  koala_why: RevokedBecause;
+  sid?: string;
+  koala_revoked_at?: string;
+  koala_why?: RevokedBecause;
   koala_project?: string;
   koala_app?: string;
   koala_left?: true;
 }
 
-export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause; projectId?: string | undefined; appId?: string | undefined; left?: true | undefined }, now: number): LogoutClaims => ({
+export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string } & ((AccessEnded & { at: string }) | (OneSignInEnded & { at?: string })), now: number): LogoutClaims => ({
   iss: issuer,
   aud: clientId,
   sub: revoked.subject,
@@ -507,11 +509,13 @@ export const logoutClaims = (issuer: string, clientId: string, revoked: { subjec
   exp: now + LOGOUT_TOKEN_SECONDS,
   jti: crypto.randomUUID(),
   events: { [LOGOUT_EVENT]: {} },
-  koala_revoked_at: revoked.at,
-  koala_why: revoked.why,
-  ...(revoked.projectId ? { koala_project: revoked.projectId } : {}),
-  ...(revoked.appId ? { koala_app: revoked.appId } : {}),
-  ...(revoked.left ? { koala_left: true as const } : {}),
+  ...(revoked.why === undefined ? { sid: revoked.signIn } : {
+    koala_revoked_at: revoked.at,
+    koala_why: revoked.why,
+    ...(revoked.projectId ? { koala_project: revoked.projectId } : {}),
+    ...(revoked.appId ? { koala_app: revoked.appId } : {}),
+    ...(revoked.left ? { koala_left: true as const } : {}),
+  }),
 });
 
 export const safeNextPath = (next: unknown): string | undefined =>

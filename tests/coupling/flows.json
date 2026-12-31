@@ -45,6 +45,34 @@
     ]
   },
   {
+    "name": "end-cli-sign-in",
+    "title": "The person signs a CLI out from their account's Security list",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#endCliSignIn"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Root and each Koala the person reaches refuse that CLI at once, the token it already holds included",
+        "entries": [
+          "apps/backend/src/instances/services/RootProvider.ts#RootProvider.cliBearer",
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel",
+          "apps/backend/src/instances/services/CliBearers.ts#CliBearers.signIn"
+        ]
+      },
+      {
+        "title": "Every open page of the person's account shows it as no longer signed in",
+        "entries": [
+          "apps/backend/src/instances/wiring/sign-in.ts#signInsToldOn",
+          "apps/frontend/src/features/accounts/shared.ts#useSecurityEvents"
+        ]
+      }
+    ]
+  },
+  {
     "name": "open-a-project",
     "title": "Someone opens a project, leaves it or loses their connection, and Koala keeps when they were last there",
     "entries": [

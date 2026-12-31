@@ -10,6 +10,7 @@ import {
   ACCESS_JWT_TYP, admittedTo, APP_SCOPE, holdsOnlyApps, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, CLI_TOKEN_SCOPE, INSTANCE_OF_ANOTHER, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
   SIGN_IN_SCOPES, SIGNING_ALG, type ClientKind,
 } from '../lib/oidc.js';
+import { EdgeRevocations } from './EdgeRevocations.js';
 import { RootClient } from './RootClient.js';
 import { checkMachineAccess, checkMetricsAccess, rootKeySet, type MachineAccess } from '../lib/machine-access.js';
 
@@ -55,6 +56,7 @@ export interface CheckedCliToken {
   personId: string;
   email: string;
   claims: Claim[];
+  signIn: string;
   issuedAtMs: number;
 }
 
@@ -272,6 +274,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     if (revoking && !revocationShaped(event)) return { ok: false, error: 'that is not a logout token' };
     if (!(await this.store.instances.takeLogoutToken(String(payload.jti), new Date(Number(payload.exp) * 1000)))) return { ok: false, error: 'that logout token was already taken' };
     if (!revoking) {
+      if (typeof payload.sid === 'string') await new EdgeRevocations(this.store, this.now).recordSignInEnded(payload.sid);
       await this.deps.sessions.endOf(typeof payload.sid === 'string' ? { rootSid: payload.sid } : { sub: payload.sub });
       return { ok: true };
     }
@@ -371,8 +374,8 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     }
     const scopes = typeof payload.scope === 'string' ? payload.scope.split(/\s+/) : [];
     const claims = payload[KOALA_CLAIMS];
-    if (!scopes.includes(CLI_TOKEN_SCOPE) || typeof payload.sub !== 'string' || !claimsShaped(claims) || typeof payload.koala_email !== 'string') return 'that token is not the CLI\'s for this Koala';
-    return { personId: payload.sub, email: payload.koala_email, claims, issuedAtMs: typeof payload.iat === 'number' ? payload.iat * 1000 : 0 };
+    if (!scopes.includes(CLI_TOKEN_SCOPE) || typeof payload.sub !== 'string' || !claimsShaped(claims) || typeof payload.koala_email !== 'string' || typeof payload.sid !== 'string') return 'that token is not the CLI\'s for this Koala';
+    return { personId: payload.sub, email: payload.koala_email, claims, signIn: payload.sid, issuedAtMs: typeof payload.iat === 'number' ? payload.iat * 1000 : 0 };
   }
 
   async checkMetricsToken(token: string): Promise<MachineAccess | string> {

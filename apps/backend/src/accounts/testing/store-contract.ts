@@ -562,6 +562,14 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>, fromBe
       expect([await store.hasSecurityEvent('e1'), await store.hasSecurityEvent('e2')]).toEqual([true, false]);
     });
 
+    it('finds one event for the person it is about, and for no one else', async () => {
+      const store = await make();
+      const event = happened('e1', 'ann', 1, { cli: { signIn: 'grant-1', code: { askedFrom: '198.51.100.7' } } });
+      await store.addSecurityEvent(event);
+      expect(await store.securityEventOf('ann', 'e1')).toEqual(event);
+      expect([await store.securityEventOf('bo', 'e1'), await store.securityEventOf('ann', 'e2')]).toEqual([undefined, undefined]);
+    });
+
     it('finds the sign-ins to one Koala by everyone but its owner, and no other event', async () => {
       const store = await make();
       const on = (instanceId: string) => ({ koala: { instanceId, ownerId: 'bo' } });

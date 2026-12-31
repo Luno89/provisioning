@@ -33,7 +33,7 @@ import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
 import { hearPeopleChanged, heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
-import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, signInsToldOn, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { wirePresence } from './projects/wiring/presence.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
@@ -145,7 +145,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     await db.instances.oidcDestroy('RootSigningKey', 'rs256');
     return { removed: 1 };
   });
-  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens, signIns: { signedIn: (req, res, who) => signInsSeen.signedIn(req, res, who) } });
+  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens, signIns: { signedIn: (req, res, who) => signInsSeen.signedIn(req, res, who), changed: signInsToldOn(io) } });
   if (rootProvider) revocations.listen((revoked) => rootProvider.revoke(revoked));
   const browserSessions = browserSessionsFor(role.role, PUBLIC_URL, { store: db.platform, secret: keys.session });
   const servedAt = (): string => {
@@ -381,7 +381,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (setup?.say) console.log(`🔑 ${setup.say}`);
   const auth = createAuth({ db, publicUrl: PUBLIC_URL, role: role.role, open: openRoutesOf(role.role), instanceOwnerId: claimSettings.instanceOwnerId, setupCode: setup?.code, throughRoot: { sessions: browserSessions, signIn: rootSignIn }, ...(signsInThroughRoot(role.role) ? {} : { revocations, peopleChanged: (change: PeopleChange) => late.instances?.peopleChanged?.(change) }), bearer: signsInThroughRoot(role.role) ? runBearersFor(rootSignIn, db, claimSettings) : rootProvider && ((token, asked) => rootProvider.cliBearer(token, asked)) });
   const devices = devicesFor({ auth, store: db.accounts, authService, place: { holdsAccounts: holdsAccounts(role) }, ...(holdsAccounts(role) ? { revocations } : {}) });
-  const signInsSeen = signInsSeenFor({ auth, store: db.accounts, security });
+  const signInsSeen = signInsSeenFor({ auth, store: db.accounts, security, changed: signInsToldOn(io) });
   const { requireOperator } = auth;
 
   app.use('/api', auth.requireAuth);
@@ -502,7 +502,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       },
     } : {}),
   });
-  late.removal = wireAccounts({ app, role, db, temporal: getTemporalClient, currentRelease: settings.root?.imageTag, operatorOnly: requireOperator('manage-accounts'), clearSession: auth.clearSession, devices, revocations, security, happenings, mailer: securityMailer, sessionKey: keys.session, tellInstance: instancesWiring.tellInstance });
+  late.removal = wireAccounts({ app, role, db, temporal: getTemporalClient, currentRelease: settings.root?.imageTag, operatorOnly: requireOperator('manage-accounts'), clearSession: auth.clearSession, devices, revocations, security, cliSignIns: rootProvider, happenings, mailer: securityMailer, sessionKey: keys.session, tellInstance: instancesWiring.tellInstance });
   tenant.use('/api/models', modelsRouter({ modelService, db, credentialService, machines: machineService, rateLimits: getModelRateLimiterSnapshot }));
   tenant.use('/api/tool-call-parsers', toolCallParsersRouter({ parsers: toolCallParsers }));
 

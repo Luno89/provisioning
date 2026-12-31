@@ -10,6 +10,11 @@ export interface SecurityRecorder {
   record(events: NewSecurityEvent | readonly NewSecurityEvent[], change?: (tx: Tx) => Promise<void | boolean>): Promise<boolean>;
 }
 
+export interface CliSignIns {
+  cliSignInsOf(personId: string): Promise<ReadonlySet<string>>;
+  endCliSignIn(personId: string, signIn: string): Promise<void>;
+}
+
 export interface SecurityEventsShown {
   events: SecurityEventView[];
   older?: string | undefined;
@@ -45,7 +50,7 @@ function onePage(found: SecurityEvent[]): { shown: SecurityEvent[]; older?: stri
 }
 
 export class SecurityEvents implements SecurityRecorder {
-  private readonly store: Pick<AccountsStore, 'addSecurityEvent' | 'queueSecurityMail' | 'getUserById' | 'securityEventsOf' | 'signInsTo' | 'shares'>;
+  private readonly store: Pick<AccountsStore, 'addSecurityEvent' | 'queueSecurityMail' | 'getUserById' | 'securityEventOf' | 'securityEventsOf' | 'signInsTo' | 'shares'>;
 
   constructor(private readonly deps: { db: Pick<Database, 'accounts' | 'transaction'>; now?: (() => Date) | undefined }) {
     this.store = deps.db.accounts;
@@ -78,11 +83,15 @@ export class SecurityEvents implements SecurityRecorder {
     return new Map(await Promise.all([...new Set(ids)].map(async (id): Promise<[string, string | undefined]> => [id, await this.emailOf(id)])));
   }
 
-  async mine(ownerId: string, before?: string): Promise<SecurityEventsShown> {
+  async cliSignInOf(ownerId: string, eventId: string): Promise<string | undefined> {
+    return (await this.store.securityEventOf(ownerId, eventId))?.cli?.signIn;
+  }
+
+  async mine(ownerId: string, cliSignedIn: ReadonlySet<string>, before?: string): Promise<SecurityEventsShown> {
     const { shown, older } = onePage(await this.store.securityEventsOf(ownerId, { limit: EVENTS_SHOWN + 1, before: beforeFrom(before) }));
     const owners = await this.emailsOf(shown.flatMap((event) => (event.koala ? [event.koala.ownerId] : [])));
     return {
-      events: shown.map((event) => eventView(event, { ownerId, koalaOwner: event.koala ? owners.get(event.koala.ownerId) : undefined })),
+      events: shown.map((event) => eventView(event, { ownerId, cliSignedIn, koalaOwner: event.koala ? owners.get(event.koala.ownerId) : undefined })),
       ...(older ? { older } : {}),
     };
   }

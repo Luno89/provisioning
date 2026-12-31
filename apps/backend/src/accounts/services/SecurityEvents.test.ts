@@ -58,6 +58,8 @@ describe('writing down a security event', () => {
   });
 });
 
+const NO_CLI: ReadonlySet<string> = new Set();
+
 describe('reading security events', () => {
   it('shows a person their own and no one else\'s, a page at a time', async () => {
     const { events, at } = await set();
@@ -66,24 +68,37 @@ describe('reading security events', () => {
       await events.record({ ownerId: 'ann', kind: 'signed-in', ...FROM });
     }
     await events.record({ ownerId: 'bo', kind: 'password-changed' });
-    const first = await events.mine('ann');
+    const first = await events.mine('ann', NO_CLI);
     expect(first.events).toHaveLength(EVENTS_SHOWN);
     expect(first.events.every((event) => event.kind === 'signed-in')).toBe(true);
-    const second = await events.mine('ann', first.older);
+    const second = await events.mine('ann', NO_CLI, first.older);
     expect(second.events).toHaveLength(2);
     expect(second.older).toBeUndefined();
-    expect((await events.mine('cy')).events).toEqual([]);
+    expect((await events.mine('cy', NO_CLI)).events).toEqual([]);
   });
 
   it('refuses a place in the list it never gave', async () => {
     const { events } = await set();
-    await expect(events.mine('ann', 'not-a-place')).rejects.toMatchObject({ status: 400 });
+    await expect(events.mine('ann', NO_CLI, 'not-a-place')).rejects.toMatchObject({ status: 400 });
   });
 
   it('names whose Koala a sign-in was to, by their address today', async () => {
     const { events } = await set();
     await events.record({ ownerId: 'ann', kind: 'signed-in', newBrowser: true, koala: { instanceId: 'i1', ownerId: 'bo' }, ...FROM });
-    expect((await events.mine('ann')).events[0]).toMatchObject({ place: 'bo@example.com\'s Koala' });
+    expect((await events.mine('ann', NO_CLI)).events[0]).toMatchObject({ place: 'bo@example.com\'s Koala' });
+  });
+
+  it('says of each sign-in of the CLI whether it is still signed in, and finds the one a person names among their own alone', async () => {
+    const { events, at } = await set();
+    await events.record({ ownerId: 'ann', kind: 'signed-in', cli: { signIn: 'g1' }, ...FROM });
+    at(1);
+    await events.record({ ownerId: 'ann', kind: 'signed-in', cli: { signIn: 'g2', code: {} }, ...FROM });
+    at(2);
+    await events.record({ ownerId: 'ann', kind: 'signed-in', ...FROM });
+    const shown = (await events.mine('ann', new Set(['g2']))).events;
+    expect(shown.map((event) => event.cli)).toEqual([undefined, 'signed-in', 'ended']);
+    expect(await Promise.all(shown.map((event) => events.cliSignInOf('ann', event.id)))).toEqual([undefined, 'g2', 'g1']);
+    expect(await events.cliSignInOf('bo', shown[1]!.id)).toBeUndefined();
   });
 
   it('shows a Koala\'s owner the sign-ins to it of everyone it is or was shared with, marking who is no longer on it, and nothing else of theirs', async () => {

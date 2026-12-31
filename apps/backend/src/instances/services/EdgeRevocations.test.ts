@@ -32,4 +32,10 @@ describe('what the edge remembers was revoked', () => {
     expect(await edge.isClientRevoked('app-sso-1')).toBe(true);
     expect(await edge.isClientRevoked('app-sso-2')).toBe(false);
   });
+
+  it('refuses one sign-in once root says it ended, and no other of the same person', async () => {
+    const edge = new EdgeRevocations(memoryDatabase());
+    await edge.recordSignInEnded('sign-in-1');
+    expect([await edge.signInEnded('sign-in-1'), await edge.signInEnded('sign-in-2')]).toEqual([true, false]);
+  });
 });
