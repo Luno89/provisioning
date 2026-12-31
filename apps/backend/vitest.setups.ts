@@ -9,6 +9,11 @@ export const OPTIONAL_SETUPS: Record<string, Setup> = {
   mesh: { globalSetup: './vitest.mesh-setup.ts' },
 };
 
+export const CONTAINER_SETUPS: Record<string, Setup> = {
+  ...OPTIONAL_SETUPS,
+  'root-base': { globalSetup: '../../tests/root-steps/root-base-setup.ts' },
+};
+
 export const COMPONENT_SETUPS: Record<string, Setup> = {
   'repo-graphs': { globalSetup: '../../tests/coupling/graph-setup.ts' },
 };

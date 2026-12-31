@@ -1,5 +1,35 @@
-import { describe, expect, it } from 'vitest';
-import { wantedSetups } from './projects.js';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ROOT } from '../coupling/artifacts.js';
+import type { VitestTest } from '../coupling/test-configs.js';
+import { WORKSPACES } from '../coupling/workspaces.js';
+import { SETUPS_WANTED, wantedSetups, type Setup } from './projects.js';
+
+const imported = (folder: string, file: string): Promise<unknown> => import(pathToFileURL(join(ROOT, folder, file)).href);
+
+async function globalSetupsIn(folder: string, wanted: string | undefined): Promise<string[]> {
+  vi.stubEnv(SETUPS_WANTED, wanted);
+  vi.resetModules();
+  const { default: config } = await imported(folder, 'vitest.config.ts') as { default: { test: VitestTest } };
+  return [...new Set((config.test.projects ?? []).flatMap(({ test }) => [test?.globalSetup ?? []].flat() as string[]))];
+}
+
+async function setupsInTable(folder: string): Promise<string[]> {
+  if (!existsSync(join(ROOT, folder, 'vitest.setups.ts'))) return [];
+  const tables = await imported(folder, 'vitest.setups.ts') as Record<string, Record<string, Setup>>;
+  return [...new Set(Object.values(tables).flatMap((table) => Object.keys(table)))];
+}
+
+afterEach(() => { vi.unstubAllEnvs(); });
+
+describe('the optional setups each workspace\'s vitest config names', () => {
+  it.each(WORKSPACES.map(({ folder }) => folder))('%s keeps every one in its vitest.setups.ts, where a run of a few files finds which setups they need', async (folder) => {
+    const everyone = await globalSetupsIn(folder, undefined);
+    expect(await globalSetupsIn(folder, (await setupsInTable(folder)).join(','))).toEqual(everyone);
+  });
+});
 
 const optional = { k3s: { globalSetup: './k3s.ts', setupFiles: ['./check.ts'] }, minio: { globalSetup: './minio.ts' } };
 
