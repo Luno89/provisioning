@@ -2059,7 +2059,8 @@
    "at": "2026-12-31T13:31:18.965Z",
    "why": "this file left 1 program of its own running after its last afterAll, now killed: 3027363 node /home/luno/Code/provisioning/node_modules/.bin/vitest run --maxWorkers=1\n    at tests/tiers/own-processes.ts:111:9\n    111| throw new Error(`this file left ${counted(own)} of its own running after its last afterAll, now killed: ${named(own)}${beside}`);",
    "branch": "main",
-   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd"
+   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd",
+   "passed": "2026-12-31T14:35:32.766Z"
   }
  ],
  "tests/lib/disposable-vm.container.test.ts": [
@@ -2067,7 +2068,8 @@
    "at": "2026-12-31T05:23:06.495Z",
    "why": "a VM booted from the disk of one that turned cloud-init off, as root does > comes up as that VM, on its key, with its disk and its address on the lab network, though cloud-init does not run: only 982.0 MB is free in this computer's memory (swap not counted), and 2.0 GB is needed for the VM hardened; using it: Docker's container 4e83fc4af6f5 (12.6 GB), node in app-org.kde.konsole-24045.scope (10.7 GB), this computer's cluster (9.3 GB), the VM step-tracing (4.0 GB), the VM step-units (4.0 GB), the VM step-lab-trust (4.0 GB), the VM step-packages (4.0 GB), chrome in app-com.google.Chrome-3425279.scope (1.1 GB)\n    at roomInMemory (tests/tiers/room.ts:90:39)\n    90| throw err instanceof StepFailed ? new MemoryShortError(err.why, { cause: err }) : err;",
    "branch": "main",
-   "commit": "0cae6a93d2cd5ca684adc2114dfb2e42b78769b4"
+   "commit": "0cae6a93d2cd5ca684adc2114dfb2e42b78769b4",
+   "passed": "2026-12-31T14:44:37.799Z"
   }
  ],
  "apps/backend/src/scripts/root-services.dependency.test.ts": [
@@ -2075,7 +2077,8 @@
    "at": "2026-12-31T09:59:18.300Z",
    "why": "npm run root-services, the entry dev and the host start root's services with > brings Temporal back authenticating Koala's tokens when Temporal starts before its key server or its Postgres, as dockerd does on a root reboot: Temporal answering after its sibling starts: temporal container exited with 1 while waiting for its sibling (it takes no connections yet: it refused the connection (ECONNREFUSED))\n    at packages/engine-core/src/until.ts:41:55\n    41| else if ('hopeless' in judged) end(() => reject(new Hopeless(`${what}: ${judged.hopeless}`)));",
    "branch": "main",
-   "commit": "35c7db996130c9d74f97c24a2fd1b18bafb289e9"
+   "commit": "35c7db996130c9d74f97c24a2fd1b18bafb289e9",
+   "passed": "2026-12-31T14:38:55.206Z"
   }
  ],
  "tests/coupling/gather-layer.component.test.ts": [
@@ -2083,7 +2086,8 @@
    "at": "2026-12-31T13:31:18.965Z",
    "why": "a layer the gather runs > is stopped at the limit the person set when it never ends, failing and naming the layer, and leaves nothing of it running: expected [] to have a length of 1 but got +0\n    at tests/coupling/gather-layer.component.test.ts:24:18\n    24| expect(pids).toHaveLength(1);",
    "branch": "main",
-   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd"
+   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd",
+   "passed": "2026-12-31T14:35:32.766Z"
   }
  ],
  "tests/coupling/proofs.component.test.ts": [
@@ -2091,7 +2095,8 @@
    "at": "2026-12-31T13:31:18.965Z",
    "why": "this file left 6 programs of its own running after its last afterAll, now killed: 3024157 node /home/luno/Code/provisioning/node_modules/.bin/vitest run, 3028284 /usr/local/lib/node-v22.23.4/bin/node --experimental-import-meta-resolve --require /home/luno/Code/provisioning/node_modules/vitest/suppress-warnings.cjs --conditions node --conditions development /home/luno/Code/provisioning/node_modules/vitest/dist/workers/forks.js, 3028285 /usr/local/lib/node-v22.23.4/bin/node --experimental-import-meta-resolve --require /home/luno/Code/provisioning/node_modules/vitest/suppress-warnings.cjs --conditions node --conditions development /home/luno/Code/provisioning/node_modules/vitest/dist/workers/forks.js, 3028291 /usr/local/lib/node-v22.23.4/bin/node --experimental-import-meta-resolve --require /home/luno/Code/provisioning/node_modules/vitest/suppress-warnings.cjs --conditions node --conditions development /home/luno/Code/provisioning/node_modules/vitest/dist/workers/forks.js, 3028297 /usr/local/lib/node-v22.23.4/bin/node --experimental-import-meta-resolve --require /home/luno/Code/provisioning/node_modules/vitest/suppress-warnings.cjs --conditions node --conditions development /home/luno/Code/provisioning/node_modules/vitest/dist/workers/forks.js, 3028307 /usr/local/lib/node-v22.23.4/bin/node --experimental-import-meta-resolve --require /home/luno/Code/provisioning/node_modules/vitest/suppress-warnings.cjs --conditions node --conditions development /home/luno/Code/provisioning/node_modules/vitest/dist/workers/forks.js\n    at tests/tiers/own-processes.ts:111:9\n    111| throw new Error(`this file left ${counted(own)} of its own running after its last afterAll, now killed: ${named(own)}${beside}`);",
    "branch": "main",
-   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd"
+   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd",
+   "passed": "2026-12-31T14:35:32.766Z"
   }
  ],
  "tests/coupling/reached.component.test.ts": [
@@ -2099,7 +2104,8 @@
    "at": "2026-12-31T13:31:18.965Z",
    "why": "this file left 4 programs of its own running after its last afterAll, now killed: 3026103 node /home/luno/Code/provisioning/node_modules/.bin/tsx /home/luno/Code/provisioning/tests/coupling/fixture-reached/runs-reached.ts, 3026137 /usr/local/lib/node-v22.23.4/bin/node --require /home/luno/Code/provisioning/node_modules/tsx/dist/preflight.cjs --import file:///home/luno/Code/provisioning/node_modules/tsx/dist/loader.mjs /home/luno/Code/provisioning/tests/coupling/fixture-reached/runs-reached.ts, 3026294 /home/luno/Code/provisioning/node_modules/@esbuild/linux-x64/bin/esbuild --service=0.28.2 --ping, 3027008 npm exec vitest run --project unit src/listed.test.mjs\n    at tests/tiers/own-processes.ts:111:9\n    111| throw new Error(`this file left ${counted(own)} of its own running after its last afterAll, now killed: ${named(own)}${beside}`);",
    "branch": "main",
-   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd"
+   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd",
+   "passed": "2026-12-31T14:35:32.766Z"
   }
  ],
  "tests/tiers/layer-outside.component.test.ts": [
@@ -2107,7 +2113,8 @@
    "at": "2026-12-31T13:31:18.965Z",
    "why": "this file left 1 program of its own running after its last afterAll, now killed: 3026353 node /home/luno/Code/provisioning/node_modules/.bin/vitest run --project component\n    at tests/tiers/own-processes.ts:111:9\n    111| throw new Error(`this file left ${counted(own)} of its own running after its last afterAll, now killed: ${named(own)}${beside}`);",
    "branch": "main",
-   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd"
+   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd",
+   "passed": "2026-12-31T14:35:32.766Z"
   }
  ],
  "tests/tiers/run-watch.component.test.ts": [
@@ -2115,7 +2122,8 @@
    "at": "2026-12-31T13:31:18.965Z",
    "why": "this file left 3 programs of its own running after its last afterAll, now killed: 3024175 node /home/luno/Code/provisioning/node_modules/.bin/tsx /home/luno/Code/provisioning/tests/tiers/fixture-sweep/holds-a-mongo.ts /tmp/koala-tests/94d0f02fc661/2940468/run-watch-yzNHdt/koala-tests /tmp/koala-tests/94d0f02fc661/2940468/run-watch-yzNHdt/disk /tmp/koala-tests/94d0f02fc661/2940468/run-watch-yzNHdt/said/held.json, 3024238 /usr/local/lib/node-v22.23.4/bin/node --require /home/luno/Code/provisioning/node_modules/tsx/dist/preflight.cjs --import file:///home/luno/Code/provisioning/node_modules/tsx/dist/loader.mjs /home/luno/Code/provisioning/tests/tiers/fixture-sweep/holds-a-mongo.ts /tmp/koala-tests/94d0f02fc661/2940468/run-watch-yzNHdt/koala-tests /tmp/koala-tests/94d0f02fc661/2940468/run-watch-yzNHdt/disk /tmp/koala-tests/94d0f02fc661/2940468/run-watch-yzNHdt/said/held.json, 3024327 /home/luno/Code/provisioning/node_modules/@esbuild/linux-x64/bin/esbuild --service=0.28.2 --ping\n    at tests/tiers/own-processes.ts:111:9\n    111| throw new Error(`this file left ${counted(own)} of its own running after its last afterAll, now killed: ${named(own)}${beside}`);",
    "branch": "main",
-   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd"
+   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd",
+   "passed": "2026-12-31T14:35:32.766Z"
   }
  ],
  "tests/tiers/sweep.component.test.ts": [
@@ -2123,7 +2131,8 @@
    "at": "2026-12-31T13:31:18.965Z",
    "why": "this file left 3 programs of its own running after its last afterAll, now killed: 3027447 node /home/luno/Code/provisioning/node_modules/.bin/tsx /home/luno/Code/provisioning/tests/tiers/fixture-sweep/describes.ts [{\"description\":\"mongo\",\"module\":\"@koala/environments/mongo\"},{\"description\":\"temporal\",\"module\":\"@koala/environments/temporal\"},{\"description\":\"caddy\",\"module\":\"@koala/environments/caddy\"},{\"description\":\"k3s\",\"module\":\"@koala/environments/testing\"}], 3027500 /usr/local/lib/node-v22.23.4/bin/node --require /home/luno/Code/provisioning/node_modules/tsx/dist/preflight.cjs --import file:///home/luno/Code/provisioning/node_modules/tsx/dist/loader.mjs /home/luno/Code/provisioning/tests/tiers/fixture-sweep/describes.ts [{\"description\":\"mongo\",\"module\":\"@koala/environments/mongo\"},{\"description\":\"temporal\",\"module\":\"@koala/environments/temporal\"},{\"description\":\"caddy\",\"module\":\"@koala/environments/caddy\"},{\"description\":\"k3s\",\"module\":\"@koala/environments/testing\"}], 3027746 /home/luno/Code/provisioning/node_modules/@esbuild/linux-x64/bin/esbuild --service=0.28.2 --ping\n    at tests/tiers/own-processes.ts:111:9\n    111| throw new Error(`this file left ${counted(own)} of its own running after its last afterAll, now killed: ${named(own)}${beside}`);",
    "branch": "main",
-   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd"
+   "commit": "45c2355af15f0ab651e7876616b8ba9cfcb44abd",
+   "passed": "2026-12-31T14:35:32.766Z"
   }
  ]
 }
