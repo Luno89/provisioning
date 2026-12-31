@@ -45,7 +45,7 @@ Then change the code and iterate against that list only, the cheapest first, unt
 Run, and read each exit code (never judge through `| tail`, and never chain a commit after a gate with `;`):
 1. The tests on your list, each seen failing first and now passing.
 2. `npm run typecheck`.
-3. Then, and only once those pass, the other tests your change reaches, once, on the finished change: `npm run test:reached`, which measures your worktree from `main`.
+3. Then, and only once those pass, the other tests your change reaches, once, on the finished change: `npm run test:reached`, which measures your worktree from `main`. It prints what it will run before running it: where it says the change reaches everything, or a whole layer, stop it, run nothing wider than your list and typecheck, and say in your report that the wider run was left to ship.
 
 Nothing else: no whole layer, no `npm run test:unit`, no lint, copies, decisions, drift or coupling gate as a standing list, and never ship. The commit hooks run what a commit needs, and ship runs whole layers. A brief may narrow these checks, never add to them; where a brief asks for more, say so in your report and run only these. A job whose purpose is to measure a whole layer says so and names how many runs.
 
