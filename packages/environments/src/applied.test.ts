@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeCommands } from '@koala/provision/testing';
 import { scratch } from '../testing/scratch.js';
-import { APPLIED, appliedOf, appliedStep, CHECKOUT_FILE, forgetIn, RECORD, recordApplied, recordApplying, runFolderStep } from './applied.js';
+import { APPLIED, appliedOf, appliedStep, CHECKOUT_FILE, forgetIn, mendApplied, RECORD,recordApplied, recordApplying, runFolderStep } from './applied.js';
 import { registerDescription, type StepRecord, type WorldContext } from './registry.js';
 import { checkoutFolder, runFolder, type TestRun } from './run.js';
 
@@ -77,6 +77,58 @@ describe('what a test run applied, as its run folder records it', () => {
     const file = join(runFolder(run), APPLIED);
     await writeFile(file, `${readFileSync(file, 'utf8')}{"descr`);
     await expect(appliedOf(runFolder(run))).rejects.toThrow(`line 2 of ${file} is not a whole record, so what that run applied cannot be told: remove what the file names, then ${runFolder(run)}`);
+  });
+});
+
+describe('mending the list of what a gone run applied, so removing its steps can be recorded in it', () => {
+  async function listing(text: string): Promise<{ run: TestRun; list: string }> {
+    const run = await runIn();
+    const list = join(runFolder(run), APPLIED);
+    await writeFile(list, text);
+    return { run, list };
+  }
+  const lineOf = (name: string, state: string): string => `${JSON.stringify({ ...recordOf(name), state })}\n`;
+
+  it('leaves a whole list as the run wrote it', async () => {
+    const written = lineOf('kept', 'applying') + lineOf('kept', 'applied') + lineOf('removed', 'applied') + lineOf('removed', 'forgotten');
+    const { run, list } = await listing(written);
+    await mendApplied(runFolder(run));
+    expect(readFileSync(list, 'utf8')).toBe(written);
+  });
+
+  it('makes no list for a run that recorded none', async () => {
+    const run = await runIn();
+    await mendApplied(runFolder(run));
+    expect(readdirSync(runFolder(run))).toEqual([]);
+  });
+
+  it('replaces a list left empty with a whole one that names nothing', async () => {
+    const { run, list } = await listing('');
+    const left = await open(list);
+    try {
+      await mendApplied(runFolder(run));
+      expect((await stat(list)).ino).not.toBe((await left.stat()).ino);
+    } finally {
+      await left.close();
+    }
+    expect(readFileSync(list, 'utf8')).toBe('');
+    expect(readdirSync(runFolder(run))).toEqual([APPLIED]);
+  });
+
+  it('drops a last line cut short and keeps what the list still names, so what is removed next is recorded and the list reads whole', async () => {
+    const { run, list } = await listing(`${lineOf('one', 'applying')}${lineOf('one', 'applied')}${lineOf('gone', 'applied')}${lineOf('gone', 'forgotten')}${lineOf('two', 'applying')}{"descr`);
+    await mendApplied(runFolder(run));
+    expect(readFileSync(list, 'utf8')).toBe(lineOf('one', 'applied') + lineOf('two', 'applying'));
+    expect(readdirSync(runFolder(run))).toEqual([APPLIED]);
+    await forgetIn(runFolder(run), recordOf('two'));
+    expect(await appliedOf(runFolder(run))).toEqual([{ ...recordOf('one'), state: 'applied' }]);
+  });
+
+  it('is refused for a list broken before its last line, naming the line, and the list is left as it was', async () => {
+    const written = `${lineOf('one', 'applied')}{"descr\n${lineOf('two', 'applied')}`;
+    const { run, list } = await listing(written);
+    await expect(mendApplied(runFolder(run))).rejects.toThrow(`line 2 of ${list} is not a whole record, so what that run applied cannot be told: remove what the file names, then ${runFolder(run)}`);
+    expect(readFileSync(list, 'utf8')).toBe(written);
   });
 });
 
