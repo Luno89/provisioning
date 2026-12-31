@@ -11,6 +11,7 @@ export interface CliIo {
   now(): number;
   say(line: string): void;
   warn(line: string): void;
+  ask(question: string): Promise<string>;
   openBrowser(url: string): Promise<void>;
   stoppable<T>(work: (stopped: AbortSignal) => Promise<T>): Promise<T>;
 }
@@ -55,10 +56,20 @@ async function askedOf<T>(who: { name: string; at: string }, ask: () => Promise<
   throw new Error(`${who.name} at ${who.at} answered ${answer.status} with nothing the CLI can read`);
 }
 
-const bearing = (token: string): RequestInit => ({ headers: { accept: 'application/json', authorization: `Bearer ${token}` }, redirect: 'error' });
+export interface Sending {
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+}
+
+const bearing = (token: string, sending?: Sending): RequestInit => ({
+  headers: { accept: 'application/json', authorization: `Bearer ${token}`, ...(sending?.body === undefined ? {} : { 'content-type': 'application/json' }) },
+  redirect: 'error',
+  ...(sending ? { method: sending.method } : {}),
+  ...(sending?.body === undefined ? {} : { body: JSON.stringify(sending.body) }),
+});
 
 export const fromRoot = <T>(io: CliIo, config: CliConfig, route: string): Promise<T> =>
   askedOf({ name: 'root', at: config.rootUrl }, () => io.reach(`${config.rootUrl}/api${route}`, bearing(config.accessToken)));
 
-export const fromKoala = <T>(io: CliIo, address: string, token: string, route: string): Promise<T> =>
-  askedOf({ name: 'the Koala', at: address }, () => io.reach(`${address}/api${route}`, bearing(token)));
+export const fromKoala = <T>(io: CliIo, address: string, token: string, route: string, sending?: Sending): Promise<T> =>
+  askedOf({ name: 'the Koala', at: address }, () => io.reach(`${address}/api${route}`, bearing(token, sending)));

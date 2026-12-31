@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { dependencyFetch } from '@koala/engine-core/http';
 import { oneAtATime } from '@koala/engine-core/one-at-a-time';
+import { askedAtTerminal } from './asking.js';
 import { openInBrowser } from './browser.js';
 import { settingsFolderOf } from './cli-config.js';
 import { run, STOPPED } from './run.js';
@@ -14,6 +15,7 @@ const ended = await run(process.argv.slice(2), {
   now: () => Date.now(),
   say: (line) => { console.log(line); },
   warn: (line) => { console.error(line); },
+  ask: askedAtTerminal(process.stdin, process.stderr),
   openBrowser: openInBrowser,
   stoppable: stoppedByPerson,
 });

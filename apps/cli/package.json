@@ -9,6 +9,7 @@
   "exports": {
     "./run": { "types": "./src/run.ts", "default": "./src/run.ts" },
     "./cli-config": { "types": "./src/cli-config.ts", "default": "./src/cli-config.ts" },
+    "./koalas": { "types": "./src/koalas.ts", "default": "./src/koalas.ts" },
     "./stopping": { "types": "./src/stopping.ts", "default": "./src/stopping.ts" }
   },
   "scripts": {

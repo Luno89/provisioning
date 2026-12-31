@@ -1,5 +1,5 @@
 import { koalaLines, koalasOf } from './koalas.js';
-import type { Answer } from './run.js';
+import type { Answer } from './commands/command.js';
 import { fromRoot, signedIn, type CliIo } from './signed-in.js';
 
 export async function whoami(io: CliIo): Promise<Answer> {

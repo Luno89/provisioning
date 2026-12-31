@@ -1,30 +1,19 @@
-import { parseArgs, type ParseArgsConfig } from 'node:util';
+import { parseArgs } from 'node:util';
+import { APPS } from './commands/apps.js';
+import { CHAT } from './commands/chat.js';
+import { JSON_ANSWER, ON_A_KOALA, TAKES_A_KOALA, type Answer, type Command } from './commands/command.js';
+import { FILES } from './commands/files.js';
+import { MODELS } from './commands/models.js';
+import { PROCEDURES } from './commands/procedures.js';
+import { PROJECTS } from './commands/projects.js';
+import { RUNS } from './commands/runs.js';
 import { chooseKoala, koalaLines, koalasOf } from './koalas.js';
 import { login } from './login.js';
 import { logout } from './logout.js';
 import { signedIn, type CliIo } from './signed-in.js';
-import { apps, models, status } from './status.js';
+import { status } from './status.js';
 import { SignInStopped } from './stopping.js';
 import { machines, whoami } from './whoami.js';
-
-export interface Answer {
-  lines: string[];
-  record?: unknown;
-}
-
-type Options = NonNullable<ParseArgsConfig['options']>;
-
-interface Command {
-  name: string;
-  takes: string;
-  about: string;
-  options: Options;
-  words: number;
-  run(io: CliIo, given: { text(name: string): string | undefined; is(name: string): boolean; words: string[] }): Promise<Answer>;
-}
-
-const JSON_ANSWER: Options = { json: { type: 'boolean' } };
-const ON_A_KOALA: Options = { ...JSON_ANSWER, koala: { type: 'string' } };
 
 const listed = async (io: CliIo): Promise<Answer> => {
   const config = await signedIn(io);
@@ -49,10 +38,11 @@ const COMMANDS: readonly Command[] = [
     },
   },
   { name: 'machines', takes: '[--json]', about: 'your machines, and whether each is online', words: 0, options: JSON_ANSWER, run: (io) => machines(io) },
-  { name: 'status', takes: '[--koala <address>] [--json]', about: 'who you are on a Koala, its apps and its models', words: 0, options: ON_A_KOALA, run: (io, given) => status(io, given.text('koala')) },
-  { name: 'apps list', takes: '[--koala <address>] [--json]', about: 'a Koala\'s apps and how each is', words: 0, options: ON_A_KOALA, run: (io, given) => apps(io, given.text('koala')) },
-  { name: 'models list', takes: '[--koala <address>] [--json]', about: 'a Koala\'s models, the default marked', words: 0, options: ON_A_KOALA, run: (io, given) => models(io, given.text('koala')) },
+  { name: 'status', takes: TAKES_A_KOALA, about: 'who you are on a Koala, its apps and its models', words: 0, options: ON_A_KOALA, run: (io, given) => status(io, given.text('koala')) },
+  ...APPS, ...MODELS, ...PROCEDURES, ...RUNS, ...PROJECTS, ...FILES, ...CHAT,
 ];
+
+const onOneLine = (line: string): string => line.replace(/\p{Cc}+/gu, ' ');
 
 const usageOf = (command: Command): string => `koala ${command.name}${command.takes ? ` ${command.takes}` : ''}`;
 const USAGE = ['usage:', ...COMMANDS.map((command) => `  ${usageOf(command)}\n      ${command.about}`)];
@@ -91,7 +81,7 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
   try {
     const answer = await command.run(io, { text, is, words: given.words });
     if (is('json')) io.say(JSON.stringify(answer.record, null, 2));
-    else answer.lines.forEach((line) => io.say(line));
+    else answer.lines.forEach((line) => io.say(onOneLine(line)));
     return 0;
   } catch (err) {
     io.warn((err as Error).message);

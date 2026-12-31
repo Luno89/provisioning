@@ -28,8 +28,13 @@
     "title": "The CLI acts on one of the Koalas the person reaches",
     "entries": [
       "apps/cli/src/status.ts#status",
-      "apps/cli/src/status.ts#apps",
-      "apps/cli/src/status.ts#models"
+      "apps/cli/src/commands/apps.ts#apps",
+      "apps/cli/src/commands/models.ts#models",
+      "apps/cli/src/commands/procedures.ts#procedures",
+      "apps/cli/src/commands/runs.ts#runs",
+      "apps/cli/src/commands/projects.ts#projects",
+      "apps/cli/src/commands/files.ts#files",
+      "apps/cli/src/commands/chat.ts#chats"
     ],
     "concepts": [
       "calls-out",

@@ -29,6 +29,7 @@ interface Asked {
 const loginWith = (browser: (asked: Asked) => void): Promise<number> => run(['login', '--root', CLI_ROOT], {
   folder, reach: root.reach, alone: (_lock, work) => work(), now: () => 1_000, say: (line) => said.push(line), warn: (line) => warned.push(line),
   stoppable: (work) => work(stop.signal),
+  ask: async (question) => { throw new Error(`a sign-in asks nothing here, and it asked "${question}"`); },
   openBrowser: async (url) => {
     const asking = new URL(url).searchParams;
     nonce = asking.get('nonce')!;

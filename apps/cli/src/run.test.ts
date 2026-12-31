@@ -1,80 +1,13 @@
-import { rmSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ignore } from '@koala/engine-core/failures';
-import { scratchFolder } from '@koala/engine-core/files';
-import { CLI_ROOT, fakeCliRoot, jsonOf, rootDown, signInWith, type FakeCliRoot } from '@koala/engine-core/testing/cli-root';
-import { koalaResourceOf, TOKEN_EXCHANGE } from '@koala/engine-core/root-client';
-import { loadCliConfig, saveCliConfig, type CliConfig } from './cli-config.js';
-import { run, STOPPED } from './run.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { CLI_ROOT, jsonOf } from '@koala/engine-core/testing/cli-root';
+import { koalaResourceOf } from '@koala/engine-core/root-client';
+import { loadCliConfig, saveCliConfig } from './cli-config.js';
+import { STOPPED } from './run.js';
 import { SignInStopped } from './stopping.js';
+import { koalaWorld, NOW, onOwn as at, OWN, SHOP, SIGN_IN } from './testing/koala-world.js';
 
-const NOW = 1_000_000;
-const OWN = { id: 'inst-ada', url: 'https://ada.koala.test' };
-const SIGN_IN: CliConfig = { rootUrl: CLI_ROOT, accessToken: 'at', refreshToken: 'rt', expiresAtMs: NOW + 1_200_000, person: { id: 'ada', email: 'ada@example.com' } };
-const SHOP = { instanceId: 'inst-bob', projectId: 'p1', name: 'Shop', ownerEmail: 'bob@example.com', open: true, koalaAddress: 'https://bob.koala.test' };
-
-type Answers = Record<string, unknown>;
-
-let folder: string;
-let root: FakeCliRoot;
-let answers: Answers;
-let refreshed: { person: string; ended: boolean };
-let down: Set<string>;
-let bearers: Array<{ at: string; token: string }>;
-let said: string[];
-let warned: string[];
-let stop: AbortController;
-let heard: (line: string) => void;
-let silent: (() => void) | undefined;
-
-const reach: typeof fetch = async (input, init) => {
-  const url = new URL(input instanceof Request ? input.url : input);
-  if (silent) {
-    silent();
-    return new Promise(() => undefined);
-  }
-  if (down.has(url.origin)) return rootDown(input);
-  if (!url.pathname.startsWith('/api/')) return root.reach(input, init);
-  bearers.push({ at: `${url.origin}${url.pathname}`, token: new Headers(init?.headers).get('authorization') ?? 'none' });
-  const answer = answers[`${url.origin}${url.pathname}`];
-  if (answer instanceof Response) return answer;
-  return answer === undefined ? jsonOf(404, { error: 'no such page' }) : jsonOf(200, answer);
-};
-
-let last: Promise<unknown>;
-const alone = <T>(_lock: string, work: () => Promise<T>): Promise<T> => {
-  const mine = last.then(work);
-  last = mine.catch(ignore('the command whose turn it was says how it failed; the next one only waits for it'));
-  return mine;
-};
-
-const koala = (...argv: string[]): Promise<number> => run(argv, {
-  folder, reach, alone, now: () => NOW, warn: (line) => warned.push(line), openBrowser: async () => { throw new Error('there is no browser here'); },
-  say: (line) => {
-    said.push(line);
-    heard(line);
-  },
-  stoppable: (work) => work(stop.signal),
-});
-
-beforeEach(async () => {
-  folder = scratchFolder('koala-cli');
-  refreshed = { person: 'ada', ended: false };
-  root = await fakeCliRoot(async (form, idToken) => {
-    if (form.get('grant_type') === TOKEN_EXCHANGE) return jsonOf(200, { access_token: `to ${form.get('resource')}`, token_type: 'Bearer', issued_token_type: 'urn:ietf:params:oauth:token-type:access_token', expires_in: 300 });
-    if (refreshed.ended) return jsonOf(400, { error: 'invalid_grant', error_description: 'grant request is invalid' });
-    return signInWith(await idToken({ sub: refreshed.person, email: `${refreshed.person}@example.com` }), { access: 'at-2', refresh: 'rt-2' });
-  });
-  answers = {
-    [`${CLI_ROOT}/api/instances/mine`]: { instance: { ...OWN, status: 'ready', watch: { notifyWhenUnreachable: true } }, can: [] },
-    [`${CLI_ROOT}/api/people/projects`]: { projects: [SHOP, { ...SHOP, projectId: 'p2', name: 'Blog' }], apps: [] },
-  };
-  down = new Set();
-  [bearers, said, warned] = [[], [], []];
-  [stop, heard, silent] = [new AbortController(), () => undefined, undefined];
-  last = Promise.resolve();
-});
-afterEach(() => { rmSync(folder, { recursive: true, force: true }); });
+const world = koalaWorld();
+const { answers, bearers, down, koala, refreshed, said, warned } = world;
 
 describe('what koala takes on its command line', () => {
   it.each([[[]], [['help']], [['--help']], [['login', '--help']]])('shows how it is used when asked with %j', async (argv) => {
@@ -91,14 +24,25 @@ describe('what koala takes on its command line', () => {
     [['whoami', 'please'], 'please'],
     [['apps'], 'koala apps list'],
   ])('refuses %j rather than guess, saying what it did not know', async (argv, unknown) => {
-    await saveCliConfig(folder, SIGN_IN);
+    await saveCliConfig(world.folder, SIGN_IN);
     expect(await koala(...argv)).toBe(2);
     expect(warned.join('\n')).toContain(unknown);
     expect([said, bearers]).toEqual([[], []]);
   });
 
+  it('shows a name as one line that cannot move the cursor or pass for another line, whoever named it, and leaves it whole in JSON', async () => {
+    const name = 'Shop\u001b[2J\r\nadmin  running\u009b1m';
+    await saveCliConfig(world.folder, SIGN_IN);
+    answers[at('/projects')] = [{ id: 'p1', name, status: 'running', reason: '', can: ['see'] }];
+    expect(await koala('projects', 'list')).toBe(0);
+    expect(said).toEqual(['p1  Shop [2J admin  running 1m  running']);
+    said.length = 0;
+    expect(await koala('projects', 'list', '--json')).toBe(0);
+    expect(JSON.parse(said.join('\n'))).toMatchObject([{ name }]);
+  });
+
   it.each([[['--koala=https://bob.koala.test']], [['--koala', 'bob.koala.test']]])('takes a flag\'s value either way: %j', async (flag) => {
-    await saveCliConfig(folder, SIGN_IN);
+    await saveCliConfig(world.folder, SIGN_IN);
     answers['https://bob.koala.test/api/auth/me'] = { id: 'ada', email: 'ada@example.com', projects: [{ id: 'p1', role: 'collaborator' }] };
     expect([await koala('status', ...flag), warned]).toEqual([0, []]);
     expect(bearers.at(-1)?.at).toBe('https://bob.koala.test/api/auth/me');
@@ -114,15 +58,15 @@ describe('signing in and out', () => {
   });
 
   it('ends when the person stops it while it waits for a code to be allowed', async () => {
-    heard = (line) => { if (line.startsWith('Waiting for you')) stop.abort(new SignInStopped()); };
+    world.heard = (line) => { if (line.startsWith('Waiting for you')) world.stop.abort(new SignInStopped()); };
     expect(await koala('login', '--root', CLI_ROOT, '--device')).toBe(STOPPED);
     expect(warned).toEqual(['you stopped the sign-in, so this computer is not signed in']);
-    expect(await loadCliConfig(folder)).toBeUndefined();
-    expect(root.asked.map(({ path }) => path)).toEqual(['/oidc/device/auth']);
+    expect(await loadCliConfig(world.folder)).toBeUndefined();
+    expect(world.root.asked.map(({ path }) => path)).toEqual(['/oidc/device/auth']);
   });
 
   it('ends when the person stops it while root takes the question and never answers', async () => {
-    silent = () => stop.abort(new SignInStopped());
+    world.silent = () => world.stop.abort(new SignInStopped());
     expect(await koala('login', '--root', CLI_ROOT, '--device')).toBe(STOPPED);
     expect(warned).toEqual(['you stopped the sign-in, so this computer is not signed in']);
   });
@@ -133,59 +77,59 @@ describe('signing in and out', () => {
   });
 
   it('ends the sign-in at root and forgets it here', async () => {
-    await saveCliConfig(folder, SIGN_IN);
+    await saveCliConfig(world.folder, SIGN_IN);
     expect(await koala('logout')).toBe(0);
-    expect(root.asked.at(-1)).toMatchObject({ path: '/oidc/token/revocation' });
-    expect(root.asked.at(-1)!.form.get('token')).toBe('rt');
+    expect(world.root.asked.at(-1)).toMatchObject({ path: '/oidc/token/revocation' });
+    expect(world.root.asked.at(-1)!.form.get('token')).toBe('rt');
     expect(said).toEqual([`Signed out ada@example.com: ${CLI_ROOT} has ended this sign-in.`]);
-    expect(await loadCliConfig(folder)).toBeUndefined();
+    expect(await loadCliConfig(world.folder)).toBeUndefined();
   });
 
   it('says the sign-in is still live, and keeps it to try again, when root cannot be reached', async () => {
-    await saveCliConfig(folder, SIGN_IN);
+    await saveCliConfig(world.folder, SIGN_IN);
     down.add(CLI_ROOT);
     expect(await koala('logout')).toBe(1);
     expect(said).toEqual([]);
     expect(warned.join('\n')).toMatch(/cannot be reached.*you are still signed in.*run koala logout again.*sign out everywhere/is);
-    expect(await loadCliConfig(folder)).toEqual(SIGN_IN);
+    expect(await loadCliConfig(world.folder)).toEqual(SIGN_IN);
   });
 
   it('refuses every command that needs a sign-in when there is none, saying how to get one', async () => {
-    for (const argv of [['whoami'], ['use'], ['machines'], ['status'], ['apps', 'list'], ['models', 'list']]) expect(await koala(...argv)).toBe(1);
+    for (const argv of [['whoami'], ['use'], ['machines'], ['status'], ...['apps', 'models', 'procedures', 'runs', 'projects', 'files', 'chat'].map((group) => [group, 'list'])]) expect(await koala(...argv)).toBe(1);
     expect([...new Set(warned)]).toEqual(['you are not signed in; run koala login']);
   });
 });
 
 describe('the sign-in kept fresh', () => {
   const RAN_OUT = { ...SIGN_IN, expiresAtMs: NOW };
-  const refreshes = (): number => root.asked.filter(({ form }) => form.get('grant_type') === 'refresh_token').length;
+  const refreshes = (): number => world.root.asked.filter(({ form }) => form.get('grant_type') === 'refresh_token').length;
 
   it('is renewed once when it ran out, however many commands find that at once, as its renewal works only once', async () => {
-    await saveCliConfig(folder, RAN_OUT);
+    await saveCliConfig(world.folder, RAN_OUT);
     expect(await Promise.all([koala('use'), koala('whoami'), koala('use')])).toEqual([0, 0, 0]);
     expect(refreshes()).toBe(1);
-    expect(await loadCliConfig(folder)).toMatchObject({ accessToken: 'at-2', refreshToken: 'rt-2', person: SIGN_IN.person });
+    expect(await loadCliConfig(world.folder)).toMatchObject({ accessToken: 'at-2', refreshToken: 'rt-2', person: SIGN_IN.person });
     expect(new Set(bearers.map(({ token }) => token))).toEqual(new Set(['Bearer at-2']));
   });
 
   it('says it ended at root when root ended it', async () => {
-    await saveCliConfig(folder, RAN_OUT);
+    await saveCliConfig(world.folder, RAN_OUT);
     refreshed.ended = true;
     expect(await koala('use')).toBe(1);
     expect(warned).toEqual(['this sign-in has ended at root; run koala login again']);
   });
 
   it('is never taken over by someone else\'s', async () => {
-    await saveCliConfig(folder, RAN_OUT);
+    await saveCliConfig(world.folder, RAN_OUT);
     refreshed.person = 'eve';
     expect(await koala('use')).toBe(1);
     expect(warned.join()).toContain('answered for someone else');
-    expect(await loadCliConfig(folder)).toEqual(RAN_OUT);
+    expect(await loadCliConfig(world.folder)).toEqual(RAN_OUT);
   });
 });
 
 describe('which Koala the commands act on', () => {
-  beforeEach(() => saveCliConfig(folder, SIGN_IN));
+  beforeEach(() => saveCliConfig(world.folder, SIGN_IN));
 
   it('is the person\'s own until they choose, and koala use lists every one they reach', async () => {
     expect(await koala('use')).toBe(0);
@@ -198,7 +142,7 @@ describe('which Koala the commands act on', () => {
   it('is the one they chose by its address, for every command after', async () => {
     expect(await koala('use', 'bob.koala.test')).toBe(0);
     expect(said).toEqual(['koala now acts on https://bob.koala.test']);
-    said = [];
+    said.length = 0;
     await koala('use');
     expect(said[1]).toMatch(/^\* https:\/\/bob\.koala\.test/);
   });
@@ -206,11 +150,11 @@ describe('which Koala the commands act on', () => {
   it('is never one that is not theirs or shared with them', async () => {
     expect(await koala('use', 'https://eve.koala.test')).toBe(1);
     expect(warned.join()).toBe('no Koala at https://eve.koala.test is yours or shared with you; koala use lists the ones that are');
-    expect((await loadCliConfig(folder))?.koalaId).toBeUndefined();
+    expect((await loadCliConfig(world.folder))?.koalaId).toBeUndefined();
   });
 
   it('is said to be gone when the one they chose is no longer shared, never swapped for another', async () => {
-    await saveCliConfig(folder, { ...SIGN_IN, koalaId: 'inst-gone' });
+    await saveCliConfig(world.folder, { ...SIGN_IN, koalaId: 'inst-gone' });
     expect(await koala('status')).toBe(1);
     expect(warned.join()).toContain('the Koala you chose is no longer yours or shared with you');
   });
@@ -233,7 +177,7 @@ describe('which Koala the commands act on', () => {
 });
 
 describe('what koala tells a person from root', () => {
-  beforeEach(() => saveCliConfig(folder, SIGN_IN));
+  beforeEach(() => saveCliConfig(world.folder, SIGN_IN));
 
   it('says who is signed in, where, and what they reach', async () => {
     expect(await koala('whoami')).toBe(0);
@@ -254,7 +198,7 @@ describe('what koala tells a person from root', () => {
     ], joins: [], koala: null };
     expect(await koala('machines')).toBe(0);
     expect(said).toEqual(['tower  Fedora 44  online, your Koala runs here', 'laptop  has not said what it runs  offline, never seen', 'den  Debian 13  offline since 2026-12-20T00:00:00.000Z']);
-    said = [];
+    said.length = 0;
     answers[`${CLI_ROOT}/api/my-machines`] = { machines: [], joins: [], koala: null };
     await koala('machines');
     expect(said).toEqual(['You have no machines yet; add one at https://root.test']);
@@ -271,9 +215,8 @@ describe('what koala tells a person from root', () => {
 });
 
 describe('what koala tells a person from their Koala', () => {
-  const at = (path: string): string => `${OWN.url}/api${path}`;
   beforeEach(async () => {
-    await saveCliConfig(folder, SIGN_IN);
+    await saveCliConfig(world.folder, SIGN_IN);
     Object.assign(answers, {
       [at('/auth/me')]: { id: 'ada', email: 'ada@example.com', projects: [] },
       [at('/deployments')]: [
@@ -288,20 +231,6 @@ describe('what koala tells a person from their Koala', () => {
   it('asks the Koala with a token root made for that Koala alone', async () => {
     expect(await koala('apps', 'list')).toBe(0);
     expect(bearers.at(-1)).toEqual({ at: at('/deployments'), token: `Bearer to ${koalaResourceOf('inst-ada')}` });
-  });
-
-  it('lists its apps with how each is, where it opens, and never a password', async () => {
-    await koala('apps', 'list');
-    expect(said).toEqual(['chat  tabbyapi  running  https://chat.ada.test', 'shop  odoo  failed: its image could not be pulled']);
-    said = [];
-    await koala('apps', 'list', '--json');
-    expect(said.join()).not.toContain('hunter2');
-    expect(JSON.parse(said.join('\n'))).toMatchObject([{ id: 'd1', name: 'chat', status: 'running' }, { id: 'd2', failure: 'its image could not be pulled' }]);
-  });
-
-  it('lists its models, the default marked, with why one cannot chat', async () => {
-    expect(await koala('models', 'list')).toBe(0);
-    expect(said).toEqual(['* chat  qwen-27b', '  far  big  cannot chat: it calls no tools']);
   });
 
   it('sums it up with status', async () => {

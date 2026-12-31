@@ -1,5 +1,5 @@
 import { saveCliConfig, type CliConfig } from './cli-config.js';
-import { changingSignIn, fromRoot, savedSignIn, signedIn, type CliIo } from './signed-in.js';
+import { changingSignIn, clientOf, fromKoala, fromRoot, savedSignIn, signedIn, type CliIo, type Sending } from './signed-in.js';
 
 export interface ReachedKoala {
   id: string;
@@ -69,6 +69,14 @@ export async function actedOn(io: CliIo, address?: string | undefined): Promise<
   if (!koala) throw new Error(config.koalaId ? 'the Koala you chose is no longer yours or shared with you; choose another with koala use' : 'you have no Koala of your own; choose one shared with you with koala use');
   if (!koala.address) throw new Error(`that Koala has no address yet: ${koala.notReady ?? 'its owner has not finished setting it up'}`);
   return { config, koala: { ...koala, address: koala.address } };
+}
+
+export type Asks = <T>(route: string, sending?: Sending) => Promise<T>;
+
+export async function koalaAsked(io: CliIo, address?: string | undefined): Promise<{ koala: ReachedKoala; ask: Asks }> {
+  const { config, koala } = await actedOn(io, address);
+  const token = await clientOf(io, config.rootUrl).koalaToken(config.accessToken, koala.id);
+  return { koala, ask: (route, sending) => fromKoala(io, koala.address, token, route, sending) };
 }
 
 export async function chooseKoala(io: CliIo, address: string): Promise<ReachedKoala> {

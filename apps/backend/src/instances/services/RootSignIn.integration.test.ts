@@ -6,6 +6,7 @@ import http from 'http';
 import type { AddressInfo } from 'net';
 import { run } from '@koala/cli/run';
 import { loadCliConfig, saveCliConfig } from '@koala/cli/cli-config';
+import { koalaAsked } from '@koala/cli/koalas';
 import { stoppedByPerson } from '@koala/cli/stopping';
 import { scratchFolder } from '@koala/engine-core/files';
 import { oneAtATime } from '@koala/engine-core/one-at-a-time';
@@ -18,6 +19,7 @@ import { InstanceWatchSetting } from './InstanceWatchSetting.js';
 import { InstanceUpdates } from './InstanceUpdates.js';
 import { appSignInThroughRoot, joinedProject, machinesThroughRoot, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
 import { allowedAtRoot, allowedOnTheDevicePage, browserOf, rootServesTheCli, theCliThroughRoot } from '../testing/cli-through-root.js';
+import { koalaServesItsLists } from '../testing/koala-lists.js';
 
 const freshInstanceDb = await emptiedEachTime();
 const freshRootDb = await emptiedEachTime();
@@ -96,12 +98,14 @@ describe('the koala command against a real root and a real Koala', () => {
     const answer = await fetch(input, init);
     return String(input).endsWith('/device/auth') ? Response.json({ ...await answer.json() as object, interval: 0.02 }) : answer;
   };
-  const koala = (argv: string[], over: { openBrowser?: (url: string) => Promise<void>; say?: (line: string) => void } = {}): Promise<number> => run(argv, {
+  const terminal = (over: { openBrowser?: (url: string) => Promise<void>; say?: (line: string) => void } = {}): Parameters<typeof run>[1] => ({
     folder, reach: pollsQuickly, alone: oneAtATime, now: () => Date.now(),
     say: over.say ?? ((line) => said.push(line)), warn: (line) => warned.push(line),
     openBrowser: over.openBrowser ?? (async () => { throw new Error('there is no browser here'); }),
+    ask: async (question) => { throw new Error(`nobody is here to answer "${question}"`); },
     stoppable: stoppedByPerson,
   });
+  const koala = (argv: string[], over?: Parameters<typeof terminal>[0]): Promise<number> => run(argv, terminal(over));
   const browserOpens = (person: string) => async (url: string): Promise<void> => {
     const back = await allowedAtRoot(await browserOf(world, person), url);
     void fetch(back.url).then((answer) => answer.text()).then((shown) => said.push(`browser: ${shown}`));
@@ -156,6 +160,50 @@ describe('the koala command against a real root and a real Koala', () => {
     await world.rootDb.accounts.removeShare(share!);
     expect(await koala(['status'])).toBe(1);
     expect(warned).toEqual(['the Koala you chose is no longer yours or shared with you; choose another with koala use']);
+  });
+
+  const listed = async (...argv: string[]): Promise<string[]> => {
+    [said, warned] = [[], []];
+    expect([await koala(argv), warned]).toEqual([0, []]);
+    return said;
+  };
+  const refused = async (...argv: string[]): Promise<string[]> => {
+    [said, warned] = [[], []];
+    expect([await koala(argv), said]).toEqual([1, []]);
+    return warned;
+  };
+
+  it('lists for the owner everything their Koala holds: procedures, runs, projects, files and chats, a chat the CLI itself made among them', async () => {
+    rootServesTheCli(world);
+    await world.signIn.register();
+    const { ranAt, endedAt } = await koalaServesItsLists(world, 'u1');
+    await signedInAs('u1');
+    expect(await listed('procedures', 'list')).toContainEqual(expect.stringMatching(/^research {2}.+, comes with Koala: \S/));
+    expect(await listed('runs', 'list')).toEqual([`run-going  koala  started ${ranAt}  not ended`, `run-ended  koala  started ${endedAt}  failed: the model did not answer`]);
+    expect((await listed('projects', 'list')).sort()).toEqual(['p1  Shop  no build', 'p2  Diary  no build']);
+    expect(await listed('files', 'list')).toEqual([expect.stringMatching(/^notes\.txt {2}4 B {2}changed \d{4}-/)]);
+    expect(await listed('files', 'list', '--project', 'Shop')).toEqual(['docs/']);
+    expect(await listed('files', 'list', 'docs', '--project', 'Shop')).toEqual([expect.stringMatching(/^docs\/brief\.txt {2}6 B {2}changed \d{4}-/)]);
+    expect(await listed('chat', 'list')).toEqual(['You have no chats there yet.']);
+    const { ask } = await koalaAsked(terminal());
+    const made = await ask<{ id: string }>('/conversations', { method: 'POST', body: { title: 'Plan the trip' } });
+    expect(await listed('chat', 'list')).toEqual([expect.stringMatching(new RegExp(`^${made.id} {2}Plan the trip {2}changed \\d{4}-`))]);
+    await expect(ask('/conversations', { method: 'POST', body: { projectId: 'p9' } })).rejects.toThrow(`the Koala at ${world.instance.url} refused: No such project`);
+  });
+
+  it('lists for a collaborator their projects and those projects\' files, and says of the rest that it is the owner\'s', async () => {
+    rootServesTheCli(world);
+    await world.signIn.register();
+    await koalaServesItsLists(world, 'u1');
+    await joinedProject(world, 'u2', 'p1');
+    await signedInAs('u2');
+    expect(await koala(['use', world.instance.url])).toBe(0);
+    expect(await listed('projects', 'list')).toEqual([expect.stringMatching(/^p1 {2}Shop/)]);
+    expect(await listed('files', 'list', 'docs', '--project', 'Shop')).toEqual([expect.stringMatching(/^docs\/brief\.txt {2}6 B/)]);
+    expect(await refused('files', 'list', '--project', 'Diary')).toEqual(['you are on no project Diary there; koala projects list shows the ones you are on']);
+    for (const argv of [['procedures', 'list'], ['runs', 'list'], ['files', 'list'], ['chat', 'list']]) {
+      expect(await refused(...argv), argv.join(' ')).toEqual([`the Koala at ${world.instance.url} refused: Only the owner of this Koala uses it beyond the projects they share.`]);
+    }
   });
 
   it('renews a sign-in once for two commands at once, and both go on', async () => {
