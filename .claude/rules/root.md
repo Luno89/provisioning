@@ -13,7 +13,8 @@ paths:
 
 - What an operator does by hand is in `docs/runbook.md`.
 - A wait on root saying it is ready, a test's included, ends on root's own reading: one of its services ended for good since the
-  wait began, or root restarted, saying which with their last lines.
+  wait began, or root restarted, saying which with their last lines. So a service that needs another waits as it starts until that
+  one takes its connections, never only until its port is open: Postgres opens its port while it still recovers.
 - Root's bootstrap points root's names and the people's wildcard at its server itself, from the DNS keys it is given; nobody adds
   them by hand.
 - Root's scripts are idempotent and refuse loudly rather than half-succeed. An update builds and checks before restarting, and
