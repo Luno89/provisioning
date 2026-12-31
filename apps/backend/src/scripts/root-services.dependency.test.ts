@@ -90,11 +90,11 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
     expect(await rootServices(['--compose', COMPOSE, 'mongo'], { places, env: withMongo, terminal: again }), again.shown()).toBe(true);
   });
 
-  it('starts Temporal\'s schema only once its Postgres answers over the network, never while Postgres\'s first boot sets up on its socket alone', async () => {
+  it('starts Temporal\'s schema only once its Postgres answers over the network, however long that takes, never while Postgres\'s first boot sets up on its socket alone', async () => {
     const { places, folder, down } = await rootServicesWorld();
     made.push(down);
     const slowSetup = join(folder, 'slow-setup.sh');
-    writeFileSync(slowSetup, 'sleep 25\n');
+    writeFileSync(slowSetup, 'sleep 60\n');
     const slow = join(folder, 'postgres-slow-setup.yml');
     writeFileSync(slow, `services:\n  postgresql:\n    volumes:\n      - ${slowSetup}:/docker-entrypoint-initdb.d/slow-setup.sh:ro,z\n`);
 
@@ -111,11 +111,11 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
       (await commands.run(composeCommand({ program, files: places.temporal.files, project: places.project }, ['ps', '-q', service]), quiet)).stdout.trim();
     const [temporalId, keysId, postgresId] = await Promise.all(['temporal', 'temporal-keys', 'postgresql'].map(containerOf)) as [string, string, string];
     const temporalAt: TemporalAt = { ...places.temporal, key: () => loadKey(env, 'temporal') };
-    const waitAfterLagging = async (siblingId: string, delayMs: number): Promise<void> => {
+    const waitAfterLagging = async (siblingComes: string[], delayMs: number): Promise<void> => {
       const answer = temporalAnswers(temporalAt);
       let startSibling: Promise<unknown> | undefined;
       const timer = setTimeout(() => {
-        startSibling = commands.run({ command: 'docker', args: ['start', siblingId] }, quiet);
+        startSibling = commands.run({ command: 'docker', args: siblingComes }, quiet);
       }, delayMs);
       try {
         await untilFound(
@@ -145,11 +145,30 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
 
     await commands.run({ command: 'docker', args: ['stop', temporalId, keysId] }, quiet);
     await commands.run({ command: 'docker', args: ['start', temporalId] }, quiet);
-    await waitAfterLagging(keysId, 2_000);
+    await waitAfterLagging(['start', keysId], 2_000);
 
     await commands.run({ command: 'docker', args: ['stop', temporalId, postgresId] }, quiet);
     await commands.run({ command: 'docker', args: ['start', temporalId] }, quiet);
-    await waitAfterLagging(postgresId, 2_000);
+    await waitAfterLagging(['start', postgresId], 2_000);
+
+    const recovered = '/var/lib/postgresql/data/recovered';
+    const recovering = ['hot_standby = off', `promote_trigger_file = '${recovered}'`, "log_line_prefix = 'asked from %h '"];
+    await commands.run({ command: 'docker', args: ['exec', postgresId, 'psql', '-U', 'temporal', ...recovering.flatMap((setting) => ['-c', `ALTER SYSTEM SET ${setting}`])] }, quiet);
+    await commands.run({ command: 'docker', args: ['exec', '-u', 'postgres', postgresId, 'touch', '/var/lib/postgresql/data/standby.signal'] }, quiet);
+    await commands.run({ command: 'docker', args: ['stop', temporalId, postgresId] }, quiet);
+    await commands.run({ command: 'docker', args: ['start', temporalId, postgresId] }, quiet);
+    await untilFound(
+      'Postgres refusing Temporal while it recovers',
+      async () => {
+        const { stdout } = await commands.run({ command: 'sh', args: ['-c', 'docker logs "$1" 2>&1', 'logs', postgresId] }, quiet);
+        return /^asked from (?!127\.0\.0\.1 |\[local\] )\S+ FATAL: +the database system is starting up$/m.test(stdout) ? true : waiting('Postgres has refused nobody but itself yet');
+      },
+      async () => {
+        const ended = (await commands.run({ command: 'docker', args: ['inspect', '-f', '{{if not .State.Running}}{{.Name}} exited with {{.State.ExitCode}}{{end}}', temporalId, postgresId] }, quiet)).stdout.trim();
+        return ended === '' ? undefined : ended;
+      },
+    );
+    await waitAfterLagging(['exec', '-u', 'postgres', postgresId, 'touch', recovered], 0);
   });
 
   it('refuses to start anything without a compose program, saying what it takes', async () => {
