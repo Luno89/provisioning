@@ -43,7 +43,7 @@ export function proofsIn(store: string, of?: readonly string[]): KeptProof[] {
 
 export const KEPT_BY = 'kept-by';
 
-interface KeptBy { by: string; records: Record<string, { test: string; at: string }> }
+export interface KeptBy { by: string; records: Record<string, { test: string; at: string }> }
 
 const keptByFile = (store: string, by: string): string => join(store, KEPT_BY, `${createHash('sha256').update(by).digest('hex').slice(0, 16)}.json`);
 

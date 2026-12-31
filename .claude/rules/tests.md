@@ -30,6 +30,8 @@ paths:
 - **A build or a run leaves behind only what Koala still uses or would have to download again**. Whatever new thing it makes and
   keeps on this computer gets its part in the one sweep (`tests/lib/leftovers-sweep.ts`), and its room is checked before, on the
   filesystem it really lands on.
+- **A record kept in the shared `.git` moves between computers only as a kind `tests/lib/carry.ts` names**, with how two of it are
+  joined; words a program printed are never carried.
 - **A test calls nothing outside this computer below the live suites**: a program's own reporting and version checks are switched
   off, a download is kept in the account's own `~/.cache/koala` by its pinned version and checksum, and the few calls that prove an
   outside service are named with why in `tests/tiers/outside-list.ts`.
