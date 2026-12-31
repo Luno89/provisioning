@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { largestUsers, memoryNow, programFrom, type Program, type ProgramRead } from './memory.js';
+import { givenBack, largestUsers, memoryNow, programFrom, type Program, type ProgramRead } from './memory.js';
 
 const GB = 1024 ** 2;
 const meminfo = (availableKb: number): string => `MemTotal:       65615872 kB\nMemFree:        12000000 kB\nMemAvailable:   ${availableKb} kB\nSwapTotal:      80567292 kB\nSwapFree:       53477376 kB\n`;
@@ -39,6 +39,53 @@ describe('what a program on this computer holds', () => {
 
   it('is not asked of a kernel thread, which has no memory of its own', () => {
     expect(programFrom({ cmdline: '', status: 'Name:\tkthreadd\n', cgroup: '0::/\n' })).toBeUndefined();
+    expect(programFrom({ cmdline: '', status: 'Name:\tkworker/0:0\nState:\tI (idle)\nPid:\t9\nPPid:\t2\nThreads:\t1\n', cgroup: '0::/\n' })).toBeUndefined();
+  });
+
+  it('is said with the process it is, the one that started it, and the test run it carries', () => {
+    const one = read(['node', 'x.js'], GB, '0::/\n');
+    expect(program({ ...one, status: `${one.status}Pid:\t70\nPPid:\t60\n`, environ: 'PATH=/bin\0KOALA_TEST_RUN=50:123:/checkout\0' }))
+      .toEqual({ name: 'node', holdsMB: 1024, pid: 70, parent: 60, run: '50:123:/checkout' });
+  });
+
+  it('is still being given back by a process that is ending, until its last thread is gone', () => {
+    const ending = (state: string, threads: number) => programFrom({ cmdline: '', status: `Name:\tqemu-system-x86\nState:\t${state}\nPid:\t70\nPPid:\t60\nThreads:\t${threads}\n`, cgroup: KONSOLE });
+    expect(ending('R (running)', 1)).toEqual({ name: 'qemu-system-x86, ending', holdsMB: 0, pid: 70, parent: 60, ending: true });
+    expect(ending('Z (zombie)', 3)?.ending).toBe(true);
+    expect(ending('Z (zombie)', 1)).toBeUndefined();
+  });
+});
+
+describe('the memory a test run will give back while one of its files waits for it', () => {
+  const RUN = '50:123:/checkout';
+  const ME = 61;
+  const worker = (pid: number, run = RUN): Program => ({ name: 'node', holdsMB: 500, pid, parent: 50, run });
+  const machine = (name: string, parent: number): Program => ({ name: `the VM ${name}`, holdsMB: 1024, givenMB: 4096, pid: 1000 + parent, parent, run: RUN });
+  const freed = (programs: Program[], { waits = {}, availableMB = 1000 }: { waits?: Record<number, number>; availableMB?: number } = {}) =>
+    givenBack({ memory: { totalMB: 64078, availableMB }, programs }, { run: RUN, me: ME, waits: new Map(Object.entries(waits).map(([pid, mb]) => [Number(pid), mb])) });
+
+  it('is all the VMs of its other files were given', () => {
+    expect(freed([worker(61), worker(62), worker(63), machine('step-units', 62), machine('step-packages', 63)]))
+      .toEqual({ mb: 8192, who: ['the VM step-units', 'the VM step-packages'], ending: false });
+  });
+
+  it('is nothing of a stranger\'s, nor of the file\'s own, nor of what the whole run shares until its end, nor of one whose maker is gone', () => {
+    const strangers = [worker(90, '80:9:/other'), { ...machine('world-a-root', 90), run: '80:9:/other' }, { name: 'the VM desktop', holdsMB: 8192, givenMB: 8192, pid: 5, parent: 1 }];
+    expect(freed([worker(61), worker(62), ...strangers, machine('mine', 61), machine('left', 77), machine('shared', 50), { name: 'Docker\'s container aaa', holdsMB: 700 }]))
+      .toEqual({ mb: 0, who: [], ending: false });
+  });
+
+  it('is nothing of a file that itself waits for more than there is, since each would wait for the other, and counts again once what that file waits for is there', () => {
+    const programs = [worker(61), worker(62), machine('one', 62)];
+    expect(freed(programs, { waits: { 62: 2048 }, availableMB: 1000 }).mb).toBe(0);
+    expect(freed(programs, { waits: { 62: 2048 }, availableMB: 2048 }).mb).toBe(4096);
+  });
+
+  it('is on its way where a process of the run is ending, how much of it unknown', () => {
+    const ending = (parent: number): Program => ({ name: 'qemu-system-x86, ending', holdsMB: 0, pid: 1062, parent, ending: true });
+    expect(freed([worker(61), worker(62), ending(62)]).ending).toBe(true);
+    expect(freed([worker(61), ending(50)]).ending).toBe(true);
+    expect(freed([worker(61), worker(90, '80:9:/other'), ending(90)]).ending).toBe(false);
   });
 });
 
