@@ -3,6 +3,6 @@ import { runReached, type ReachedPlan } from '../reached.js';
 import { reachedWorld } from '../reached-world.js';
 
 const layer = (name: Tier, file: string): ReachedPlan['layers'][number] => ({ layer: name, files: [`apps/one/src/${file}`], of: 2 });
-const plan: ReachedPlan = { placed: [], forcing: [], unheld: [], suites: [], layers: [layer('unit', 'listed.test.mjs'), layer('component', 'breaks.component.test.mjs'), layer('integration', 'after.integration.test.mjs')] };
+const plan: ReachedPlan = { placed: [], forcing: [], suites: [], leftToShip: [], layers: [layer('unit', 'listed.test.mjs'), layer('component', 'breaks.component.test.mjs'), layer('integration', 'after.integration.test.mjs')] };
 
 process.exitCode = await runReached(plan, reachedWorld(new Set(), { root: import.meta.dirname, workspaces: [{ name: 'one', folder: 'apps/one', tsconfig: 'tsconfig.json' }] }));

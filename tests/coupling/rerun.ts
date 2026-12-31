@@ -8,16 +8,17 @@ import { projectOfTest, type Setup } from '../tiers/projects.js';
 import { gatherEnv, HASHED_PATHS, ROOT } from './artifacts.js';
 import type { Graph } from './graph.js';
 import { fileHashes, filesToRerun, gatherChange, rerunWithReaders, type Change, type FilesToRerun, type ShellReaders } from './impact.js';
-import { importersAmong, readIn as textIn, referencingIn } from '../lib/imports.js';
+import { readersIn } from './plan-readers.js';
 import { isTierFile } from '../lib/owed.js';
 import { runsFrom } from '../lib/tdd-gate.js';
 import { builtGraph } from './repo-graph.js';
 import { STAGED } from './staged.js';
 import { providersIn, setupsFor } from './setups.js';
+import { changesCheckout, WHOLE_CHECKOUT, wholeCheckoutIn, type ReadsCheckout } from './whole-checkout.js';
 import { workspaceOf, WORKSPACES, type Workspace } from './workspaces.js';
 
 const TEST_FILE = /\.test\.(ts|tsx|mjs)$/;
-const REPO_TESTS = /^tests\/(lib|coupling|alignment|tiers)\/[^/]+\.test\.ts$/;
+const REPO_TESTS = /^tests\/(lib|lint|coupling|copies|alignment|tiers|root-steps)\/[^/]+\.test\.ts$/;
 
 export const run = (command: string, args: string[], cwd = ROOT, env: NodeJS.ProcessEnv = process.env): boolean =>
   spawnSync(command, args, { cwd, env, stdio: 'inherit' }).status === 0;
@@ -47,16 +48,20 @@ export function planningHere(): Planning {
     graph: builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph,
     planned,
     tierFiles: Object.keys(hashes).filter(isTierFile),
-    shell: { referencing: referencingIn(ROOT), read: textIn(ROOT), importers: (helpers) => importersAmong(ROOT, planned, helpers) },
+    shell: readersIn(ROOT, Object.keys(hashes), planned),
   };
 }
 
-export function plannedRerun(change: Change, failed: readonly string[]): FilesToRerun {
-  const { graph, planned, shell } = planningHere();
+export function rerunOver({ graph, planned, shell }: Planning, change: Change, failed: readonly string[], named: readonly ReadsCheckout[]): FilesToRerun {
+  const wholeCheckout = wholeCheckoutIn(planned, named);
   const gone = failed.filter((file) => !planned.includes(file));
   if (gone.length > 0) return { full: true, because: `${gone.join(', ')}, which failed where the gather last ran, is no tier test file now` };
-  return filesToRerun(rerunWithReaders(graph, gatherChange(change), planned, shell), planned.length, failed);
+  const plan = filesToRerun(rerunWithReaders(graph, gatherChange(change), planned, shell), planned.length, failed);
+  if (plan.full || !changesCheckout(change)) return plan;
+  return { ...plan, files: [...new Set([...plan.files, ...wholeCheckout])].sort(), wholeCheckout };
 }
+
+export const plannedRerun = (change: Change, failed: readonly string[]): FilesToRerun => rerunOver(planningHere(), change, failed, WHOLE_CHECKOUT);
 
 function byWorkspace(tests: readonly string[], workspaces: readonly Workspace[]): Map<Workspace, string[]> {
   const found = new Map<Workspace, string[]>(workspaces.map((workspace) => [workspace, []]));

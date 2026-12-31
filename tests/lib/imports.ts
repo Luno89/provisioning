@@ -13,23 +13,26 @@ function compilerOptionsOf(repo: string): ts.CompilerOptions {
   return parsed.options;
 }
 
-function directImports(repo: string): (file: string) => string[] {
+export function resolverIn(repo: string): (from: string, specifier: string) => string | undefined {
   const options = compilerOptionsOf(repo);
   const root = realpathSync(repo);
+  const cache = ts.createModuleResolutionCache(root, (name) => name, options);
+  return (from, specifier) => {
+    const resolved = ts.resolveModuleName(specifier, join(root, from), options, ts.sys, cache).resolvedModule?.resolvedFileName;
+    if (resolved === undefined || resolved.endsWith('.d.ts')) return undefined;
+    const path = relative(root, realpathSync(resolved));
+    return path.startsWith('..') || path.includes('node_modules/') ? undefined : path;
+  };
+}
+
+function directImports(repo: string): (file: string) => string[] {
+  const resolve = resolverIn(repo);
   const known = new Map<string, string[]>();
   return (file) => {
     const kept = known.get(file);
     if (kept) return kept;
-    const at = join(root, file);
-    const found = ts.preProcessFile(readFileSync(at, 'utf8'), true, true);
-    const paths: string[] = [];
-    for (const imported of found.importedFiles) {
-      const resolved = ts.resolveModuleName(imported.fileName, at, options, ts.sys).resolvedModule?.resolvedFileName;
-      if (resolved === undefined || resolved.endsWith('.d.ts')) continue;
-      const path = relative(root, realpathSync(resolved));
-      if (path.startsWith('..') || path.includes('node_modules/')) continue;
-      paths.push(path);
-    }
+    const found = ts.preProcessFile(readFileSync(join(repo, file), 'utf8'), true, true);
+    const paths = found.importedFiles.flatMap((imported) => resolve(file, imported.fileName) ?? []);
     known.set(file, paths);
     return paths;
   };

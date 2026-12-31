@@ -1,8 +1,9 @@
 import { ROOT } from './artifacts.js';
-import { changeSince, pathsOf } from './impact.js';
+import { changeSince, everyPathOf } from './impact.js';
 import { planReached, reachedSaid, runReached, sinceAsked } from './reached.js';
 import { reachedWorld } from './reached-world.js';
 import { planningHere } from './rerun.js';
+import { wholeCheckoutIn } from './whole-checkout.js';
 import { suitesReaching } from '../lib/gate-since.js';
 import { binariesThere, startByHandHere } from '../tiers/failed-first.js';
 import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
@@ -10,14 +11,15 @@ import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
 const say = (line: string): void => console.log(line);
 
 async function reached(ref: string): Promise<number> {
-  const { base, change, gone } = changeSince(ROOT, ref);
-  const changed = [...pathsOf(change), ...gone];
+  const { base, change } = changeSince(ROOT, ref);
+  const changed = everyPathOf(change);
   if (changed.length === 0) {
     say(`nothing changed since ${ref} (${base.slice(0, 12)}), so nothing runs`);
     return 0;
   }
   say('placing the change on the code graph; a checkout without one builds it first, which takes minutes');
-  const plan = planReached({ ...planningHere(), change, gone, suites: suitesReaching(ROOT, base, changed) });
+  const planning = planningHere();
+  const plan = planReached({ ...planning, change, suites: suitesReaching(ROOT, base, changed), wholeCheckout: wholeCheckoutIn(planning.planned) });
   for (const line of reachedSaid(plan, `${ref} (${base.slice(0, 12)})`)) say(line);
   if (plan.layers.length === 0) return 0;
   if (!binariesThere()) return 1;
