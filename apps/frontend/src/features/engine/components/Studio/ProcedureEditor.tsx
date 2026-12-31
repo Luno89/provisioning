@@ -26,7 +26,7 @@ import {
 import { procedureErrors, type NodeTrace, type Procedure, type ProcedureProblem } from '@koala/agent-engine/procedure'
 import { useSocketEvent, useUnsaved } from '../../../platform'
 import { readTurn, TURN_LOG_CHANNEL } from '../../api/turns'
-import { createTurnFollower } from '../../lib/turn-follower'
+import { createTurnFollower } from '@koala/engine-core/turn-follower'
 import type { TurnLogEntry } from '../../types/turns'
 import { addNode, bodyAt, definitionOf, isEditable, isRefused, libraryOf } from '../../lib/procedure-canvas'
 import { freeSpot, layoutProcedure, nodeHeight } from '../../lib/procedure-layout'

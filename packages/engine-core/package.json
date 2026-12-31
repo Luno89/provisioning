@@ -23,6 +23,14 @@
       "types": "./src/socket-again.ts",
       "default": "./src/socket-again.ts"
     },
+    "./link-again": {
+      "types": "./src/link-again.ts",
+      "default": "./src/link-again.ts"
+    },
+    "./turn-follower": {
+      "types": "./src/turn-follower.ts",
+      "default": "./src/turn-follower.ts"
+    },
     "./payloads": {
       "types": "./src/payload-codec.ts",
       "default": "./src/payload-codec.ts"

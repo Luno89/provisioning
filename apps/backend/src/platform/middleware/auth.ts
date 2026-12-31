@@ -13,7 +13,7 @@ import type { Database } from '../lib/db-interface.js';
 import type { InviteMetadata, UserMetadata } from '../lib/types.js';
 import { signsInThroughRoot, type PlatformRole } from '../lib/platform-role.js';
 import { asyncRoute } from './async-route.js';
-import { authorize, principalOf, type Actions, type BearerSignIn, type Principal, type Resource } from '../lib/permissions.js';
+import { authorize, principalOf, type Actions, type BearerSignIn, type LiveToken, type Principal, type RefusedToken, type Resource } from '../lib/permissions.js';
 
 export interface ThroughRoot {
   sessions: BrowserSessions;
@@ -68,12 +68,25 @@ export interface HeldSession {
   principal: Principal;
   sessionId: string;
   sessionAt: number;
+  until?: number | undefined;
+}
+
+export interface SessionOf {
+  (req: IncomingMessage, token: string | undefined): Promise<HeldSession | RefusedToken | undefined>;
+  (req: IncomingMessage): Promise<HeldSession | undefined>;
+}
+
+interface Answered {
+  user: UserMetadata;
+  principal: Principal;
+  browser?: { id: string; at: number } | undefined;
+  live?: LiveToken | undefined;
 }
 
 export interface Auth {
   getCookie: (req: express.Request, name: string) => string | undefined;
   userOf: (req: express.Request) => Promise<UserMetadata | undefined>;
-  sessionOf: (req: IncomingMessage) => Promise<HeldSession | undefined>;
+  sessionOf: SessionOf;
   sessionHandle: (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void;
   securedFor: (arrived: { headers: IncomingHttpHeaders; secure: boolean }) => boolean;
   requireAuth: express.RequestHandler;
@@ -180,9 +193,20 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     return person && user ? { person, user } : undefined;
   }
 
-  async function sessionOf(req: IncomingMessage): Promise<HeldSession | undefined> {
+  async function askedBy(req: IncomingMessage, token: string | undefined): Promise<Answered | RefusedToken | undefined> {
+    if (bearer && token) return bearer(token, { method: req.method ?? '', path: (req as Partial<express.Request>).path ?? req.url ?? '' });
     const held = await signedInBy(req as HeldRequest);
-    return held ? { user: held.user, principal: principalOfPerson(held.person, held.user), sessionId: (req as HeldRequest).sessionID, sessionAt: held.person.sessionAt } : undefined;
+    return held && { user: held.user, principal: principalOfPerson(held.person, held.user), browser: { id: (req as HeldRequest).sessionID, at: held.person.sessionAt } };
+  }
+
+  function sessionOf(req: IncomingMessage, token: string | undefined): Promise<HeldSession | RefusedToken | undefined>;
+  function sessionOf(req: IncomingMessage): Promise<HeldSession | undefined>;
+  async function sessionOf(req: IncomingMessage, token?: string): Promise<HeldSession | RefusedToken | undefined> {
+    const asked = await askedBy(req, token);
+    if (!asked || 'refused' in asked || 'forbidden' in asked) return asked;
+    const { user, principal, browser, live } = asked;
+    if (browser) return { user, principal, sessionId: browser.id, sessionAt: browser.at };
+    return live ? { user, principal, sessionId: live.id, sessionAt: live.at, until: live.until } : { refused: 'this token opens no live connection' };
   }
 
   async function userOf(req: express.Request): Promise<UserMetadata | undefined> {
@@ -208,17 +232,12 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     if (await opens(req, res)) return next();
     await ran(sessions.handle, req, res);
     const presented = bearer ? /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1] : undefined;
-    if (bearer && presented) {
-      const signed = await bearer(presented, req);
-      if ('refused' in signed) return res.status(401).json({ error: `Unauthorized: ${signed.refused}` });
-      if ('forbidden' in signed) return res.status(403).json({ error: signed.forbidden });
-      signedIn(req, { user: signed.user, principal: signed.principal });
-      return next();
-    }
-    if (!req.session?.person) return res.status(401).json({ error: 'Unauthorized: Session missing' });
-    const held = await signedInBy(req);
-    if (!held) return res.status(401).json({ error: 'Unauthorized: Session invalid or expired' });
-    signedIn(req, { user: held.user, sessionId: req.sessionID, principal: principalOfPerson(held.person, held.user) });
+    if (!presented && !req.session?.person) return res.status(401).json({ error: 'Unauthorized: Session missing' });
+    const asked = await askedBy(req, presented);
+    if (!asked) return res.status(401).json({ error: 'Unauthorized: Session invalid or expired' });
+    if ('refused' in asked) return res.status(401).json({ error: `Unauthorized: ${asked.refused}` });
+    if ('forbidden' in asked) return res.status(403).json({ error: asked.forbidden });
+    signedIn(req, { user: asked.user, principal: asked.principal, ...(asked.browser ? { sessionId: asked.browser.id } : {}) });
     next();
   });
 

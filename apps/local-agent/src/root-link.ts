@@ -3,7 +3,7 @@ import { PLACE_KOALA, STOP_KOALA } from '@koala/engine-core/koala-install';
 import { MACHINE_CLIENT_TOKEN, MACHINE_KEY_REPLACE } from '@koala/engine-core/machine-join';
 import { clientRefused, keyReplacementFrom, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { Reopening } from '@koala/engine-core/reopening';
-import { connectsAgainByItself, handedToken } from './link-again.js';
+import { connectsAgainByItself, handedToken } from '@koala/engine-core/link-again';
 
 export interface Koala {
   url: string;
@@ -115,6 +115,7 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
   socket.on('disconnect', (reason) => say(`root disconnected: ${reason}`));
   socket.on('connect_error', (err: Error) => say(`root refused or could not be reached: ${err.message}`));
   connectsAgainByItself(socket, {
+    who: 'this machine',
     to: 'root',
     say,
     stopped: () => Boolean(removal) || closed,

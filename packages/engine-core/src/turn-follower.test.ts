@@ -1,8 +1,11 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createTurnFollower } from './turn-follower'
-import type { TurnLogEntry } from '../types/turns'
+import { createTurnFollower, type TurnEntry } from './turn-follower.js'
 
-const entry = (seq: number, turnId = 't1'): TurnLogEntry => ({ turnId, seq, events: [], at: 'now' })
+interface TurnLogEntry extends TurnEntry {
+  events: string[]
+}
+
+const entry = (seq: number, turnId = 't1'): TurnLogEntry => ({ turnId, seq, events: [] })
 
 const logOf = (entries: TurnLogEntry[]) => {
   const reads: [string, number][] = []

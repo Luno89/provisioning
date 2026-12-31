@@ -1,5 +1,5 @@
 import * as client from 'openid-client';
-import { failureOf, refusedByServer } from './failures.js';
+import { failureOf, refusedByServer, stillDown } from './failures.js';
 import { dependencyFetch } from './http.js';
 import { reopening, untilAnswered } from './reopening.js';
 import { ACCESS_TOKEN_TYPE, CLI_CLIENT_ID, CLI_REDIRECT_HOST, CLI_REDIRECT_PATH, CLIENT_SIGNING_ALG, koalaResourceOf, rootIssuerOf, rootNameStillComing, TOKEN_EXCHANGE, withAnswerUnlimited } from './root-client.js';
@@ -42,7 +42,8 @@ export class CliRefused extends Error {
 
 export class RootUnreachable extends Error {
   constructor(rootUrl: string, reason: string) {
-    super(`root at ${rootUrl} cannot be reached: ${reason}`);
+    const said = `root at ${rootUrl} cannot be reached: ${reason}`;
+    super(said, { cause: stillDown(said) });
     this.name = 'RootUnreachable';
   }
 }

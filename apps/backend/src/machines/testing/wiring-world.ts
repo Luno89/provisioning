@@ -31,7 +31,7 @@ export function agentSockets(given: Pick<SocketsWiringDeps, 'io' | 'db' | 'machi
     role: { role: 'instance', instance: { id: 'inst-1', ownerId, rootUrl: 'http://root.test' } },
     payloadBlobs: testPayloadBlobs().blobs,
     auth: socketAuth(),
-    sessionSockets: { track: () => undefined, forget: () => undefined, follow: () => undefined },
+    sessionSockets: { track: () => undefined, forget: () => undefined, follow: () => undefined, renewed: () => 0 },
     clusters: {} as never,
     apps: {} as never,
     telemetry: { relay: async () => ({ ok: true }) } as never,

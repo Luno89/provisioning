@@ -44,7 +44,15 @@ export interface Principal {
   claims: readonly Claim[];
 }
 
-export type BearerSignIn = { user: UserMetadata; principal: Principal } | { refused: string } | { forbidden: string };
+export interface LiveToken {
+  id: string;
+  at: number;
+  until: number;
+}
+
+export type RefusedToken = { refused: string } | { forbidden: string };
+
+export type BearerSignIn = { user: UserMetadata; principal: Principal; live?: LiveToken | undefined } | RefusedToken;
 
 export interface ClaimSettings {
   role: PlatformRole;

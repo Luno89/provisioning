@@ -22,7 +22,7 @@ export class CliBearers {
     if (refused) return { refused };
     const user = await this.personHere(checked);
     if (!user) return { refused: 'you are not on this Koala' };
-    return { user, principal: { kind: 'person', id: checked.personId, claims: checked.claims } };
+    return { user, principal: { kind: 'person', id: checked.personId, claims: checked.claims }, live: { id: checked.tokenId, at: checked.issuedAtMs, until: checked.endsAtMs } };
   }
 
   private async personHere({ personId, email, issuedAtMs }: CheckedCliToken): Promise<UserMetadata | undefined> {

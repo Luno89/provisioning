@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPair } from 'jose';
 import { CLI_ROOT as ROOT, CLI_ROOT_ISSUER as ISSUER, fakeCliRoot as aRoot, jsonOf, rootDown, signInWith as tokensWith } from '../testing/cli-root.js';
 import { CliClient, CliRefused, RootUnreachable } from './cli-client.js';
+import { failureOf } from './failures.js';
 import { CLI_CLIENT_ID, koalaResourceOf } from './root-client.js';
 
 const back =(session: { redirectUri: string; state: string }): URL => new URL(`${session.redirectUri}?code=c1&state=${session.state}&iss=${encodeURIComponent(ISSUER)}`);
@@ -120,6 +121,12 @@ describe('what the CLI does with the sign-in it holds', () => {
     const down = new CliClient({ rootUrl: ROOT, reach: rootDown }).refresh('rt');
     await expect(down).rejects.toBeInstanceOf(RootUnreachable);
     await expect(down).rejects.toThrow(/https:\/\/root\.test cannot be reached/);
+  });
+
+  it('has a root that cannot be reached asked again, and a refusal taken as final', async () => {
+    const met = (reach: typeof fetch) => new CliClient({ rootUrl: ROOT, reach }).koalaToken('at', 'inst-1').then(() => { throw new Error('root gave a token'); }, failureOf);
+    expect(await met(rootDown)).toMatchObject({ kind: 'temporary', reason: expect.stringContaining('https://root.test cannot be reached') as string });
+    expect(await met((await aRoot(() => jsonOf(400, { error: 'invalid_grant' }))).reach)).toMatchObject({ kind: 'final' });
   });
 
   it('hands the sign-in back to root', async () => {

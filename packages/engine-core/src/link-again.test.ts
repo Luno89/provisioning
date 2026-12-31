@@ -1,16 +1,16 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { reopening, type Reopening } from '@koala/engine-core/reopening';
-import { SERVER_CLOSED } from '@koala/engine-core/socket-again';
+import { reopening, type Reopening } from './reopening.js';
+import { SERVER_CLOSED } from './socket-again.js';
 import { connectsAgainByItself, handedToken } from './link-again.js';
 
-function link(active = false) {
+function link(active = false, who = 'this machine') {
   const pauses = reopening();
   const again: Reopening = { get seconds() { return pauses.seconds; }, take: () => pauses.take(), atLeast: (ms) => { pauses.atLeast(ms); }, later: () => { throw new Error('asked again through after()'); }, after: async () => { pauses.take(); }, reset: () => pauses.reset() };
   let connects = 0;
   const socket = Object.assign(new EventEmitter(), { active, connect: () => { connects += 1; return socket; } });
   const said: string[] = [];
-  connectsAgainByItself(socket as never, { to: 'root', say: (line) => said.push(line), stopped: () => false, again });
+  connectsAgainByItself(socket as never, { who, to: 'root', say: (line) => said.push(line), stopped: () => false, again });
   const settled = () => new Promise((done) => { setImmediate(done); });
   return { socket, said, connects: () => connects, settled };
 }
@@ -31,6 +31,13 @@ describe('a machine connecting again by itself', () => {
       'this machine connects to root again in 5 s',
     ]);
     expect(machine.connects()).toBe(3);
+  });
+
+  it('says which program connects again', async () => {
+    const cli = link(false, 'koala');
+    cli.socket.emit('disconnect', SERVER_CLOSED);
+    await cli.settled();
+    expect(cli.said).toEqual(['koala connects to root again in 5 s']);
   });
 
   it('leaves a connection that could not be opened to the socket, which opens it again by itself, so one wait runs, not two', async () => {

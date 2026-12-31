@@ -52,10 +52,12 @@ export interface CheckedRunToken {
 }
 
 export interface CheckedCliToken {
+  tokenId: string;
   personId: string;
   email: string;
   claims: Claim[];
   issuedAtMs: number;
+  endsAtMs: number;
 }
 
 
@@ -365,14 +367,14 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
   async checkCliToken(token: string): Promise<CheckedCliToken | string> {
     let payload: JWTPayload;
     try {
-      ({ payload } = await jwtVerify(token, await this.rootKeys(), { issuer: this.issuer, audience: runResourceOf(this.settings.clientId), algorithms: [SIGNING_ALG], typ: ACCESS_JWT_TYP, requiredClaims: ['exp', 'sub'], currentDate: new Date(this.now()) }));
+      ({ payload } = await jwtVerify(token, await this.rootKeys(), { issuer: this.issuer, audience: runResourceOf(this.settings.clientId), algorithms: [SIGNING_ALG], typ: ACCESS_JWT_TYP, requiredClaims: ['exp', 'jti', 'sub'], currentDate: new Date(this.now()) }));
     } catch (err) {
       return `the CLI's token could not be checked: ${(err as Error).message}`;
     }
     const scopes = typeof payload.scope === 'string' ? payload.scope.split(/\s+/) : [];
     const claims = payload[KOALA_CLAIMS];
     if (!scopes.includes(CLI_TOKEN_SCOPE) || typeof payload.sub !== 'string' || !claimsShaped(claims) || typeof payload.koala_email !== 'string') return 'that token is not the CLI\'s for this Koala';
-    return { personId: payload.sub, email: payload.koala_email, claims, issuedAtMs: typeof payload.iat === 'number' ? payload.iat * 1000 : 0 };
+    return { tokenId: String(payload.jti), personId: payload.sub, email: payload.koala_email, claims, issuedAtMs: typeof payload.iat === 'number' ? payload.iat * 1000 : 0, endsAtMs: Number(payload.exp) * 1000 };
   }
 
   async checkMetricsToken(token: string): Promise<MachineAccess | string> {

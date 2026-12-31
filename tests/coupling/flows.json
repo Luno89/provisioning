@@ -45,6 +45,25 @@
     ]
   },
   {
+    "name": "cli-live-socket",
+    "title": "The CLI hears what a Koala pushes, over a connection signed in with its own token",
+    "entries": [
+      "apps/cli/src/live.ts#liveOn"
+    ],
+    "concepts": [
+      "calls-out",
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The connection goes on under a fresh token, or is closed when the person is signed out or taken off the Koala",
+        "entries": [
+          "apps/backend/src/platform/middleware/socket-sign-in.ts#signSocketsIn"
+        ]
+      }
+    ]
+  },
+  {
     "name": "open-a-project",
     "title": "Someone opens a project, leaves it or loses their connection, and Koala keeps when they were last there",
     "entries": [

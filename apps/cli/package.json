@@ -9,6 +9,8 @@
   "exports": {
     "./run": { "types": "./src/run.ts", "default": "./src/run.ts" },
     "./cli-config": { "types": "./src/cli-config.ts", "default": "./src/cli-config.ts" },
+    "./live": { "types": "./src/live.ts", "default": "./src/live.ts" },
+    "./signed-in": { "types": "./src/signed-in.ts", "default": "./src/signed-in.ts" },
     "./stopping": { "types": "./src/stopping.ts", "default": "./src/stopping.ts" }
   },
   "scripts": {
@@ -24,6 +26,7 @@
   "license": "ISC",
   "dependencies": {
     "@koala/engine-core": "*",
+    "socket.io-client": "^4.8.3",
     "tsx": "^4.19.2"
   },
   "devDependencies": {

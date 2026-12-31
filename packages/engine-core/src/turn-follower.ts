@@ -1,19 +1,22 @@
-import type { TurnLogEntry } from '../types/turns'
-
-type Apply = (entry: TurnLogEntry) => void
-
-interface Followed {
-  lastSeq: number
-  catchingUp: Promise<void> | null
-  held: TurnLogEntry[]
+export interface TurnEntry {
+  turnId: string
+  seq: number
 }
 
-export type TurnRead = TurnLogEntry[] | { entries: TurnLogEntry[]; through: number }
+export type TurnRead<Entry extends TurnEntry> = Entry[] | { entries: Entry[]; through: number }
 
-export function createTurnFollower(read: (turnId: string, after: number) => Promise<TurnRead>) {
+export function createTurnFollower<Entry extends TurnEntry>(read: (turnId: string, after: number) => Promise<TurnRead<Entry>>) {
+  type Apply = (entry: Entry) => void
+
+  interface Followed {
+    lastSeq: number
+    catchingUp: Promise<void> | null
+    held: Entry[]
+  }
+
   const turns = new Map<string, Followed>()
 
-  const applyInOrder = (turn: Followed, entries: readonly TurnLogEntry[], apply: Apply): boolean => {
+  const applyInOrder = (turn: Followed, entries: readonly Entry[], apply: Apply): boolean => {
     for (const entry of [...entries].sort((a, b) => a.seq - b.seq)) {
       if (entry.seq <= turn.lastSeq) continue
       if (entry.seq !== turn.lastSeq + 1) return false
@@ -29,7 +32,8 @@ export function createTurnFollower(read: (turnId: string, after: number) => Prom
     if (turn.catchingUp) return turn.catchingUp
     const run = async () => {
       try {
-        for (;;) {
+        let whole = false
+        while (!whole) {
           const got = await read(turnId, turn.lastSeq)
           if (Array.isArray(got)) {
             applyInOrder(turn, got, apply)
@@ -41,8 +45,7 @@ export function createTurnFollower(read: (turnId: string, after: number) => Prom
             }
             turn.lastSeq = Math.max(turn.lastSeq, got.through)
           }
-          const held = turn.held.splice(0, turn.held.length)
-          if (applyInOrder(turn, held, apply)) return
+          whole = applyInOrder(turn, turn.held.splice(0, turn.held.length), apply)
         }
       } finally {
         turn.catchingUp = null
@@ -61,7 +64,7 @@ export function createTurnFollower(read: (turnId: string, after: number) => Prom
     forget(turnId: string): void {
       turns.delete(turnId)
     },
-    receive(entry: TurnLogEntry, apply: Apply): void {
+    receive(entry: Entry, apply: Apply): void {
       const turn = turns.get(entry.turnId)
       if (!turn) return
       if (turn.catchingUp) {
@@ -77,5 +80,3 @@ export function createTurnFollower(read: (turnId: string, after: number) => Prom
     followed: (): string[] => [...turns.keys()],
   }
 }
-
-export type TurnFollower = ReturnType<typeof createTurnFollower>

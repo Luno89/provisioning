@@ -16,7 +16,7 @@ export class SessionSockets {
   }
 
   track(socket: ClosableSocket, session: SocketSession): void {
-    this.open.set(socket.id, { socket, session });
+    this.open.set(socket.id, { ...this.open.get(socket.id), socket, session });
   }
 
   follow(socketId: string, renewed: SessionRenewed): void {

@@ -68,6 +68,7 @@ export interface SignInWorld<S extends Served> {
   readonly rootService: InstanceService;
   readonly clientKeys: IdentityKeyPair;
   readonly registrationCode: string;
+  readonly revocations: AccessRevocations;
   readonly heard: readonly AccessRevoked[];
   readonly rootDown: ReadonlyArray<{ dependency: DependencyId; reason: string }>;
   heldPerson(jar: Jar): Promise<BrowserPerson | undefined>;
@@ -98,6 +99,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
   let rootService: InstanceService;
   let clientKeys: IdentityKeyPair;
   let registrationCode: string;
+  let revocations: AccessRevocations;
   let signInAtRoot: ThroughRoot['signInAtRoot'];
   let koalaProcess: ThroughRoot['koalaProcess'];
   let offset = 0;
@@ -118,7 +120,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
 
     await rootDb.accounts.saveUser({ id: 'u1', email: 'u1@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: '2026-10-29T00:00:00.000Z' });
     await rootDb.accounts.saveUser({ id: 'u2', email: 'u2@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: '2026-10-29T00:00:00.000Z' });
-    const revocations = new AccessRevocations();
+    revocations = new AccessRevocations();
     revocations.listen(async (event) => { heard.push(event); });
     revocations.listen(async () => { if (broken) throw new Error(broken); });
     const runGrants = grantsOver(instanceDb.engine);
@@ -196,6 +198,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     get rootService() { return rootService; },
     get clientKeys() { return clientKeys; },
     get registrationCode() { return registrationCode; },
+    get revocations() { return revocations; },
     get alias() { return options.alias(root); },
     get offset() { return offset; },
     set offset(next: number) { offset = next; },

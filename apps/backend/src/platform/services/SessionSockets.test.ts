@@ -43,6 +43,22 @@ describe('the open connections of a session renewed with other claims', () => {
   });
 });
 
+describe('a connection that goes on under a fresh token', () => {
+  it('is held to the fresh token from then on, and still moves with what the person may do', () => {
+    const sockets = new SessionSockets();
+    const cli = fake('a');
+    const moved: Principal[] = [];
+    sockets.track(cli, { sessionId: 'token-1', personId: 'bo', sessionAt: 1 });
+    sockets.follow('a', (principal) => { moved.push(principal); });
+    sockets.track(cli, { sessionId: 'token-2', personId: 'bo', sessionAt: 9 });
+    const now: Principal = { kind: 'person', id: 'bo', claims: [{ role: 'person' }] };
+    expect([sockets.size, sockets.renewed('token-1', now), sockets.renewed('token-2', now), moved]).toEqual([1, 0, 1, [now]]);
+    expect(sockets.end({ kind: 'person', personId: 'bo', before: 5 })).toBe(0);
+    expect(sockets.end({ kind: 'person', personId: 'bo', before: 10 })).toBe(1);
+    expect(cli.closed).toBe(1);
+  });
+});
+
 describe('how many connections are open', () => {
   it('counts the ones tracked and not the ones closed or forgotten', () => {
     const sockets = new SessionSockets();

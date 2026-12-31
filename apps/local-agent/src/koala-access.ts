@@ -1,7 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { failureOf } from '@koala/engine-core/failures';
-import { connectsAgainByItself, handedToken } from './link-again.js';
+import { connectsAgainByItself, handedToken } from '@koala/engine-core/link-again';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { realAfter, type After } from './device-worker-host.js';
 
@@ -109,6 +109,7 @@ export function koalaSocket(options: KoalaSocketOptions): Socket {
   const close = socket.close.bind(socket);
   socket.close = () => { closed = true; return close(); };
   connectsAgainByItself(socket, {
+    who: 'this machine',
     to: 'its Koala',
     say,
     stopped: () => closed,

@@ -20,7 +20,7 @@ import {
   type StartedRun,
 } from '../api/engine.js';
 import { readTurn, TURN_LOG_CHANNEL } from '../api/turns';
-import { createTurnFollower } from '../lib/turn-follower';
+import { createTurnFollower } from '@koala/engine-core/turn-follower';
 import type { TurnLogEntry } from '../types/turns';
 import { emptyChatRenderState, type ChatRenderState } from '../lib/chat-unified-reducer.js';
 import { useLiveTurnsStore, conversationTurnKey } from '../stores/live-turns.js';

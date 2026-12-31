@@ -44,7 +44,7 @@ export interface SocketsWiringDeps {
   payloadKey: Keyring;
   dataKey: SecretKey;
   auth: Pick<ReturnType<typeof createAuth>, 'sessionOf' | 'sessionHandle'>;
-  sessionSockets: Pick<SessionSockets, 'track' | 'forget' | 'follow'>;
+  sessionSockets: Pick<SessionSockets, 'track' | 'forget' | 'follow' | 'renewed'>;
   machines: Pick<MachineService, 'seen' | 'recordAgents' | 'agentSettings' |'recordAgentBundle' | 'recordAgentUpdate' | 'currentBundle'>;
   machineTokens?: MachineTokens | undefined;
   machineClusters?: Pick<MachineClusters, 'reported' | 'offline'> | undefined;

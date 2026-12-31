@@ -10,6 +10,21 @@ import { SessionSockets } from '../services/SessionSockets.js';
 import { rootAuthOver } from '../testing/root-auth.js';
 import { openRoutesOf } from '../../open-routes.js';
 import { socketsEndAfterSessions } from '../wiring/revocation-sockets.js';
+import { rmSync } from 'node:fs';
+import { configFromTokens, saveCliConfig } from '@koala/cli/cli-config';
+import { liveOn } from '@koala/cli/live';
+import type { CliIo } from '@koala/cli/signed-in';
+import { stoppedByPerson } from '@koala/cli/stopping';
+import { scratchFolder } from '@koala/engine-core/files';
+import { oneAtATime } from '@koala/engine-core/one-at-a-time';
+import { reopening } from '@koala/engine-core/reopening';
+import { emptiedEachTime } from '../lib/test-database.js';
+import { InstanceReach } from '../../instances/services/InstanceReach.js';
+import { browserOf, cliSignedInFrom } from '../../instances/testing/cli-through-root.js';
+import { joinedProject, rootSignInWorld, type Served } from '../../instances/testing/root-sign-in-behaviour.js';
+
+const instanceDb = await emptiedEachTime();
+const rootDb = await emptiedEachTime();
 
 const closing: Array<() => Promise<void>> = [];
 
@@ -140,5 +155,110 @@ describe('a session the server could not check', () => {
     const refused = await refusal(url, 'koala_sid=not-a-session');
     expect(refused.message).toBe('Unauthorized');
     expect(refused.data).toBeUndefined();
+  });
+});
+
+describe('the CLI\'s live connection to a real Koala, signed in through a real root', () => {
+  interface Listening extends Served { server: http.Server }
+
+  const world = rootSignInWorld<Listening>({
+    databases: { root: rootDb, instance: instanceDb },
+    serve: async () => {
+      const app = express();
+      const server = http.createServer((req, res) => { app(req, res); });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server, app };
+    },
+    reach: () => new InstanceReach({ open: true }),
+    alias: (root) => root.url,
+    revokedAt: () => new Date().toISOString(),
+    goDown: async (served) => { await new Promise((resolve) => served.server.close(resolve)); },
+    comeBack: async (served) => { await new Promise<void>((resolve) => served.server.listen(Number(new URL(served.url).port), '127.0.0.1', resolve)); },
+  });
+
+  afterEach(async () => {
+    for (const served of [world.root, world.instance, world.app]) await new Promise((resolve) => served.server.close(resolve));
+  });
+
+  async function followedBy(person: string) {
+    const timers: Array<{ run: () => void; over: boolean }> = [];
+    let counted: (() => void) | undefined;
+    const after = (_ms: number, run: () => void) => {
+      const one = { run, over: false };
+      timers.push(one);
+      counted?.();
+      return () => { one.over = true; };
+    };
+    const io = new SocketServer(world.instance.server);
+    const sessionSockets = new SessionSockets();
+    socketsEndAfterSessions(world.revocations, world.sessions, sessionSockets);
+    signSocketsIn(io, { auth: world.instanceAuth, sessionSockets, after });
+    await world.signIn.register();
+    const folder = scratchFolder('koala-live');
+    const config = configFromTokens(world.root.url, await cliSignedInFrom(world, await browserOf(world, person)));
+    await saveCliConfig(folder, config);
+    const cli: CliIo = {
+      folder, reach: fetch, now: () => Date.now(), alone: oneAtATime, warn: () => undefined,
+      say: () => undefined, openBrowser: async () => undefined, stoppable: stoppedByPerson,
+    };
+    const live = liveOn(cli, { config, koala: { id: 'inst-u1', address: world.instance.url } }, { again: reopening(5, 5) });
+    closing.push(async () => {
+      live.close();
+      await io.close();
+      rmSync(folder, { recursive: true, force: true });
+    });
+    const openings: Array<() => void> = [];
+    let open = 0;
+    live.opened(() => {
+      open += 1;
+      openings.splice(0).forEach((opened) => opened());
+    });
+    const opened = (times: number): Promise<void> => (open >= times ? Promise.resolve() : new Promise<void>((done) => openings.push(done)).then(() => opened(times)));
+    const heard = (): Promise<unknown> => new Promise((said) => {
+      live.on('turn-log', said);
+      io.emit('turn-log', { turnId: 't1', seq: 1 });
+    });
+    const timed = (count: number): Promise<void> => (timers.length >= count ? Promise.resolve() : new Promise<void>((done) => { counted = done; }).then(() => timed(count)));
+    await Promise.race([opened(1), live.ended]);
+    return { live, heard, opened, timers, timed, sessionSockets };
+  }
+
+  it('outlives its five-minute token by a fresh one the Koala asks it for, and goes on hearing what is pushed', async () => {
+    const { heard, timers, timed } = await followedBy('u1');
+    expect(await heard()).toEqual({ turnId: 't1', seq: 1 });
+    timers[0]!.run();
+    await timed(3);
+    expect(timers.map(({ over }) => over)).toEqual([false, true, false]);
+    expect(await heard()).toEqual({ turnId: 't1', seq: 1 });
+  });
+
+  it('is closed when its token runs out while root cannot be reached, and opens again by itself once root answers', async () => {
+    const { heard, opened, timers, sessionSockets } = await followedBy('u1');
+    await world.goDown(world.root);
+    timers[0]!.run();
+    timers[1]!.run();
+    await expect.poll(() => sessionSockets.size).toBe(0);
+    await world.comeBack(world.root);
+    await opened(2);
+    expect(await heard()).toEqual({ turnId: 't1', seq: 1 });
+  });
+
+  it('is cut when the person signs out everywhere, and says the sign-in has ended', async () => {
+    const { live, sessionSockets } = await followedBy('u1');
+    await world.provider.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
+    await world.provider.deliverLogouts();
+    await expect(live.ended).rejects.toThrow('has ended at root; run koala login again');
+    expect(sessionSockets.size).toBe(0);
+  });
+
+  it('is cut when the person is taken off the project they reached the Koala by, and says so', async () => {
+    await joinedProject(world, 'u2', 'p1');
+    const { live, sessionSockets } = await followedBy('u2');
+    const [share] = await world.rootDb.accounts.shares({ personId: 'u2' });
+    await world.rootDb.accounts.removeShare(share!);
+    await world.provider.removedFrom(share!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    await expect(live.ended).rejects.toThrow(/no Koala .* that is yours or shared with you/);
+    expect(sessionSockets.size).toBe(0);
   });
 });

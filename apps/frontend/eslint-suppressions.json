@@ -29,11 +29,6 @@
       "count": 2
     }
   },
-  "src/features/engine/lib/turn-follower.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/features/files/components/StoredFiles.tsx": {
     "no-restricted-syntax": {
       "count": 1
