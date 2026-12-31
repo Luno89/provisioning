@@ -1,0 +1,35 @@
+import { ROOT } from './artifacts.js';
+import { changeSince, pathsOf } from './impact.js';
+import { planReached, reachedSaid, runReached, sinceAsked } from './reached.js';
+import { reachedWorld } from './reached-world.js';
+import { planningHere } from './rerun.js';
+import { suitesReaching } from '../lib/gate-since.js';
+import { binariesThere, startByHandHere } from '../tiers/failed-first.js';
+import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
+
+const say = (line: string): void => console.log(line);
+
+async function reached(ref: string): Promise<number> {
+  const { base, change, gone } = changeSince(ROOT, ref);
+  const changed = [...pathsOf(change), ...gone];
+  if (changed.length === 0) {
+    say(`nothing changed since ${ref} (${base.slice(0, 12)}), so nothing runs`);
+    return 0;
+  }
+  say('placing the change on the code graph; a checkout without one builds it first, which takes minutes');
+  const plan = planReached({ ...planningHere(), change, gone, suites: suitesReaching(ROOT, base, changed) });
+  for (const line of reachedSaid(plan, `${ref} (${base.slice(0, 12)})`)) say(line);
+  if (plan.layers.length === 0) return 0;
+  if (!binariesThere()) return 1;
+  await holdTimedLock({ folder: timedLockFolder(process.env), worktree: ROOT, command: 'test:reached', env: process.env, say });
+  startByHandHere('the run of what the change reaches', plan.layers.map(({ layer }) => layer));
+  return runReached(plan, reachedWorld(new Set(changed)));
+}
+
+const asked = sinceAsked(process.argv.slice(2));
+if ('refused' in asked) {
+  console.error(asked.refused);
+  process.exitCode = 1;
+} else {
+  process.exitCode = await reached(asked.ref);
+}
