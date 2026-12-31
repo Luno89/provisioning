@@ -1872,6 +1872,31 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-28T13:30', text: 'I maybe some ui design features as well? kinda like what we\'re doing now? like enable koala to do show preview mock ups?' },
       { at: '2026-12-28T13:41', text: 'not sure we really need sprints I don\'t really like them' },
     ],
-    reading: 'What the owner said of the redesign in docs/plans/frontend-structure.md while it was a proposal, before saying yes to building the whole mockup (see redesign-first-part-before-release): collaboration is prominent in a project, whose talk carries the project\'s context; reactions and gifs belong in that talk; voice is tabled, not excluded; the plan side has epics and agile concepts, without sprints; and Koala can show mockups to preview a design. With no live users, an address the redesign moves needs no redirect until the first release.',
+    reading: 'What the owner said of the redesign in docs/plans/frontend-structure.md while it was a proposal, before saying yes to building the whole mockup (see redesign-first-part-before-release):collaboration is prominent in a project, whose talk carries the project\'s context; reactions and gifs belong in that talk; voice is tabled, not excluded; the plan side has epics and agile concepts, without sprints; and Koala can show mockups to preview a design. With no live users, an address the redesign moves needs no redirect until the first release.',
+  },
+  {
+    id: 'step-tests-before-the-daily-run',
+    subject: 'What is built first for the daily run: step tests and VM tracing',
+    terms: ['step tests', 'coupler tracing', 'daily run'],
+    words: [{ at: '2026-11-30', text: 'build the step tests and coupler tracing first' }],
+    reading: 'Root\'s install is split into steps that are each proven alone, and what a VM run reaches is traced for the coupling check, before the rest of the daily run is built. The words are as docs/plans/daily-run.md recorded them on the day (5438d5028); this computer\'s transcripts begin later, so they are not held to one.',
+  },
+  {
+    id: 'lab-root-on-the-runs-own-bridge',
+    subject: 'How this computer reaches the lab\'s root',
+    terms: ['lab', 'bridge', 'koala-lab.internal'],
+    words: [{ at: '2026-11-30', answering: 'Option A as docs/plans/daily-run.md records it: root on the run\'s own bridge, its names under koala-lab.internal. The question as it was put is not kept.', text: 'yeah go with A' }],
+    reading: 'The lab\'s root sits on the run\'s own bridge, koala-lab, and its names are under koala-lab.internal, which this computer sends to root alone. The words and what A was are as docs/plans/daily-run.md recorded them on the day (9dee8b5fc); this computer\'s transcripts begin later, so they are not held to one.',
+  },
+  {
+    id: 'readiness-is-the-products-to-know',
+    subject: 'Why Koala got a readiness design',
+    terms: ['readiness', 'polling', 'ready in kube'],
+    words: [
+      { at: '2026-11-22', text: 'why are you polling against something? is there an event you can subscribe too or something? stop waisting time with bandades' },
+      { at: '2026-12-09', text: 'we need to figure out readiness in the product' },
+      { at: '2026-12-09', text: 'this has to be a solved problem where we know if something is ready in kube' },
+    ],
+    reading: 'Whether a thing is ready is for the product to know from what Kubernetes itself reports, not for each caller to find by asking again; what was decided from there is in events-not-waits, readiness-never-only-final-signals, readiness-final-layer-in-typescript and no-polling-baseline. The words are as docs/plans/readiness-design.md recorded them (d9e082b3b); it dates the first and not the other two, which carry the design\'s own date as the latest they were said. This computer\'s transcripts begin later, so none is held to one.',
   },
 ];
