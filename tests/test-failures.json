@@ -2063,5 +2063,13 @@
    "branch": "main",
    "commit": "0cae6a93d2cd5ca684adc2114dfb2e42b78769b4"
   }
+ ],
+ "apps/backend/src/scripts/root-services.dependency.test.ts": [
+  {
+   "at": "2026-12-31T09:59:18.300Z",
+   "why": "npm run root-services, the entry dev and the host start root's services with > brings Temporal back authenticating Koala's tokens when Temporal starts before its key server or its Postgres, as dockerd does on a root reboot: Temporal answering after its sibling starts: temporal container exited with 1 while waiting for its sibling (it takes no connections yet: it refused the connection (ECONNREFUSED))\n    at packages/engine-core/src/until.ts:41:55\n    41| else if ('hopeless' in judged) end(() => reject(new Hopeless(`${what}: ${judged.hopeless}`)));",
+   "branch": "main",
+   "commit": "35c7db996130c9d74f97c24a2fd1b18bafb289e9"
+  }
  ]
 }
