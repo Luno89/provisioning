@@ -138,8 +138,9 @@ newest proofs here, 17 component files, 2 contract and 3 integration files count
      right after it would judge from older proofs, or need that step to keep them.
    - The gather runs workspace by workspace, each through its own layers, so "after each layer" does not exist there today.
    - Four of the nine coupling logs in the main checkout's `tests/.gate-logs` hold refusals. The time from the end of lint to the refusal
-     was about 114, 110, 46 and 49 minutes. In the first, 159 of 172 refused functions were ordinary logic; the other three held 2, 2
-     and 1, all ordinary. The third also had 14 `new untested function` lines, certain only at the end.
+     was about 114, 110, 46 and 49 minutes. In the first, 159 of 172 refused functions were outside the code that assembles the app; the
+     other three held 2, 2 and 1, all outside it. Which of them call an outside service, and so are certain only later, was not looked
+     up. The third also had 14 `new untested function` lines, certain only at the end.
    - How many of those minutes an earlier judging would have saved was not worked out.
 
 The replay scripts were scratch files and are not kept. They checked out each merge in a worktree of its own, took the change from
