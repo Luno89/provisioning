@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { freshPlaces } from './fresh-places.js';
-import { dropWaiting, keepWaiting, waitingAmong, whileWaiting, workerOf } from './test-runs.js';
+import { dropWaiting, keepWaiting, memoryWaits, waitingAmong, whileWaiting, workerOf } from './test-runs.js';
 
 const aPlace = freshPlaces('waiting-');
 
@@ -28,6 +28,17 @@ describe('what a run says it is waiting to be let in by', () => {
     expect(waitingAmong(runs, [9])).toBeUndefined();
     await expect(whileWaiting('memory', () => Promise.reject(new Error('refused')), runs, 9)).rejects.toThrow('refused');
     expect(waitingAmong(runs, [9])).toBeUndefined();
+  });
+
+  it('says how much memory each waits for, and nothing of one that waits for something else', () => {
+    const runs = aPlace();
+    expect(memoryWaits(join(runs, 'not-made'))).toEqual(new Map());
+    keepWaiting(runs, 41, 'the timed-run lock');
+    keepWaiting(runs, 42, 'memory for the VM lab', 4096);
+    expect(memoryWaits(runs)).toEqual(new Map([[42, 4096]]));
+    expect(waitingAmong(runs, [42])).toBe('memory for the VM lab');
+    dropWaiting(runs, 42);
+    expect(memoryWaits(runs)).toEqual(new Map());
   });
 });
 

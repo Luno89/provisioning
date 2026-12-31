@@ -3,12 +3,15 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { bytes, freeAt, localCommands, roomStep, runSteps, StepFailed, terminalReporter, type CommandRunner, type Reporter, type RoomContext, type Step } from '@koala/provision';
 import { IMAGE_BUILD_NEEDS, RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
 import { DISK_TESTS } from '@koala/environments';
+import { RUN_VARIABLE } from '@koala/environments/run';
 import { locked } from '../lib/file-lock.js';
-import { computerNow, largestUsers, type Computer } from '../lib/memory.js';
+import { computerNow, givenBack, largestUsers, type Computer } from '../lib/memory.js';
+import { dropWaiting, keepWaiting, memoryWaits, runsDir } from '../lib/test-runs.js';
 
 const HERE = fileURLToPath(import.meta.url);
 export const SWEEP_COMMAND = 'npm run images:sweep';
@@ -91,14 +94,52 @@ export async function roomInMemory(purpose: string, needsMB: number, now: () => 
   }
 }
 
-export interface MemoryAsked { lock: string; purpose: string; needsMB: number; now?: () => Computer; reporter?: Reporter }
+export interface MemoryAsked {
+  lock: string;
+  purpose: string;
+  needsMB: number;
+  now?: () => Computer;
+  reporter?: Reporter;
+  run?: string | undefined;
+  me?: number;
+  runs?: string;
+  again?: () => Promise<unknown>;
+}
 
-export async function startedWithMemory<T>({ lock, purpose, needsMB, now, reporter }: MemoryAsked, start: () => T): Promise<T> {
-  mkdirSync(dirname(lock), { recursive: true });
-  return locked(lock, 'the start of another VM', async () => {
-    await roomInMemory(purpose, needsMB, now, reporter);
-    return start();
+const LOOK_EVERY = 1000;
+
+export async function startedWithMemory<T>(asked: MemoryAsked, start: () => T): Promise<T> {
+  const { lock, purpose, needsMB, now = computerNow, reporter, run = process.env[RUN_VARIABLE], me = process.pid, runs = runsDir(), again = () => pause(LOOK_EVERY) } = asked;
+  const comesBack = (computer: Computer): string[] | undefined => {
+    const { totalMB, availableMB } = computer.memory;
+    if (run === undefined || needsMB <= availableMB || needsMB > totalMB) return undefined;
+    const { mb, who, ending } = givenBack(computer, { run, me, waits: memoryWaits(runs) });
+    return ending || availableMB + mb >= needsMB ? who : undefined;
+  };
+  const tried = (): Promise<{ started: T } | { waitsFor: string[] }> => locked(lock, 'the start of another VM', async () => {
+    dropWaiting(runs, me);
+    const computer = now();
+    const waitsFor = comesBack(computer);
+    if (waitsFor !== undefined) {
+      keepWaiting(runs, me, `memory for ${purpose}`, needsMB);
+      return { waitsFor };
+    }
+    await roomInMemory(purpose, needsMB, () => computer, reporter);
+    return { started: start() };
   });
+  mkdirSync(dirname(lock), { recursive: true });
+  let said = false;
+  try {
+    for (;;) {
+      const now = await tried();
+      if ('started' in now) return now.started;
+      if (!said) console.log(`  ⏳ ${purpose} waits for ${bytes(needsMB * MB)} of memory, until a VM of this test run's other files ends: ${now.waitsFor.join(', ') || 'a process that is ending'}`);
+      said = true;
+      await again();
+    }
+  } finally {
+    dropWaiting(runs, me);
+  }
 }
 
 export const suitesBeside = (freeBytes: number, eachNeeds: number): number => Math.max(1, Math.floor(freeBytes / eachNeeds));
