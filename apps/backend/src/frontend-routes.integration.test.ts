@@ -13,6 +13,7 @@ import { FRONTEND_CLIENTS, httpChannels } from '../../../tests/coupling/http-rou
 import { devSplitPlace, devSplitPlan, generateAppSigningKey, generateIdentityKey, publicKeyPem } from './instances/index.js';
 import { identityKeysFrom } from './instances/lib/identity-token.js';
 import { testDataDir } from './platform/testing/data-dir.js';
+import { REACHING_NOTHING_OUTSIDE } from './platform/testing/roles-on-loopback.js';
 import { openRoutesOf } from './open-routes.js';
 
 const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,7 +21,7 @@ const FRONTEND = join(BACKEND, '../frontend/src');
 
 function routesFor(env: Record<string, string>): Promise<Route[]> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), '../../tests/coupling/print-routes.mts'], { cwd: BACKEND, env: { ...process.env, NODE_ENV: 'development', ...testMinioEnv(), ...unreachedPlatformServices(), ...env, PORT: '0', MACHINE_GATEWAY_PORT: '0', TEMPORAL_METRICS_PORT: '0', HEALTH_PORT: '0' } });
+    const child = spawn(process.execPath, [...REACHING_NOTHING_OUTSIDE, '../../tests/coupling/print-routes.mts'], { cwd: BACKEND, env: { ...process.env, NODE_ENV: 'development', ...testMinioEnv(), ...unreachedPlatformServices(), ...env, PORT: '0', MACHINE_GATEWAY_PORT: '0', TEMPORAL_METRICS_PORT: '0', HEALTH_PORT: '0' } });
     let out = '';
     let said = '';
     child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString(); });
