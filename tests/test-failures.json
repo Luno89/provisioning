@@ -2046,5 +2046,13 @@
    "at": "2026-12-30T17:23:37.342Z",
    "why": "the owner shares the app on its own with an address, giving its normal role, and root emails them the link: Error: Later on the prompt to give Koala a model: the page closed (locator.isVisible: Target page, context or browser has been closed); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-30T17-13-46-708Z/run.log"
   }
+ ],
+ "tests/tiers/at-once.component.test.ts": [
+  {
+   "at": "2026-12-31T02:22:54.937Z",
+   "why": "a long run in which a file fails > ends at once when it stops at the first failure, and what it cut short counts nowhere as a pass: expected [] to deeply equal [ 'skipped' ]\n    at tests/tiers/at-once.component.test.ts:69:61\n    69| expect(ended.map((one) => one.results[named('c-cut')])).toEqual(['skipped']);",
+   "branch": "main",
+   "commit": "2444fcdc8ce65c23ee3d137eb4f27913353d9403"
+  }
  ]
 }
