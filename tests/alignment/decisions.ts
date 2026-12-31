@@ -1945,4 +1945,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A link between two places (an image the code names and the pins file, a route and its caller, a name a workflow is started by) is carried by something the compiler, the graph and the test plan can follow, so a change to one side reaches the tests of the other; a string literal written in both places is not allowed to be that link. The owner asked for research into an established pattern and then told Claude to take its proposal and go ahead: name the thing once and import it, make the bare string a type error, lint refusing the literal outside its home with a baseline that only shrinks, and what must still read the whole checkout declaring it. Until that is built the tests that read the whole checkout always run at ship. The same night the owner asked for ship to be run and passed once the planned fixes are in, and main pushed after it passes, to get the changes off this computer. Not built when this was decided.',
   },
+  {
+    id: 'a-layer-starts-its-slow-files-first',
+    subject: 'The order a layer starts its test files in',
+    terms: ['longest first', 'slow first', 'shortest first', 'file order', 'layer'],
+    words: [
+      { at: '2026-12-31T15:16', answering: 'Should the rest of each layer\'s files start longest first, after the files that failed last and the files the change reaches, where today they start shortest first?', text: 'Ok slow first is fine' },
+    ],
+    reading: 'A layer starts the files that failed last on this branch, then the files the change reaches, then the rest with the slowest first by recorded time, so the slow files run while every worker is busy and none finishes alone at the end. This replaces shortest first for the rest, set on 2026-12-30 in 168f95671. Not built when this was decided; the saving (91 to 97 s of the backend integration layer) was simulated from recorded times and is to be measured on a real run.',
+  },
 ];
