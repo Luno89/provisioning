@@ -20,7 +20,7 @@ import { KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { startedFor } from '../platform/lib/workflow-owner.js';
 import { ODOO_PROJECT_APP } from '../releases/index.js';
-import { bundled, temporalTestEnvironment, type TestTemporal } from './testing/temporal-test-env.js';
+import { bundled, realTemporalEnvironment, type TestTemporal } from './testing/temporal-test-env.js';
 import type { executeDeployAppWorkflow } from './AppDeployWorkflow.js';
 import type { executeDestroyAppWorkflow } from './DestroyAppWorkflow.js';
 import { mongoTarget } from '../platform/lib/mongo-target.js';
@@ -66,11 +66,9 @@ const placedRefused = async (args: DeployAppArgs) => {
 };
 
 beforeAll(async () => {
-  env = await temporalTestEnvironment();
+  env = await realTemporalEnvironment();
   bundle = await bundled(resolve(import.meta.dirname, 'index.ts'));
 });
-
-const huggingFace = interceptHttp();
 
 async function working<T>(work: Promise<T>, deployApp: (args: DeployAppArgs) => Promise<unknown> = placedRefused): Promise<T> {
   const worker = await testWorker(env, {
@@ -90,7 +88,9 @@ afterAll(async () => {
   await namespaces.removeAll();
 });
 
-const deploy = (args: Partial<DeployAppArgs>) => env.client.workflow.execute<typeof executeDeployAppWorkflow>('executeDeployAppWorkflow', {
+const huggingFace = interceptHttp();
+
+const deploy =(args: Partial<DeployAppArgs>) => env.client.workflow.execute<typeof executeDeployAppWorkflow>('executeDeployAppWorkflow', {
   taskQueue: QUEUE, workflowId: `deploy-${Math.random().toString(36).slice(2, 8)}`, ...startedFor('bo'),
   args: [{ name: 'shop', namespace: SHOP, deploymentId: 'shop', clusterId: KOALA.clusterId, clusterName: 'own', strategy: 'native', appType: 'wordpress', odooRepo: '', odooTag: '', dbRepo: '', dbTag: '', logFile: LOG, ...args } as DeployAppArgs],
 });

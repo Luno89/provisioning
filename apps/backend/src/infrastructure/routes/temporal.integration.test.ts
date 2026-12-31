@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi, type MockInstance } from 'vitest';
 import axios from 'axios';
-import { Client, Connection } from '@temporalio/client';
+import { Client } from '@temporalio/client';
 import { temporal } from '@temporalio/proto';
 import { mountRouter, TEST_USER } from '../../platform/routes/test-harness.js';
 import { PLATFORM_OWNER, startedFor } from '../../platform/lib/workflow-owner.js';
@@ -11,7 +11,7 @@ import { TemporalBridge } from '../services/TemporalBridge.js';
 import { temporalRouter } from './temporal.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import { createClient } from '@koala/engine-core/temporal';
-import type { TestTemporal } from '@koala/engine-core/testing/temporal';
+import { connectionTo, type TestTemporal } from '@koala/engine-core/testing/temporal';
 
 const quiet = { validateStatus: () => true };
 const { EventType } = temporal.api.enums.v1;
@@ -68,7 +68,7 @@ describe('whether the page shows Temporal as connected', () => {
   });
 
   it('says not connected, and why, when Temporal does not answer', async () => {
-    const connection = await Connection.connect({ address: env.connection.options.address });
+    const connection = await connectionTo(env.connection.options.address);
     const client = createClient({ connection, namespace: env.client.options.namespace, payloads: env.payloads });
     await connection.close();
     const h = await harness({ client });

@@ -27,6 +27,15 @@ describe('a process of this run', () => {
     expect(heard).toEqual([]);
   });
 
+  it('is stopped as soon as it says it cannot start, for a program that says so and then stays, and says why', async () => {
+    const streams = recordingProcesses(() => ({ stderr: 'starting\nFailed to bind to address 0.0.0.0:7233\nat its own code\n', runsUntilStopped: true }));
+    const provider = processProvider({ name: 'temporal', command: 'temporal', args: [], cannotStart: /Failed to bind to address/ }, streams);
+    await provider.start({}, quiet);
+    expect(await provider.ending!({})).toBe('temporal could not start: Failed to bind to address 0.0.0.0:7233');
+    expect(await provider.running({})).toEqual({ done: false, why: 'temporal could not start: Failed to bind to address 0.0.0.0:7233' });
+    expect(streams.recorded[0]?.stoppedWith).toBe('SIGKILL');
+  });
+
   it('says it could not start when its program is not there', async () => {
     const provider = processProvider({ name: 'mongod', command: 'mongod', args: [] }, recordingProcesses(() => undefined));
     await provider.start({}, quiet);

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Connection } from '@temporalio/client';
 import { describe, expect, it } from 'vitest';
+import { connectionTo } from '@koala/engine-core/testing/temporal';
 import { ownTemporal, testTemporalPlace } from '@koala/environments/testing';
 import { testKeys } from '../testing/keys.js';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from './workflow-owner.js';
@@ -34,7 +35,7 @@ describe('setting up a Temporal that starts after its setup does', () => {
 
     await waiting;
     const { temporal, remove } = await ownTemporal(await testTemporalPlace(join(tmpdir(), 'temporal-late'), port));
-    const connection = await Connection.connect({ address: temporal.address() });
+    const connection = await connectionTo(temporal.address());
     try {
       await settingUp;
       const attributes = await connection.operatorService.listSearchAttributes({ namespace: 'late' });

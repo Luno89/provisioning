@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { Connection } from '@temporalio/client';
+import { connectionTo } from '@koala/engine-core/testing/temporal';
 import { describe, expect, inject, it } from 'vitest';
 import { createClient } from '@koala/engine-core/temporal';
 import type { ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
@@ -22,7 +22,7 @@ const LARGEST: DeploymentMetadata = {
 
 describe('the largest ask, started through the production converter and its store', () => {
   it('starts an app job and a build whose sealed arguments are kept outside Temporal, Temporal holding only a claim to them', async () => {
-    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const connection = await connectionTo(inject('temporalAddress'));
     const namespace = file.env.namespace ?? 'default';
     const { blobs, stored } = testPayloadBlobs();
     const client = createClient({ connection, namespace, payloads: { ring: 'a-payload-key-for-the-largest-ask', blobs } });

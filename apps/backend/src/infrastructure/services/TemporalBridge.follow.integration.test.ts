@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { Connection } from '@temporalio/client';
+import { connectionTo } from '@koala/engine-core/testing/temporal';
 import { temporal } from '@temporalio/proto';
 import { describe, expect, inject, it, vi } from 'vitest';
 import { createDatabase } from '../../platform/lib/db-interface.js';
@@ -44,7 +44,7 @@ describe('following work Koala started anywhere to its end', () => {
   it('settles each app another process deploys when its workflow ends, from the record alone, and takes a workflow Temporal never had as failed', async () => {
     const db = await testDatabase();
     const namespace = file.env.namespace ?? 'default';
-    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const connection = await connectionTo(inject('temporalAddress'));
     const bridge = new TemporalBridge(db, testDataDir());
     bridge.client = createClient({ connection, namespace, payloads: file.env.payloads });
     const followings: Promise<void>[] = [];
@@ -91,7 +91,7 @@ describe('following work Koala started anywhere to its end', () => {
 describe('cancelling and reading work in Temporal', () => {
   it('cancels a workflow that runs, says one that finished or never ran is not running, and reads a workflow\'s history', async () => {
     const namespace = file.env.namespace ?? 'default';
-    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const connection = await connectionTo(inject('temporalAddress'));
     const bridge = new TemporalBridge(await testDatabase(), testDataDir());
     bridge.client = createClient({ connection, namespace, payloads: file.env.payloads });
     const taskQueue = `cancel-${Math.random().toString(36).slice(2, 8)}`;
@@ -120,7 +120,7 @@ describe('settling the work the bridge itself starts', () => {
   it('destroys an app, resizes and syncs an app, records a build and crawls, each settled from its workflow\'s end through the record its start wrote', async () => {
     const db = await testDatabase();
     const namespace = file.env.namespace ?? 'default';
-    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const connection = await connectionTo(inject('temporalAddress'));
     const KEY = 'bridge-follow-key' as never;
     const bridge = new TemporalBridge(db, testDataDir(), undefined, KEY, new ClusterService(db, testClusterAccess(db, { dataKey: KEY })));
     bridge.client = createClient({ connection, namespace, payloads: file.env.payloads });
@@ -169,7 +169,7 @@ describe('settling the work the bridge itself starts', () => {
   it('destroys an app still deploying by cancelling its deploy and waiting for it to end before the removal starts', async () => {
     const db = await testDatabase();
     const namespace = file.env.namespace ?? 'default';
-    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const connection = await connectionTo(inject('temporalAddress'));
     const KEY = 'bridge-stop-key' as never;
     const bridge = new TemporalBridge(db, testDataDir(), undefined, KEY, new ClusterService(db, testClusterAccess(db, { dataKey: KEY })));
     bridge.client = createClient({ connection, namespace, payloads: file.env.payloads });
@@ -202,7 +202,7 @@ describe('work asked for when the backend died before it started', () => {
   it('is started by the next backend under the id it was asked under, and followed to its end: a deploy, a resize, a settings change and a build', async () => {
     const db = await testDatabase();
     const namespace = file.env.namespace ?? 'default';
-    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const connection = await connectionTo(inject('temporalAddress'));
     const KEY = 'bridge-died-key' as never;
     const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: KEY }));
     await db.infrastructure.saveCluster({ id: 'c1', name: 'spare', machineId: 'spare', kubeconfigEnc: encryptValue('apiVersion: v1', KEY), status: 'healthy', ownerId: 'u1' });
@@ -268,7 +268,7 @@ describe('following work while the database is gone', () => {
     await db.init();
     await states.start();
     const namespace = file.env.namespace ?? 'default';
-    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const connection = await connectionTo(inject('temporalAddress'));
     const bridge = new TemporalBridge(db, testDataDir(), undefined, undefined, undefined, { dependencies: states });
     bridge.client = createClient({ connection, namespace, payloads: file.env.payloads });
     const taskQueue = `gone-${Math.random().toString(36).slice(2, 8)}`;

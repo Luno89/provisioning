@@ -16,7 +16,7 @@ export const DEPENDENCIES: { readonly [D in DependencyId]: DependencyDescription
   mongo: { name: 'the database', checkedBy: 'a ping on the connection this process holds, and the driver\'s own heartbeats' },
   temporal: { name: 'Temporal', checkedBy: 'asking its frontend for its system information' },
   cluster: { name: 'this Koala\'s own cluster (Kubernetes)', checkedBy: 'GET /readyz on its API server, through ClusterAccess; on root also each of its node ports taking a connection on root\'s loopback' },
-  minio: { name: 'file storage (MinIO)', checkedBy: 'GET /minio/health/live' },
+  minio: { name: 'file storage (MinIO)', checkedBy: 'GET /minio/health/ready' },
   gitea: { name: 'Gitea', checkedBy: 'GET /api/healthz' },
   infisical: { name: 'Infisical', checkedBy: 'GET /api/status' },
   registry: { name: 'the image registry', checkedBy: 'GET /v2/, which answers whoever asks, signed in or not' },
@@ -188,4 +188,4 @@ export interface MinioPlace {
   useSSL: boolean;
 }
 
-export const minioHealthUrl = (at: MinioPlace): string => `${at.useSSL ? 'https' : 'http'}://${at.endPoint}:${at.port}/minio/health/live`;
+export const minioHealthUrl = (at: MinioPlace): string => `${at.useSSL ? 'https' : 'http'}://${at.endPoint}:${at.port}/minio/health/ready`;

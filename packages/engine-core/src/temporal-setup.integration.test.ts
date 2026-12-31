@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { Connection } from '@temporalio/client';
+import type { Connection } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { connectionTo } from '../testing/temporal-connection.js';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from './workflow-owner.js';
 import { readyNamespace } from './temporal-setup.js';
 
@@ -8,7 +9,7 @@ let connection: Connection;
 const made: string[] = [];
 const quiet = (): void => undefined;
 
-beforeAll(async () => { connection = await Connection.connect({ address: inject('temporalAddress') }); });
+beforeAll(async () => { connection = await connectionTo(inject('temporalAddress')); });
 afterAll(async () => {
   for (const namespace of made) await connection.operatorService.deleteNamespace({ namespace });
   await connection.close();
@@ -29,7 +30,7 @@ describe('a Koala readying its Temporal namespace, as a plain Temporal server ma
   it('readies a namespace from two of the Koala\'s processes at once, both ending with the namespace and both search attributes there', async () => {
     const namespaces = Array.from({ length: 8 }, () => `koala-ready-${randomUUID()}`);
     made.push(...namespaces);
-    const other = await Connection.connect({ address: inject('temporalAddress') });
+    const other = await connectionTo(inject('temporalAddress'));
     try {
       const readied = await Promise.allSettled(namespaces.flatMap((namespace) => [connection, other].map((each) => readyNamespace(each, namespace, quiet))));
       expect(readied.filter((each) => each.status === 'rejected')).toEqual([]);

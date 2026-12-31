@@ -43,6 +43,10 @@
       "types": "./testing/watch-file.ts",
       "default": "./testing/watch-file.ts"
     },
+    "./testing/time-skipping-server": {
+      "types": "./testing/time-skipping-server.ts",
+      "default": "./testing/time-skipping-server.ts"
+    },
     "./testing/temporal-setup": {
       "types": "./testing/temporal-setup.ts",
       "default": "./testing/temporal-setup.ts"

@@ -239,13 +239,13 @@ beforeAll(async () => {
   });
   caddyRun = caddyStep(container, () => ({ url: `http://127.0.0.1:${adminPort}` }));
   await runSteps([caddyRun], ctx, memoryReporter());
-}, 60_000);
+});
 
 afterAll(async () => {
   if (caddyRun) await removeSteps([caddyRun], ctx, memoryReporter());
   if (authServer) await new Promise<void>((done) => authServer!.close(() => done()));
   if (upstreamServer) await new Promise<void>((done) => upstreamServer!.close(() => done()));
-}, 60_000);
+});
 
 describe('real instance edge Caddy enforcing Edge Identity', () => {
   it('lets anyone open a public app Koala makes accounts in, and hands a session to whoever asks to sign in with Koala there', async () => {
