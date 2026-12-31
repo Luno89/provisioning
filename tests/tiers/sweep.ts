@@ -13,13 +13,14 @@ export const MACHINE_LEFTOVERS: Leftovers = { containers: true, disk: DISK_TESTS
 
 export const SWEEP_RECORD = 'what gone test runs left';
 
-export async function sweepUnderLimit(run: TestRun, leftovers: Leftovers, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function sweepUnderLimit(run: TestRun, leftovers: Leftovers, env: NodeJS.ProcessEnv = process.env, limitClock?: () => number): Promise<void> {
   const limit = limitAsked(SWEEP_LIMIT_ASKED, env[SWEEP_LIMIT_ASKED]);
   const usual = usualOfRun(env);
   const started = performance.now();
   const watch = watchStuck({
     watched: { what: () => sweepWhat(setupStepNow()), usual: () => usual('sweep', SWEEP_RECORD), flatAtLeast: SWEEP_FLAT_AT_LEAST, ...(limit ? { limit } : {}) },
     roots: () => [process.pid],
+    clock: limitClock,
     say: (line) => { process.stderr.write(`\n${line}\n`); },
     ended: (ended) => {
       const told = withHeldOpen(ended);

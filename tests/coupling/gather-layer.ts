@@ -12,7 +12,7 @@ import { FAILED_NAMES, type LayerRun } from './artifacts.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 
-export interface GatherLayer { folder: string; script: string; log: string; env: NodeJS.ProcessEnv; parent: TestRun; leftovers: Leftovers; limit?: PersonsLimit }
+export interface GatherLayer { folder: string; script: string; log: string; env: NodeJS.ProcessEnv; parent: TestRun; leftovers: Leftovers; limit?: PersonsLimit; limitClock?: () => number }
 
 export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
   const layer = tierOf(one.script.slice('test:'.length));
@@ -25,7 +25,7 @@ export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
   const watch = one.env[GROUP] ? undefined : watchQuiet({ progress: true, said: saidBeside(one.log) });
   let ended;
   try {
-    ended = await runLayerProcess({ layer, workspace: `${relative(CHECKOUT, one.folder)}, gathered`, limit: one.limit ?? limitAsked(LAYER_LIMIT_ASKED, one.env[LAYER_LIMIT_ASKED]), command: 'npm', args: ['run', one.script], cwd: one.folder, env: { ...one.env, ...(watch?.env ?? {}), [FAILED_NAMES]: failedNames, [OVER_BUDGET]: overNames }, stdio: ['ignore', output, output], parent: one.parent, leftovers: one.leftovers });
+    ended = await runLayerProcess({ layer, workspace: `${relative(CHECKOUT, one.folder)}, gathered`, limit: one.limit ?? limitAsked(LAYER_LIMIT_ASKED, one.env[LAYER_LIMIT_ASKED]), limitClock: one.limitClock, command: 'npm', args: ['run', one.script], cwd: one.folder, env: { ...one.env, ...(watch?.env ?? {}), [FAILED_NAMES]: failedNames, [OVER_BUDGET]: overNames }, stdio: ['ignore', output, output], parent: one.parent, leftovers: one.leftovers });
   } finally {
     watch?.stop();
     closeSync(output);

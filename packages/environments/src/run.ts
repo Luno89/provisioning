@@ -74,7 +74,7 @@ export async function statOf(pid: number): Promise<Stat | undefined> {
   return text === undefined ? undefined : statFrom(text);
 }
 
-function statNow(pid: number): Stat | undefined {
+export function statNow(pid: number): Stat | undefined {
   try {
     return statFrom(readFileSync(`/proc/${pid}/stat`, 'utf8'));
   } catch (err) {

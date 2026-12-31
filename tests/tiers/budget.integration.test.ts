@@ -2,11 +2,17 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
+import { tierEnv } from '../coupling/staged.js';
+import { clockFrom } from '../lib/clock-from.js';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { here } from '../lib/processes.js';
 import type { Failures } from '../lib/audits.js';
+import { liveRuns } from '../lib/test-runs.js';
 import { LAYER_LIMIT_ASKED, SETUP_LIMIT_ASKED } from '../lib/timings.js';
 import { innerRunEnv } from './inner-run.js';
+import { runLayerProcess } from './layer-process.js';
+import { layerRunArgs } from './layers.js';
+import { thisRun } from './run-stamp.js';
 import { TIMED_LOCKS, timedLockFolder } from './timed-lock.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
@@ -42,7 +48,24 @@ const layer = (root: string, budget: number, { env = quietly(), said = () => und
   return { ran, started: () => readFileSync(started, 'utf8').split('\n').filter(Boolean).map(Number) };
 };
 
-const REPORTED = 'over budget (reported until a baseline)';
+interface Underway { started: () => number[]; runs: string }
+
+const stoppedOnce = async (root: string, seconds: number, underway: (now: Underway) => boolean) => {
+  const place = aPlace();
+  const runs = join(place, 'runs');
+  const startedIn = join(place, 'started');
+  writeFileSync(startedIn, '');
+  const started = (): number[] => readFileSync(startedIn, 'utf8').split('\n').filter(Boolean).map(Number);
+  const parent = { ...(await thisRun(process.env)), root: join(place, 'koala-tests') };
+  const env = tierEnv({ ...process.env, ...innerRunEnv({ KOALA_TEST_RUNS: runs, CI: '1', FORCE_COLOR: '0', TMPDIR: place, FIXTURE_STARTED_IN: startedIn }) });
+  const ended = await runLayerProcess({
+    layer: 'unit', workspace: 'ws/one', command: VITEST, args: layerRunArgs('unit'), cwd: join(LAYER_RUN, root, 'ws', 'one'), env, stdio: 'ignore', parent, leftovers: { containers: false, disk: join(place, 'disk') },
+    limit: { seconds, setBy: 'the test' }, limitClock: clockFrom(() => underway({ started, runs }), seconds * 1000),
+  });
+  return { ended, started };
+};
+
+const REPORTED ='over budget (reported until a baseline)';
 
 describe('a test that never ends and does nothing', () => {
   it('is called stuck once it has sat flat for the least a unit test must, saying what was read flat, and is recorded as stuck and not as a failed assertion', async () => {
@@ -139,20 +162,25 @@ describe('a test that passes past its speed budget', () => {
 });
 
 describe('a layer that never ends', () => {
-  it('is stopped at the limit the person set while its setup never ends, saying no file had started, and leaves nothing of the run behind', async () => {
+  it('is stopped at the limit the person set while its setup never ends, saying no file had started, and fails the command', async () => {
     const { ran, started } = layer('setup-hangs', 3, { limit: 6 });
     const ended = await ran;
     expect(ended.code).toBe(1);
     expect(ended.stdout + ended.stderr).toMatch(/the unit layer of ws\/one: stopped at 6(\.\d)? s, the limit KOALA_LAYER_HANG_LIMIT sets; [^\n]*, before any of its files had started\nits processes when it was stopped:\n/);
+    expect(started().filter(alive)).toEqual([]);
+  });
+
+  it('leaves nothing of the run behind when it is stopped once its setup has started a program, saying no file had started', async () => {
+    const { ended, started } = await stoppedOnce('setup-hangs', 0.05, ({ started }) => started().length > 0);
+    expect(ended).toEqual({ stopped: expect.stringMatching(/^the unit layer of ws\/one: stopped at 50 ms, the limit the test sets; [^\n]*, before any of its files had started\nits processes when it was stopped:\n/) as string });
     expect(started()).toHaveLength(2);
     expect(started().filter(alive)).toEqual([]);
   });
 
   it('is stopped only at the limit the person set while its tests keep running, each within its own budget, naming the file still running', async () => {
-    const { ran, started } = layer('tests-run-long', 3, { limit: 8 });
-    const ended = await ran;
-    expect(ended.code).toBe(1);
-    expect(ended.stdout + ended.stderr).toMatch(/the unit layer of ws\/one: stopped at 8(\.\d)? s, the limit KOALA_LAYER_HANG_LIMIT sets; it was still working, while running:\n {2}tests\/tiers\/fixture-layer-run\/tests-run-long\/ws\/one\/each-within-its-budget\.fixture\.ts: tests each within their own budget › takes most of a second, number \d+/);
+    const { ended, started } = await stoppedOnce('tests-run-long', 2, ({ runs }) => liveRuns(runs).some((run) => Object.values(run.files).some((file) => file.doing.includes('takes most of a second'))));
+    expect(ended).toEqual({ stopped: expect.stringMatching(/^the unit layer of ws\/one: stopped at 2 s, the limit the test sets; it was still working, while running:\n {2}tests\/tiers\/fixture-layer-run\/tests-run-long\/ws\/one\/each-within-its-budget\.fixture\.ts: tests each within their own budget › takes most of a second, number \d+/) as string });
+    expect(started()).toHaveLength(1);
     expect(started().filter(alive)).toEqual([]);
   });
 
