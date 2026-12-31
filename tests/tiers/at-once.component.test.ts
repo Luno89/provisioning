@@ -69,6 +69,17 @@ describe('a long run in which a file fails', () => {
     expect(ended.map((one) => one.results[named('c-cut')])).toEqual(['skipped']);
   });
 
+  it('ends at once also when the end is said while another file\'s process is still starting, which then runs none of its tests', async () => {
+    const staged = join(aPlace(), 'staged');
+    mkdirSync(staged);
+    const cut = await ran({ [STOP_AT_FIRST]: '1', FIXTURE_LATE: 'c-cut', [COLLECTION]: staged }, ['--maxWorkers=2', 'a-fails', 'c-cut']);
+    expect(cut.code, cut.said).toBe(1);
+    expect(cut.order, cut.said).toEqual(['a-fails']);
+    expect(passedIn(cut.file('passed'))).toEqual([]);
+    const [run] = readdirSync(staged);
+    expect((JSON.parse(readFileSync(join(staged, run!, RUN_ENDED), 'utf8')) as RunEnded).results).toEqual({ [named('a-fails')]: 'failed', [named('c-cut')]: 'skipped' });
+  });
+
   it('settles a failure on record once the file passes in a long run, and leaves it standing when it passed only alone', async () => {
     const before = (file: (name: string) => string): void => writeFileSync(file('failures.json'), JSON.stringify({ [named('a-fails')]: [{ at: '2026-12-29T00:00:00.000Z', why: 'broke', branch: 'main', commit: 'c0' }] }));
     const long = await ran({ FIXTURE_PASSES: '1' }, ['--maxWorkers=1', 'a-fails'], before);

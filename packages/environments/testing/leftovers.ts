@@ -8,12 +8,11 @@ import type { GoneRun, PlannedAction } from '../src/plan.js';
 import type { RemovableWhenAbsent, WorldContext } from '../src/registry.js';
 import { processEnded } from '../src/held.js';
 import { duringSetupStep, namingSteps } from './setup-step.js';
-import { alive, checkoutFolder, checkoutKey, gone, isCheckoutKey, notOurs, ranBy, readOr, statOf, sweeps, whoseGoneRun, type TestRun } from '../src/run.js';
+import { alive, checkoutFolder, checkoutKey, gone, isCheckoutKey, notOurs, ranBy, readOr, statOf, sweeps, TEST_SWEEP_ROOT_VARIABLE, whoseGoneRun, type TestRun } from '../src/run.js';
 
 const notARunFolder = (err: unknown): boolean => gone(err) || (err as NodeJS.ErrnoException).code === 'ENOTDIR';
 
 export const LEFTOVERS_ID = 'leftovers';
-export const TEST_SWEEP_ROOT_VARIABLE = 'KOALA_TEST_SWEEP_ROOT';
 const DELETED = ' (deleted)';
 
 const envValue = (environ: string, name: string): string | undefined => {

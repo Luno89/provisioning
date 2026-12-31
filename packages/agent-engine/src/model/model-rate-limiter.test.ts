@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { acquireModelSlot, rateLimitedFetch } from './model-rate-limiter.js';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { acquireModelSlot, getModelRateLimiterSnapshot, rateLimitedFetch } from './model-rate-limiter.js';
 
 describe('waiting for a model', () => {
   it('waits for the call ahead of it however long that takes, with no deadline of its own', async () => {
@@ -37,5 +37,23 @@ describe('waiting for a model', () => {
     await expect(waiting).rejects.toThrow('stopped');
     expect(called).toEqual([]);
     release();
+  });
+});
+
+describe('the models a person\'s agents called', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('are listed with the one called last first, and only that person\'s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const called = async (key: string, ownerId: string, at: string) => {
+      vi.setSystemTime(new Date(at));
+      await rateLimitedFetch(key, ownerId, key, (async () => new Response('{}')) as unknown as typeof fetch)('http://model/v1/chat/completions');
+    };
+    await called('morning', 'cy', '2026-12-30T08:00:00.000Z');
+    await called('noon', 'cy', '2026-12-30T12:00:00.000Z');
+    await called('someone-elses', 'ann', '2026-12-30T13:00:00.000Z');
+    expect(getModelRateLimiterSnapshot('cy').map((model) => model.label)).toEqual(['noon', 'morning']);
+    await called('morning', 'cy', '2026-12-30T14:00:00.000Z');
+    expect(getModelRateLimiterSnapshot('cy').map((model) => model.label)).toEqual(['morning', 'noon']);
   });
 });

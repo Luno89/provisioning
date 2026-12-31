@@ -58,7 +58,7 @@ const runningOnAnInstance = async (over: Record<string, string> = {}) => {
 const streamingFor = async (settings: EngineWorkerSettings, dependencies: DependencyStates) => {
   const models = createModelService({ db, dataKey: settings.keys.data, role: settings.role, clusters: settings.clusters, endpointRules: { lab: settings.lab }, dependencies });
   const registry = createStoredAgentRegistry({ agents: directoryFromDatabase(db), procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) }, tools: { list: (ownerId?: string) => db.engine.getEngineTools(ownerId) }, copies: { contents: db.engine } });
-  const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: settings.tenant.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
+  const files = storedFilesFor({ db, minio: settings.tenant.minio, temporal: getTemporalClient, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
   const worker = await startStreamWorker({
     io: { to: () => ({ emit: () => true }) },
     turnLogs: db.engine,
@@ -177,6 +177,21 @@ describe('the engine worker, started the way its entry starts it', () => {
     expect((reply?.toolCalls ?? []).map((call) => call.name), 'Koala read the file with the files tool').toContain('read_stored_file');
     expect(reply?.content, 'the reply names the file\'s code word').toContain('PANGOLIN-7');
     await model.close();
+    await stop();
+  });
+
+  it('on an instance keeps a file uploaded into a project, and refuses one into a project that is being deleted, saying so', async () => {
+    const { stream, stop } = await chattingOnAnInstance('owner-1');
+    const at = new Date().toISOString();
+    for (const id of ['open-shop', 'going-shop']) await db.projects.saveProject({ id, name: id, ownerId: 'owner-1', appType: 'gitapp', roles: [], createdAt: at });
+    await db.projects.markDeleting('going-shop', { startedAt: at, requestedBy: 'owner-1', mode: 'archive' });
+    const plan = Buffer.from('Open at nine.\n');
+    const uploadTo = (id: string) => stream.files.at('owner-1', { kind: 'project', id }).upload('plan.md', Readable.from([plan]), plan.length, 'text/markdown', { replace: false });
+
+    expect(await uploadTo('open-shop')).toMatchObject({ ok: true, value: { path: 'plan.md' } });
+    expect((await db.projects.getProjects()).find((project) => project.id === 'open-shop'), 'the project was held open while the file was kept').toMatchObject({ lastUploadKeptAt: anyOf(String) });
+    await expect(uploadTo('going-shop')).rejects.toThrow('this project is being deleted');
+    expect((await db.files.storedFilesIn('owner-1', { kind: 'project', id: 'going-shop' })).map((file) => file.path)).toEqual([]);
     await stop();
   });
 

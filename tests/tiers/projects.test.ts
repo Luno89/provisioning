@@ -48,6 +48,10 @@ describe('the projects a workspace gets', () => {
     expect([test?.testTimeout, test?.hookTimeout]).toEqual([0, 0]);
   });
 
+  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('end a %s file that was still starting when the run was ended at its first failure', (name) => {
+    expect(projects.find((one) => one.test?.name === name)?.test?.runner?.split('/').pop()).toBe('cut-runner.ts');
+  });
+
   it('watch every run\'s tests for one that is stuck, and never let vitest cut a slow close by its own clock', () => {
     expect(REPORTERS.map((file) => file.split('/').pop())).toContain('stuck-reporter.ts');
     const config = { teardownTimeout: 10_000, root: '/a/workspace' };

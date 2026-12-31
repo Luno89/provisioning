@@ -144,6 +144,17 @@ describe('the MCP servers explorer', () => {
     expect(calls.save[1]).toEqual({ tools: { browser_click: { kind: 'safe-write' } } })
   })
 
+  it('saves the note written beside a tool as that tool\'s, once the person asks', async () => {
+    params.id = 'p1'
+    params.part = 'tools'
+    render(<McpServerExplorer />)
+    expect(screen.queryByRole('button', { name: 'Save note' })).toBeNull()
+    await userEvent.type(screen.getAllByRole('textbox', { name: 'Note for the model' })[1]!, 'Read before a click.')
+    expect(calls.save).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(calls.save).toEqual([{ tools: { browser_click: { note: 'Read before a click.' } } }])
+  })
+
   it('is named among what signing out would lose while its notes, or a note beside a tool, are written and not saved', async () => {
     params.id = 'p1'
     params.part = 'notes'

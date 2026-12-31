@@ -1,6 +1,7 @@
 import { relative, resolve } from 'node:path';
 import type { Reporter, TestModule, TestSpecification, Vitest } from 'vitest/node';
 import { failedNow, muchSlower, SAID_AT_ONCE, sayAtOnce, saySlow, STOP_AT_FIRST } from '../lib/at-once.js';
+import { dropCut, keepCut, runsDir } from '../lib/test-runs.js';
 import { usualOfRun } from '../lib/timing-record.js';
 import { SLOWER } from '../lib/timings.js';
 import { blamed } from './failure-reporter.js';
@@ -16,6 +17,9 @@ export default class AtOnceReporter implements Reporter {
 
   onInit(vitest: Vitest): void {
     this.vitest = vitest;
+    const forget = (): void => dropCut(runsDir(), String(process.pid));
+    forget();
+    process.once('exit', forget);
   }
 
   onTestRunStart(specifications: readonly TestSpecification[]): void {
@@ -35,6 +39,7 @@ export default class AtOnceReporter implements Reporter {
     if (this.many) sayAtOnce({ lines: [...failedNow(file, [...own, ...setup]), ...(stops ? ['    the run ends here, at its first failure'] : [])] }, process.env);
     if (!stops) return;
     cutRunAfter(this.ended);
+    keepCut(runsDir(), String(process.pid));
     void this.vitest?.cancelCurrentRun('test-failure');
   }
 }

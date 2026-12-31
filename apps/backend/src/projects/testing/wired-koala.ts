@@ -119,7 +119,7 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
     projectReach: projectReachIn(db.projects), rootToken: undefined, held: undefined, presence: wirePresence({ db, io }),
   }).treeModels;
 
-  const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: services.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
+  const files = storedFilesFor({ db, minio: services.minio, temporal: getTemporalClient, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
   const stream = startEngineStream({
     role, io, db, connection: settings, core: engine, models, notices: core.notices, postNotice: core.postNotice,
     workFailures: { runEnded: async () => undefined, workflowFailed: async () => undefined }, storedFiles: files.activities, dependencies, stopsNaming: (what, reason) => { throw new Error(`${what}: ${reason}`); },
