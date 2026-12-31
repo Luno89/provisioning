@@ -91,9 +91,9 @@ export interface StepFailed { name: string; script: string; at: string; why: str
 
 export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
 
-export interface Soaking { unit: string; began: string; watchdog: string; running: readonly string[] }
+export interface Soaking { unit: string; began: string; watchdog?: string; ungrouped?: string; running: readonly string[] }
 
-export interface SoakEnding { unit: string; began: string; at: string; how: 'finished' | 'failed' | 'stopped' | 'watchdog' | 'kernel' | 'memory' | 'killed' | 'unknown'; watchdog: string; unfinished: readonly string[] }
+export interface SoakEnding { unit: string; began: string; at: string; how: 'finished' | 'failed' | 'stopped' | 'watchdog' | 'kernel' | 'memory' | 'killed' | 'unknown'; watchdog?: string; ungrouped?: string; unfinished: readonly string[] }
 
 export interface GateRecord {
   commit: string;

@@ -12,18 +12,23 @@ const answered = (stdout: string, code = 0, stderr = ''): ProcessResult => ({ co
 
 interface Began { asked: string[]; replacedBy: string[][]; said: string; group?: SoakGroup; refused?: string }
 
-async function begun(cgroup: string, answer: ProcessResult | Error, watchdog = answered('active\n')): Promise<Began> {
+const absent = (command: string): ProcessNotStarted => new ProcessNotStarted({ command, args: [] }, Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' }));
+
+interface Answers { watchdog?: ProcessResult; made?: ProcessResult | Error; handed?: string }
+
+async function begun(cgroup: string, answer: ProcessResult | Error, { watchdog = answered('active\n'), made = answered(''), handed }: Answers = {}): Promise<Began> {
   const asked: string[] = [];
   const replacedBy: string[][] = [];
   const said: string[] = [];
   const run = async (one: ProcessRun): Promise<ProcessResult> => {
     asked.push([one.command, ...one.args].join(' '));
     if (one.args.includes('is-active')) return watchdog;
-    if (answer instanceof Error) throw answer;
-    return answer;
+    const given = one.command === 'systemd-run' ? made : answer;
+    if (given instanceof Error) throw given;
+    return given;
   };
   const ended = await inItsOwnGroup({ repo: '/koala', code: () => 'c0de' }, {
-    cgroup: () => cgroup, processes: { run }, pid: 4242, node: ['/bin/node', '--import', 'tsx'], program: ['/koala/tests/soak.ts', '--stop-at-first'],
+    cgroup: () => cgroup, processes: { run }, pid: 4242, parent: 77, env: handed === undefined ? {} : { KOALA_SOAK_UNGROUPED: handed }, node: ['/bin/node', '--import', 'tsx'], program: ['/koala/tests/soak.ts', '--stop-at-first'],
     replace: (command) => { replacedBy.push([...command]); throw new Error(REPLACED); }, say: (line) => { said.push(line); },
   }).then((group) => ({ group }), (err: Error) => (err.message === REPLACED ? {} : { refused: err.message }));
   return { asked, replacedBy, said: said.join('\n'), ...ended };
@@ -31,26 +36,58 @@ async function begun(cgroup: string, answer: ProcessResult | Error, watchdog = a
 
 describe('the soak started outside a memory group of its own', () => {
   it.each([['a terminal', TERMINAL], ['the nightly service', SERVICE]])('becomes, from %s, the small process that records how it ends, kept out of what the watchdog may end, which starts the same soak with its flags', async (_, cgroup) => {
-    const { replacedBy, refused } = await begun(cgroup, answered('auto\n'));
+    const { asked, replacedBy, refused } = await begun(cgroup, answered('auto\n'));
     expect(refused).toBeUndefined();
+    expect(asked.at(-1)).toBe('systemd-run --user --scope --quiet --unit=koala-soak-4242-try.scope -p CollectMode=inactive-or-failed -p ManagedOOMPreference=omit -p ManagedOOMMemoryPressure=kill -p OOMPolicy=stop -- true');
     expect(replacedBy).toHaveLength(1);
     const [command] = replacedBy;
     expect(command!.slice(0, 11)).toEqual(['systemd-run', '--user', '--scope', '--quiet', '--unit=koala-soak-4242-record.scope', '-p', 'ManagedOOMPreference=omit', '--', '/bin/node', '--import', 'tsx']);
     expect(command![11]).toMatch(/\/tests\/soak-recorder\.ts$/);
-    expect(command!.slice(12)).toEqual(['koala-soak-4242.scope', '/koala', 'c0de', '/bin/node', '--import', 'tsx', '/koala/tests/soak.ts', '--stop-at-first']);
+    expect(command!.slice(12)).toEqual(['koala-soak-4242.scope', '/koala', 'c0de', '', '/bin/node', '--import', 'tsx', '/koala/tests/soak.ts', '--stop-at-first']);
   });
 
-  it('refuses with systemd\'s own reason where the person has no systemd session, and starts nothing', async () => {
-    const { replacedBy, refused } = await begun(TERMINAL, answered('', 1, 'Failed to connect to user scope bus: $XDG_RUNTIME_DIR not defined\n'));
-    expect(refused).toMatch(/memory group of its own.*Failed to connect to user scope bus: \$XDG_RUNTIME_DIR not defined/s);
-    expect(replacedBy).toEqual([]);
+  it.each([
+    ['the person has no systemd session', answered('', 1, 'Failed to connect to user scope bus via local transport: $XDG_RUNTIME_DIR not defined\n'), answered(''), 'Failed to connect to user scope bus via local transport: $XDG_RUNTIME_DIR not defined'],
+    ['the computer was not started by systemd', answered('', 1, 'System has not been booted with systemd as init system (PID 1). Can\'t operate.\n'), answered(''), 'System has not been booted with systemd as init system (PID 1). Can\'t operate.'],
+    ['there is no systemd', absent('systemctl'), answered(''), 'systemctl could not start: spawn systemctl ENOENT'],
+    ['there is no systemd-run', answered('auto\n'), absent('systemd-run'), 'systemd-run could not start: spawn systemd-run ENOENT'],
+    ['systemd is too old to know what the group needs', answered('auto\n'), answered('', 1, 'Unknown assignment: ManagedOOMPreference=omit\n'), 'Unknown assignment: ManagedOOMPreference=omit'],
+  ])('is started where it is, by the same small process, where %s, handing on systemd\'s own reason', async (_, answer, made, reason) => {
+    const { replacedBy, refused } = await begun(TERMINAL, answer, { made });
+    expect(refused).toBeUndefined();
+    expect(replacedBy).toHaveLength(1);
+    const [command] = replacedBy;
+    expect(command!.slice(0, 3)).toEqual(['/bin/node', '--import', 'tsx']);
+    expect(command![3]).toMatch(/\/tests\/soak-recorder\.ts$/);
+    expect(command!.slice(4)).toEqual(['koala-soak-4242', '/koala', 'c0de', reason, '/bin/node', '--import', 'tsx', '/koala/tests/soak.ts', '--stop-at-first']);
   });
 
-  it('refuses on a computer without systemd, and starts nothing', async () => {
-    const missing = new ProcessNotStarted({ command: 'systemctl', args: [] }, new Error('spawn systemctl ENOENT'));
-    const { replacedBy, refused } = await begun(TERMINAL, missing);
-    expect(refused).toMatch(/memory group of its own.*spawn systemctl ENOENT/s);
+  it.each([
+    ['answers with an error of its own', answered('', 1, 'Failed to get properties: Connection timed out\n'), answered(''), /Connection timed out/],
+    ['knows what the group needs and still fails to make it', answered('auto\n'), answered('', 1, 'Failed to start transient scope unit: Unit was already loaded.\n'), /Unit was already loaded/],
+  ])('refuses, starting nothing, where the person\'s systemd is there and %s', async (_, answer, made, reason) => {
+    const { replacedBy, refused } = await begun(TERMINAL, answer, { made });
+    expect(refused).toMatch(/memory group of its own/);
+    expect(refused).toMatch(reason);
     expect(replacedBy).toEqual([]);
+  });
+});
+
+describe('the soak where no memory group can be made', () => {
+  const handed = (recorder: number): string => JSON.stringify({ recorder, unit: 'koala-soak-4242', reason: 'there is no systemd here' });
+
+  it('runs in the terminal\'s own group, saying what a shortage may take with it, that nothing outside records that, and why', async () => {
+    const { asked, replacedBy, said, group, refused } = await begun(TERMINAL, absent('systemctl'), { handed: handed(77) });
+    expect(refused).toBeUndefined();
+    expect(asked).toEqual([]);
+    expect(replacedBy).toEqual([]);
+    expect(group).toEqual({ unit: 'koala-soak-4242', ungrouped: 'there is no systemd here' });
+    expect(said).toBe('this computer cannot give the soak a memory group of its own (there is no systemd here), so it runs in the terminal\'s own group: a memory shortage may end the terminal and the soak with it, and nothing outside that group would record how it ended. A soak that finishes, fails or is stopped is recorded as always');
+  });
+
+  it('believes only the small process that started it, so what is left in an environment never skips the group', async () => {
+    const { replacedBy } = await begun(TERMINAL, answered('auto\n'), { handed: handed(78) });
+    expect(replacedBy[0]![0]).toBe('systemd-run');
   });
 });
 
@@ -68,7 +105,7 @@ describe('the soak in the memory group of its own', () => {
     ['is not running', answered('inactive\n', 4), 'inactive'],
     ['cannot be asked about', answered('', 1, 'System has not been booted with systemd\n'), 'System has not been booted with systemd'],
   ])('goes on where the watchdog %s, saying that a shortage is the kernel\'s to settle', async (_, watchdog, state) => {
-    const { said, group, refused } = await begun(SCOPE, answered('kill\n'), watchdog);
+    const { said, group, refused } = await begun(SCOPE, answered('kill\n'), { watchdog });
     expect(refused).toBeUndefined();
     expect(group).toEqual({ unit: 'koala-soak-4242.scope', watchdog: state });
     expect(said).toContain(`(systemd-oomd) is not running on this computer (${state})`);

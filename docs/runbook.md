@@ -158,6 +158,10 @@ A small process outside the group starts the soak and records on the commit how 
 finished, failed, stopped, or ended for memory by the watchdog or the kernel. The next soak of that commit says so when it was cut
 short, with the suites that had not finished. Only a restart, signing out where nothing lingers, or the end of that small process
 itself leaves no record, and the next soak says that too.
+Where the computer cannot make the group (no systemd, no systemd session such as a plain `su` shell, or a systemd too old), the
+soak says why at its start and runs in the terminal's own group. A soak that finishes, fails or is stopped is still recorded there,
+but a memory shortage may end the terminal, the soak and what records it together; the next soak then says that nothing recorded
+the end. It refuses to start only when a systemd that is there fails to make the group, with systemd's reason.
 Ship and the soak first rerun alone what failed last time on the branch, and start nothing long while one still fails. A failure
 is said the moment it happens; the summary they end on names what took much longer than usual above every pass and failure.
 Ship, the rehearsal and the soak each end by removing what Koala made on this computer and no longer uses, and say the free disk
