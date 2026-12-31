@@ -1,12 +1,17 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFile, mkdir, open, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeCommands } from '@koala/provision/testing';
 import { scratch } from '../testing/scratch.js';
 import { APPLIED, appliedOf, appliedStep, CHECKOUT_FILE, forgetIn, RECORD, recordApplied, recordApplying, runFolderStep } from './applied.js';
 import { registerDescription, type StepRecord, type WorldContext } from './registry.js';
 import { checkoutFolder, runFolder, type TestRun } from './run.js';
+
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  return { ...real, appendFile: vi.fn(real.appendFile) };
+});
 
 const { folder } = scratch('koala-applied-', {});
 const ctx: WorldContext = { commands: fakeCommands(() => undefined) };
@@ -55,6 +60,23 @@ describe('what a test run applied, as its run folder records it', () => {
     await recordApplied(run, recordOf('two'));
     await forgetIn(runFolder(run), recordOf('one'));
     expect((await appliedOf(runFolder(run))).map((record) => record.place.name)).toEqual(['two']);
+  });
+
+  it('is on the disk itself before the step it names goes on, so a power cut never loses the name of a thing that was made', async () => {
+    const run = await runIn();
+    vi.mocked(appendFile).mockClear();
+    await recordApplying(run, recordOf('kept'));
+    await recordApplied(run, recordOf('kept'));
+    await forgetIn(runFolder(run), recordOf('kept'));
+    expect(vi.mocked(appendFile).mock.calls.map(([, , options]) => options)).toEqual([{ flush: true }, { flush: true }, { flush: true }]);
+  });
+
+  it('is refused for a run still going whose list ends in a line cut short, naming the file, rather than read as less than it applied', async () => {
+    const run = await runIn();
+    await recordApplied(run, recordOf('one'));
+    const file = join(runFolder(run), APPLIED);
+    await writeFile(file, `${readFileSync(file, 'utf8')}{"descr`);
+    await expect(appliedOf(runFolder(run))).rejects.toThrow(`line 2 of ${file} is not a whole record, so what that run applied cannot be told: remove what the file names, then ${runFolder(run)}`);
   });
 });
 
@@ -118,6 +140,35 @@ describe('a test run\'s folder', () => {
     expect(await runFolderStep(run).check(ctx, quiet)).toEqual({ done: false, why: left });
     await expect(runFolderStep(run).apply(ctx, quiet)).rejects.toThrow(`${left}: the sweep of what gone test runs left removes it before this run's folder is made`);
     expect(readFileSync(join(runFolder(run), RECORD), 'utf8')).toBe(theirs);
+  });
+
+  it('is not taken over from a gone run that had the same process id and whose record was cut short, and says so', async () => {
+    const run = { ...await unmade(), pid: 2_000_000_000 };
+    await mkdir(runFolder(run), { recursive: true });
+    await writeFile(join(runFolder(run), RECORD), '');
+    const left = `${runFolder(run)} holds what gone test run ${run.pid} (its record was cut short, as by a power cut) left`;
+    expect(await runFolderStep(run).check(ctx, quiet)).toEqual({ done: false, why: left });
+    await expect(runFolderStep(run).apply(ctx, quiet)).rejects.toThrow(`${left}: the sweep of what gone test runs left removes it before this run's folder is made`);
+    expect(readFileSync(join(runFolder(run), RECORD), 'utf8')).toBe('');
+  });
+
+  it('has its record and its checkout\'s name replaced whole, so whoever opened either before still reads all of it, and nothing is left beside them', async () => {
+    const run = await unmade();
+    const step = runFolderStep(run);
+    await step.apply(ctx, quiet);
+    const files = [join(runFolder(run), RECORD), join(checkoutFolder(run.root, run.checkout), CHECKOUT_FILE)];
+    const opened = await Promise.all(files.map(async (file) => ({ file, inode: (await stat(file)).ino, handle: await open(file) })));
+    try {
+      await step.apply(ctx, quiet);
+      for (const { file, inode, handle } of opened) {
+        expect((await stat(file)).ino).not.toBe(inode);
+        expect(await handle.readFile('utf8')).toBe(readFileSync(file, 'utf8'));
+      }
+    } finally {
+      for (const { handle } of opened) await handle.close();
+    }
+    expect(readdirSync(runFolder(run))).toEqual([RECORD]);
+    expect(readdirSync(checkoutFolder(run.root, run.checkout)).sort()).toEqual([String(run.pid), CHECKOUT_FILE]);
   });
 
   it('records no parent for a run that has none', async () => {

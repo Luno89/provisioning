@@ -3,12 +3,12 @@ import { readdir, readFile, readlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { localCommands, removeSteps, runSteps, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
-import { appliedOf, CHECKOUT_FILE, forgetIn, heldByItsRun, leftStepOf, type Recorded } from '../src/applied.js';
+import { CHECKOUT_FILE, forgetIn, leftAppliedOf, leftStepOf, LIST_CUT, mendApplied, RECORD_CUT, runIn, type Recorded } from '../src/applied.js';
 import type { GoneRun, PlannedAction } from '../src/plan.js';
 import type { RemovableWhenAbsent, WorldContext } from '../src/registry.js';
 import { processEnded } from '../src/held.js';
 import { duringSetupStep, namingSteps } from './setup-step.js';
-import { alive, checkoutFolder, checkoutKey, gone, isCheckoutKey, notOurs, ranBy, readOr, statOf, sweeps, TEST_SWEEP_ROOT_VARIABLE, whoseGoneRun, type TestRun } from '../src/run.js';
+import { alive, checkoutFolder, checkoutKey, gone, isCheckoutKey, notOurs, pidOfRunFolder, ranBy, readOr, statOf, sweeps, TEST_SWEEP_ROOT_VARIABLE, whoseGoneRun, type TestRun } from '../src/run.js';
 
 const notARunFolder = (err: unknown): boolean => gone(err) || (err as NodeJS.ErrnoException).code === 'ENOTDIR';
 
@@ -25,8 +25,6 @@ interface Leftover {
   plan?: { id: string; title: string; why: string };
   remove(progress: Progress): Promise<void>;
 }
-
-const runOfFolder = (name: string): number | undefined => (/^\d+$/.test(name) ? Number(name) : undefined);
 
 const forwarding = (progress: Progress): Reporter => ({
   started: () => undefined,
@@ -52,12 +50,15 @@ async function leftStep(path: string, whose: string, record: Recorded): Promise<
   };
 }
 
-async function leftApplied(path: string, whose: string, ctx: WorldContext): Promise<Leftover[]> {
-  const steps = await Promise.all((await appliedOf(path)).map((record) => leftStep(path, whose, record)));
+async function leftApplied({ path, whose, records }: GoneRun, ctx: WorldContext): Promise<Leftover[]> {
+  const steps = await Promise.all(records.map((record) => leftStep(path, whose, record)));
   if (steps.length === 0) return [];
   return [{
     said: `removed what ${whose} applied, the last first: ${[...steps].reverse().map((step) => step.title).join(', ')}`,
-    remove: (progress) => removeSteps(steps, ctx, forwarding(progress)),
+    async remove(progress) {
+      await mendApplied(path);
+      await removeSteps(steps, ctx, forwarding(progress));
+    },
   }];
 }
 
@@ -65,22 +66,30 @@ export async function goneRuns(folder: string, whose: (pid: number) => string = 
   const names = await readOr(() => readdir(folder), gone) ?? [];
   const found: GoneRun[] = [];
   for (const name of names) {
-    const pid = runOfFolder(name);
+    const pid = pidOfRunFolder(name);
+    if (pid === undefined) continue;
     const path = join(folder, name);
-    if (pid === undefined || await heldByItsRun(path, pid)) continue;
-    found.push({ pid, whose: whose(pid), path, records: await appliedOf(path) });
+    const state = await runIn(path, pid);
+    if (state === 'going') continue;
+    const { records, cut } = await leftAppliedOf(path);
+    const cuts = [...(state === 'gone' ? [] : [RECORD_CUT]), ...(cut ? [LIST_CUT] : [])];
+    found.push({ pid, whose: `${whose(pid)}${cuts.length === 0 ? '' : ` (${cuts.join('; ')})`}`, path, records });
   }
   return found;
 }
 
-interface CheckoutFolder { path: string; checkout: string | undefined }
+interface NamedCheckout { checkout: string | undefined; nameCut: boolean }
+interface CheckoutFolder extends NamedCheckout { path: string }
 
-async function checkoutNamed(key: string, roots: readonly string[]): Promise<string | undefined> {
+async function checkoutNamed(key: string, roots: readonly string[]): Promise<NamedCheckout> {
+  let nameCut = false;
   for (const root of roots) {
     const checkout = await readOr(() => readFile(join(root, key, CHECKOUT_FILE), 'utf8'), notARunFolder);
-    if (checkout !== undefined) return checkout;
+    if (checkout === undefined) continue;
+    if (checkoutKey(checkout) === key) return { checkout, nameCut: false };
+    nameCut = true;
   }
-  return undefined;
+  return { checkout: undefined, nameCut };
 }
 
 async function checkoutFolders(run: TestRun, root: string, roots: readonly string[]): Promise<CheckoutFolder[]> {
@@ -88,18 +97,18 @@ async function checkoutFolders(run: TestRun, root: string, roots: readonly strin
   const found: CheckoutFolder[] = [];
   for (const entry of await readOr(() => readdir(root, { withFileTypes: true }), gone) ?? []) {
     if (!entry.isDirectory() || !isCheckoutKey(entry.name)) continue;
-    found.push({ path: join(root, entry.name), checkout: entry.name === own ? run.checkout : await checkoutNamed(entry.name, [root, ...roots]) });
+    found.push({ path: join(root, entry.name), ...(entry.name === own ? { checkout: run.checkout, nameCut: false } : await checkoutNamed(entry.name, [root, ...roots])) });
   }
   return found;
 }
 
-const whoseIn = (run: TestRun, checkout: string | undefined) => (pid: number): string =>
-  whoseGoneRun(pid, { own: run.checkout, checkout, there: checkout !== undefined && existsSync(checkout) });
+const whoseIn = (run: TestRun, checkout: string | undefined, nameCut = false) => (pid: number): string =>
+  whoseGoneRun(pid, { own: run.checkout, checkout, there: checkout !== undefined && existsSync(checkout), nameCut });
 
 export async function goneRunsOf(run: TestRun, roots: readonly string[]): Promise<GoneRun[]> {
   const found: GoneRun[] = [];
   for (const root of roots) {
-    for (const { path, checkout } of await checkoutFolders(run, root, roots)) found.push(...await goneRuns(path, whoseIn(run, checkout)));
+    for (const { path, checkout, nameCut } of await checkoutFolders(run, root, roots)) found.push(...await goneRuns(path, whoseIn(run, checkout, nameCut)));
   }
   return found;
 }
@@ -115,8 +124,8 @@ async function removedFolder(path: string, what: string): Promise<void> {
 
 async function anyRunGoing(folder: string): Promise<boolean> {
   for (const name of await readOr(() => readdir(folder), gone) ?? []) {
-    const pid = runOfFolder(name);
-    if (pid !== undefined && await heldByItsRun(join(folder, name), pid)) return true;
+    const pid = pidOfRunFolder(name);
+    if (pid !== undefined && await runIn(join(folder, name), pid) === 'going') return true;
   }
   return false;
 }
@@ -139,7 +148,7 @@ async function goneCheckouts(run: TestRun, roots: readonly string[]): Promise<Le
 async function leftFolders(run: TestRun, roots: readonly string[], ctx: WorldContext): Promise<Leftover[]> {
   const found: Leftover[] = [];
   for (const one of await goneRunsOf(run, roots)) {
-    found.push(...await leftApplied(one.path, one.whose, ctx));
+    found.push(...await leftApplied(one, ctx));
     found.push({ said: `removed the folder of ${one.whose}: ${one.path}`, remove: () => removedFolder(one.path, `the folder of ${one.whose}`) });
   }
   return found;

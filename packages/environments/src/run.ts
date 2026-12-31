@@ -25,9 +25,11 @@ export const checkoutKey = (checkout: string): string => createHash('sha256').up
 export const isCheckoutKey = (name: string): boolean => /^[0-9a-f]{12}$/.test(name);
 export const checkoutFolder = (root: string, checkout: string): string => join(root, checkoutKey(checkout));
 export const runFolder = (run: TestRun): string => join(checkoutFolder(run.root, run.checkout), String(run.pid));
-export interface MadeIn { own: string; checkout: string | undefined; there: boolean }
+export const pidOfRunFolder = (name: string): number | undefined => (/^\d+$/.test(name) ? Number(name) : undefined);
+export interface MadeIn { own: string; checkout: string | undefined; there: boolean; nameCut?: boolean }
 
 export function whoseGoneRun(pid: number, made: MadeIn): string {
+  if (made.nameCut) return `gone test run ${pid} of a checkout whose name was cut short, as by a power cut`;
   if (made.checkout === undefined) return `gone test run ${pid} of a checkout its folder does not name`;
   if (made.checkout === made.own) return `gone test run ${pid}`;
   return made.there ? `gone test run ${pid} of ${made.checkout}` : `test run ${pid} of ${made.checkout}, a checkout that is gone`;

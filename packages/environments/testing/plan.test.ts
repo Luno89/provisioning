@@ -1,10 +1,10 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CommandRunner } from '@koala/provision';
-import { planSaid, planWorld, stepOf, type StepRecord, type WorldContext } from '../src/index.js';
+import { planSaid, planWorld, statOf, stepOf, type StepRecord, type WorldContext } from '../src/index.js';
 import { APPLIED, appliedText, RECORD } from '../src/applied.js';
 import { goneRuns } from './leftovers.js';
 import { fileRecord } from './world-test-steps.js';
@@ -96,5 +96,62 @@ describe('the plan of a world', () => {
     await mkdir(own, { recursive: true });
     const gone = await goneRuns(folder);
     expect(gone.map((one) => [one.whose, one.records.map((record) => record.place.name)])).toEqual([[`gone test run ${DEAD}`, ['left']]]);
+  });
+
+  describe('beside a run whose files a power cut left cut short', () => {
+    const RECORD_CUT = 'its record was cut short, as by a power cut';
+    const LIST_CUT = 'its list of what it applied was cut short, as by a power cut, so only what it still names is known';
+    const LONG_BEFORE = new Date('2001-01-01T00:00:00Z');
+
+    async function runLeaving(pid: number, files: Record<string, string>): Promise<string> {
+      const path = join(folder, String(pid));
+      await mkdir(path, { recursive: true });
+      for (const [name, text] of Object.entries(files)) await writeFile(join(path, name), text);
+      return path;
+    }
+
+    it.each([['empty', ''], ['cut in the middle', `{"pid":${DEAD},"sta`], ['all zeroes', '\0\0\0\0']])('finds the run gone when its record is %s and no process has its id, says why, and still finds what it applied', async (_how, text) => {
+      const left = fileRecord(folder, 'left');
+      const path = await runLeaving(DEAD, { [RECORD]: text, [APPLIED]: appliedText([{ ...left, state: 'applied' }]) });
+      const gone = await goneRuns(folder);
+      expect(gone).toEqual([{ pid: DEAD, whose: `gone test run ${DEAD} (${RECORD_CUT})`, path, records: [{ ...left, state: 'applied' }] }]);
+      expect(planSaid(await planWorld([], ctx, [], gone))).toContain(`- remove the folder of gone test run ${DEAD} (${RECORD_CUT}): ${path} is left behind`);
+    });
+
+    it('finds the run gone when its id is now held by a process started after the record was written', async () => {
+      const path = await runLeaving(process.pid, { [RECORD]: '' });
+      await utimes(join(path, RECORD), LONG_BEFORE, LONG_BEFORE);
+      expect((await goneRuns(folder)).map((one) => one.whose)).toEqual([`gone test run ${process.pid} (${RECORD_CUT})`]);
+    });
+
+    it('refuses, naming the folder and what to do, when the process of its id was already going as the record was written', async () => {
+      const path = await runLeaving(process.pid, { [RECORD]: '' });
+      await expect(goneRuns(folder)).rejects.toThrow(`${path} is the folder of test run ${process.pid}, and ${RECORD_CUT}, but process ${process.pid} was already going when it was written, so whether that run is gone cannot be told: once process ${process.pid} has ended, the next sweep removes the folder; if process ${process.pid} is no test run, remove ${path}`);
+    });
+
+    it('still leaves a live run whose record is whole, and takes a gone one whose record is whole with nothing said of a cut', async () => {
+      const { started } = (await statOf(process.pid))!;
+      await runLeaving(process.pid, { [RECORD]: JSON.stringify({ pid: process.pid, started }) });
+      await runLeaving(DEAD, { [RECORD]: JSON.stringify({ pid: DEAD, started: '1' }) });
+      expect((await goneRuns(folder)).map((one) => one.whose)).toEqual([`gone test run ${DEAD}`]);
+    });
+
+    it('keeps every whole line of a list whose last line was cut, and says the list was cut', async () => {
+      const left = fileRecord(folder, 'left');
+      const whole = appliedText([{ ...left, state: 'applied' }]);
+      await runLeaving(DEAD, { [RECORD]: JSON.stringify({ pid: DEAD, started: '1' }), [APPLIED]: `${whole}${whole.slice(0, 20)}` });
+      expect((await goneRuns(folder)).map(({ whose, records }) => ({ whose, records }))).toEqual([{ whose: `gone test run ${DEAD} (${LIST_CUT})`, records: [{ ...left, state: 'applied' }] }]);
+    });
+
+    it('says both were cut for a folder as the power cut left it: an empty record beside an empty list', async () => {
+      await runLeaving(DEAD, { [RECORD]: '', [APPLIED]: '' });
+      expect((await goneRuns(folder)).map(({ whose, records }) => ({ whose, records }))).toEqual([{ whose: `gone test run ${DEAD} (${RECORD_CUT}; ${LIST_CUT})`, records: [] }]);
+    });
+
+    it('refuses a list broken before its last line, which no cut leaves, naming the file, the line and what to do', async () => {
+      const whole = appliedText([{ ...fileRecord(folder, 'left'), state: 'applied' }]);
+      const path = await runLeaving(DEAD, { [RECORD]: JSON.stringify({ pid: DEAD, started: '1' }), [APPLIED]: `{"descr\n${whole}` });
+      await expect(goneRuns(folder)).rejects.toThrow(`line 1 of ${join(path, APPLIED)} is not a whole record, so what that run applied cannot be told: remove what the file names, then ${path}`);
+    });
   });
 });
