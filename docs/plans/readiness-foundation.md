@@ -1,5 +1,11 @@
 # Readiness foundation (Plan 1 of 3) Implementation Plan
 
+**Where it stands, 2026-12-30** (main at `2444fcdc8`): tasks 1 and 2 are built, tasks 3 to 7 are not. kubectl and helm run in one place,
+`packages/provision/src/kube.ts` (`7a3ffba8b`, 2026-12-08), and lint holds every package to it, `eslint.clusters.mjs` (`3670f70f1`,
+2026-12-11). There is no kstatus watcher, no client for it, no `readiness/` folder and no judge, and none was ever on main. The boxes
+below were never ticked. What Koala does instead, and where the proof of concept went, is at the top of
+`docs/plans/readiness-design.md`. Plans 2 and 3 were never written.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** One way to run kubectl and helm, a pinned kstatus watcher Koala can subscribe to, and Koala's own judge that says ready / not yet (why) / final (why) for Kubernetes objects, each final signal proven on a real k3s.

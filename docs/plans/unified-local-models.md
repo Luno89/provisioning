@@ -1,4 +1,10 @@
-# One way to run a model on your machines
+# One way to run a model on your machines (done)
+
+**Where it stands, 2026-12-30** (main at `2444fcdc8`): built and merged (`ace113c0a`, 2026-12-23; `c33ed5bf2`, 2026-12-27). The
+redesign then moved its pages, so read the places below as: Studio → Models is Models (`/models`), Run a model is `/models/run`, My
+Machines is Machines, the infrastructure page's cluster section is the machine's own page, the wizard is the page `/apps/new`, and
+the weights kept on a machine are listed once, on its Downloaded models tab. One thing it names is not built: running a model without
+the internet, even when its weights are kept.
 
 A rethink of how inference frameworks and local models are represented. Owner decisions on 2026-12-21:
 "Run a model, engine hidden" and "One 'On your machines' tier: deployments + mesh endpoints, same row
@@ -28,7 +34,7 @@ An incompatible pair is refused with what would run, never silently swapped (no 
   `radianceModel`), mesh endpoints (Radiance as a self-hosted provider), and per-framework cache
   folders on the machine, invisible from Models.
 
-**After (this branch)**
+**After (on main since 2026-12-23)**
 
 - Studio → Models, top to bottom:
   1. **Default model** (unchanged).

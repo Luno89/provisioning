@@ -1,5 +1,25 @@
 # No polling, every state finishes, and the time budget fails a hang
 
+**Where it stands, 2026-12-30** (main at `2444fcdc8`):
+
+- **Phase 0, built, then changed by a later decision.** The hang limits below were built (`d621054d8`, 2026-12-09) and are gone: since
+  `c2481e4e2` (2026-12-28) a run is called stuck from its own record of how long it takes, never from a fixed clock (register,
+  `stuck-told-from-slow-by-its-own-record`; `tests/lib/stuck.ts`). The one lock for timed runs is in use (`tests/tiers/timed-lock.ts`).
+- **Phase 1, built in part.** `waitUntil` is deleted (`72db3a9e8`), one prober is left for what cannot tell when it is ready
+  (`3d8ee4d7a`), and lint refuses a new wait that asks again (`polling/no-polling`, `a8b7e0ee5`). 249 of the old ones are still allowed
+  by the lint's shrinking lists: 195 in the backend, 17 in the machine agent, 9 in engine-core, 8 each in the frontend and
+  agent-engine, 7 in environments, 3 in provision, 2 in cdktf-infra. `serviceStep` still asks again.
+- **Phase 2, not built.** There is no kstatus watcher and no one judge: see `docs/plans/readiness-design.md`.
+- **Phase 3, built for the most part.** An app's deploy, resize, settings change and removal and a project's build are saved as an ask
+  and named on their record once started (`e9d3af5ec`), a Koala's install the same way (`2a174b34c`); work for a machine that is off
+  waits where the person sees it (`d3d050cbe`); a machine that dies tells root when it is back (`72772770f`); the states nothing wrote
+  are gone from the cluster's record. Three are left: "Set up again" joins a setup that is still running instead of ending it
+  (`startDecision`, `apps/backend/src/infrastructure/lib/provisioning.ts`); a client's import stays `importing` when its release is
+  discarded or rolled back before it went live, and an Odoo project's first release ending that way leaves its app `deploying`
+  (`settleImport` and `tellUntold`, `apps/backend/src/releases/services/OdooReleaseService.ts`).
+
+What follows is the plan as it was on 2026-12-09, its audit included.
+
 ## Context
 
 On 2026-12-09 the owner stopped all work and asked for an audit:

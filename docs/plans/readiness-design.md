@@ -1,5 +1,23 @@
 # Readiness in the product: design
 
+**Where it stands, 2026-12-30** (main at `2444fcdc8`): decided, and its heart is not built.
+
+- **The kstatus watcher and the one judge are not on main and never were.** No Go program, no pin, no image, no client. Only the first
+  two tasks of `docs/plans/readiness-foundation.md` are built.
+- **The proof of concept is not on this computer.** It was the branch `readiness-poc`, commit `2dc278606`. This repository was cloned
+  again on 2026-12-17; that commit is in no branch here, on origin or in the backup's branches, and the inventory and findings under
+  `~/.claude/plans` named below are gone too. If it survives, it is on the disk used before that day.
+- **What Koala does instead:** it lists and watches Kubernetes itself (`packages/provision/src/informer.ts`, `304b360db`) and judges a
+  rollout in `rolled-out.ts` and `rollout.ts`. `assessWorkload` (`workload-health.ts`) still judges apart from it, for builds,
+  sandboxes, cluster Jobs and an app's health.
+- **Where that differs from the design below:** a crash is final after three tries (`TRIES_BEFORE_FINAL`; register,
+  `crash-three-tries`), not by what the app usually does, and nothing records how long an app takes to start; an image that cannot be
+  pulled is final even when only its registry is down; a pod that fits no node waits for room for ever.
+- **What "ready" means to the person, in part.** A person is sent on to their Koala only once root has reached it through its own
+  Caddy (`8342b63f4`). An app counts as running once it takes connections (`38d4c43c4`), but its own health check only raises an
+  alert, and its public address is not checked. Root says it is ready only once its own cluster answered (`85a04da72`), but while it is
+  ready it asks its cluster again only after something it did there failed.
+
 2026-12-09. Inventory of today's code: `~/.claude/plans/readiness-inventory.md`. Proof of concept: `~/.claude/plans/readiness-poc-findings.md`, branch `readiness-poc` (2dc278606, throwaway). Decisions in `tests/alignment/decisions.ts`: `readiness-never-only-final-signals`, `readiness-final-layer-in-typescript`, `readiness-crash-judged-by-learned-behaviour`, `root-ready-stays-measured`, `koala-ready-when-root-serves-it`, `app-ready-when-its-check-answers`, `one-kubectl-for-packages-and-backend`. Learned behaviour is per machine (owner, 2026-12-09: "probably should be per machine").
 
 ## Intent

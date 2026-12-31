@@ -1,13 +1,28 @@
 # One Koala login: managed people and shareable apps
 
-A plan for the owner's sign-off before code (CLAUDE.md rule 6). Nothing below is built. The register's entry is `koala-login`
+**Where it stands, 2026-12-30** (main at `2444fcdc8`):
+
+- **Built and merged:** steps 1 to 7 (`37cd54de1`, `213eeb404`, `7a7461f08`, `0f9c23b4d`, `6f19f83ce`), Audiobookshelf, Immich, Nextcloud
+  and Navidrome of step 8, step 9 and step 10 (`8d9eb11e5`), between 2026-12-20 and 2026-12-27. `sharing-live` last passed on
+  2026-12-28 and failed on 2026-12-30, after the redesign merged.
+- **Left out by the owner:** Plex (register, `plex-out-navidrome-in`).
+- **Not built:** signing in through root to Open WebUI, Kavita, WordPress, Papra, Home Assistant, Jellyfin and Hermes, which keep their
+  own logins behind Koala's edge (`BUILT_IN_APP_SIGN_IN`, `apps/backend/src/infrastructure/lib/sign-in-spec.ts`); the Immich phone app;
+  telling the owner that someone left, and letting the owner remove that person's app accounts for good (today that happens only
+  when the person's own Koala account is removed); the Koala Home button, pinned by the owner.
+- **Built since the notes below:** an owner's Koala links to everything shared with them.
+- **Questions at the end:** 10 was built as recommended, an app of a type no longer offered is kept and what is bound to it shows
+  under Needs you. 9 and 11 are still the owner's; the code does what the plan says it does unless told otherwise.
+
+A plan for the owner's sign-off before code (CLAUDE.md rule 6). The register's entry is `koala-login`
 in `tests/alignment/decisions.ts`, holding the owner's words of 2026-12-20: "It should be a real login, and we'll need to be able to manage users. The odoo and others should all be using the koala login right? so there should be a full claims and auth flow?",
 then "I think odoo login should be implemented and tested already but we need to be able to manage users. things like audiobook library thing and some stuff like that should also be able to be sharable",
 and on how: "don't build a god damn thing like that again without doing an audit of what is there and without it fitting in with the big picture of the project".
 
 It builds on decisions already in the register, read in full: `oauth-token-lifecycle`, `apps-sign-in-through-root`,
 `app-sign-in-generic`, `app-sign-in-odoo-first`, `collaborators`, `sharing`, `pool`, and the approved
-`docs/plans/collaborators.md` (steps 1 and 2 built and merged, `2f336f400` and before; steps 3 and 4 not built).
+`docs/plans/collaborators.md` (steps 1 and 2 built and merged before this plan, `2f336f400`; steps 3 and 4 built by this plan's own
+steps 3 and 4).
 
 ## How this was made
 
@@ -841,7 +856,7 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   - contract: the Koala's People route against root's;
   - live: `collaborators-live` grows People: invite to two projects, change one person's permissions, the person leaves one, and
     the launcher lists what is left.
-- Built on `login/5-people-shares`, not merged:
+- Built on `login/5-people-shares`, merged 2026-12-20 (`6f19f83ce`):
   - `shares` holds one record per person and thing shared, keyed by Koala, thing and person; `to` is only a project
     until step 6 stores app shares, so a project's app is listed from its sign-in client (step 4), with the role it gives.
     The `project-members-become-shares` migration moves the old records once and empties `projectMembers`.
@@ -863,7 +878,7 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   - contract: the shared person signs in to the app and is refused another;
   - live: a new suite `sharing-live` on the gate list (`tests/lib/gates.ts`). The owner shares an app with an invited address;
     the person opens its address and lands in it; the owner unshares, and the next request is refused.
-- Built on `login/6-app-shares`, not merged:
+- Built on `login/6-app-shares`, merged 2026-12-20 (`6f19f83ce`):
   - A share's `to` is a project or an app; an app's share carries its role (`as`). An invite to an app is its own `app` field
     beside `project`, so stored invites need no migration; both are read through one shape.
   - The owner shares from the app's page (People, the app's normal role picked by default) and changes the role or removes it
@@ -876,7 +891,7 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
     shared. No run is scoped to an app, so no run grant is revoked by it. A role change on an app sends no logout: the edge
     reads only that the claim is there, and ending app sessions is step 7.
   - Deleting an app removes its shares and invites at root.
-  - `sharing-live` was written, not run.
+  - `sharing-live` was written here and first run later; it last passed on 2026-12-28.
 
 **7. Ending sessions and managing accounts in apps** (section 6c): back-channel logout to apps, and the `accounts` capabilities with
 their typed operations; each app's operations land in its own slice (Odoo in step 4, the rest in step 8).
@@ -884,7 +899,7 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   (`sign-in-spec.ts:35-39`, wired); the delivery address comes from the client's hosts.
 - Tests: unit the delivery list; contract a logout token for an app client, verified by `jose` the way an app would; dependency:
   with Open WebUI's slice, its session ends.
-- Built on `login/7-app-logout`, not merged:
+- Built on `login/7-app-logout`, merged 2026-12-20 (`6f19f83ce`):
   - The description decides, in one place: `accounts.endSessions` is a command in the app's container, `edge`, or
     `{ backChannelPath }`. An app that hears back-channel logout gets no command from the Koala to end sessions, and one
     with a command gets no logout token; `LogoutConfig.backChannelPath`, which nothing read, is gone.
@@ -908,14 +923,14 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
     from it or its project (not an app still shared with them on its own) or whose role on it is lowered, so the app's
     next refresh is refused; signing out everywhere and the other revocations already forgot every grant of theirs.
     Removing an app's client drops the logouts waiting for it.
-  - Not built: no built-in app hears back-channel logout yet (Open WebUI, Immich and Nextcloud do, in their own slices), so
-    no app's session is ended by it live.
+  - When this step was built no built-in app heard back-channel logout; Immich (8b) and Nextcloud (8c) do now, and Open WebUI
+    still has no slice.
   - `sharing-live` gains the lowered role (their open Odoo session ends, they come back as a user, nothing waits under
-    Needs attention); written, not run.
+    Needs attention).
 
 **8. App adapters, one of each kind, Audiobookshelf first** (owner, 2026-12-20: "lets do one of each kind, audiobookshelf first"):
 - **8a. Audiobookshelf.** OIDC set up through its own admin API; brings the `http-setup` adapter.
-  - Built on `login/8a-audiobookshelf`, not merged:
+  - Built on `login/8a-audiobookshelf`, merged 2026-12-20 (`e1b2e0ab4`):
     - Pinned at v3.0.0 by digest, its one deploy path the stored spec; its chart and native constructs and the chart's pin are
       gone. v3, not v2.39: v2.39's sign-in through OpenID Connect hands the browser a token that never expires.
     - The `http-setup` adapter is the delivery `api` and an `api` the description names (`adapter`, the Service, its port). Koala
@@ -928,9 +943,9 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
       time the Koala admits them (a sign-in, or a renewal into other claims) before they reach the app; Odoo's is
       `at-sign-in`. A failure shows on the app's page and does not stop the sign-in to the Koala.
     - Audiobookshelf's account is found by the email this Koala knows the person by, since it never shows the `sub`.
-    - `sharing-live` gains the Audiobookshelf: shared, they land as a user, removed, their session ends; written, not run.
+    - `sharing-live` gains the Audiobookshelf: shared, they land as a user, removed, their session ends.
 - **8b. Immich.** OIDC from settings, through the file adapter (`IMMICH_CONFIG_FILE`).
-  - Built on `login/8b-immich`, not merged. Immich v3.4.2 (2026-11-18) is pinned by digest, with the database and cache images its
+  - Built on `login/8b-immich`, merged 2026-12-20 (`68fcb0c02`). Immich v3.4.2 (2026-11-18) is pinned by digest, with the database and cache images its
     own compose file names, in one pod and answering only that pod.
   - Set up through Immich's own API, not the file adapter: a config file turns password sign-in off before Koala has an
     administrator, so Koala could hold no key for the typed delete. Koala makes Immich's first administrator, keeps its password
@@ -946,7 +961,8 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
     own), so the back-channel logout is the only way a session ends.
   - Not built: the Immich phone app (its sign-in returns through `/api/oauth/mobile-redirect`, which root's client for Immich
     does not list).
-  - **Immich ML.** Built on `feat/immich-ml`. Immich's
+  - **Immich ML.** Built on `feat/immich-ml`, merged 2026-12-20 (`5aef0ee4a`). Since `4962e17b6` it runs on the CPU unless the
+    person picks a GPU (register, `immich-cpu-unless-picked`), which replaces the automatic choice described here. Immich's
     machine learning runs at v3.4.2 in Immich's pod, answering only that pod on loopback, its models on a volume of its own. At
     deploy, the machine's report picks its image once: CUDA on one NVIDIA GPU pods can be given, else ROCm on one AMD card, else
     the CPU. The app's page says which, and why. Known gaps:
@@ -957,10 +973,9 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
       waits unscheduled. The model servers share this gap; it is its own step.
     - The choice is made per deploy, and a sync applies the stored one again: a machine that gains or loses a GPU changes
       Immich's machine learning only at its next deploy.
-  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains an Immich share;
-    written, not run.
+  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains an Immich share.
 - **8c. Nextcloud.** OIDC through its `user_oidc` app, pinned, built and tested apart, installed by the exec adapter.
-  - Built on `login/8c-nextcloud`, not merged. Nextcloud runs only through its own construct, on Koala's image built apart from
+  - Built on `login/8c-nextcloud`, merged 2026-12-27 (`98eddbbe5`, `6ddcbc99a`). Nextcloud runs only through its own construct, on Koala's image built apart from
     `docker/nextcloud` by the dependency image workflow: the pinned Nextcloud 35.0.3 (2026-11-12) with `user_oidc` v8.13.0
     (2026-11-05) unpacked into `/usr/src/koala`, its tarball checked by its sha256 when the image is built. Its MariaDB 11.4.13
     is pinned by digest. The chart path is gone.
@@ -988,11 +1003,11 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
     and root refuse them. `user_oidc` never enables a disabled account again, so a disabled one could not sign in when shared
     again.
   - Removed for good: `occ user:delete`, never the owner's.
-  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains a Nextcloud share;
-    written, not run.
+  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains a Nextcloud share.
 - **8d. Navidrome.** No OIDC: Koala makes the account, and Koala's sign-in page logs them in (section 6b); brings the account
-  adapter and the page.
-- **8e. Plex.** Edge only: its page says its accounts are plex.tv's.
+  adapter and the page. Built and merged 2026-12-27 (`4448d1997`), step 9's parts with it.
+- **8e. Plex.** Edge only: its page says its accounts are plex.tv's. Left out of this release (register,
+  `plex-out-navidrome-in`).
 
 Each slice is as in section 6, its tests at the dependency layer against the real pinned image, then its line in the routing live
 suite. Odoo moves onto the model in step 4. Open WebUI, Kavita, WordPress, Papra, Home Assistant, Jellyfin and Hermes come after

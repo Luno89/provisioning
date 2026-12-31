@@ -1880,14 +1880,14 @@ export const DECISIONS: Decision[] = [
     subject: 'What is built first for the daily run: step tests and VM tracing',
     terms: ['step tests', 'coupler tracing', 'daily run'],
     words: [{ at: '2026-11-30', text: 'build the step tests and coupler tracing first' }],
-    reading: 'Root\'s install is split into steps that are each proven alone, and what a VM run reaches is traced for the coupling check, before the rest of the daily run is built. The words are as docs/plans/daily-run.md recorded them on the day (5438d5028); this computer\'s transcripts begin later, so they are not held to one.',
+    reading: 'Carried out: root\'s install is split into step scripts in scripts/root-node, each proven alone in tests/root-steps, and what they run in a VM is traced for the coupling check (5438d5028). The rest of the daily run was then built only as far as its runner, tests/lib/daily.ts, which nothing runs; the soak took its place (two-lanes). The words are as docs/plans/daily-run.md recorded them on the day (5438d5028); this computer\'s transcripts begin later, so they are not held to one.',
   },
   {
     id: 'lab-root-on-the-runs-own-bridge',
     subject: 'How this computer reaches the lab\'s root',
     terms: ['lab', 'bridge', 'koala-lab.internal'],
     words: [{ at: '2026-11-30', answering: 'Option A as docs/plans/daily-run.md records it: root on the run\'s own bridge, its names under koala-lab.internal. The question as it was put is not kept.', text: 'yeah go with A' }],
-    reading: 'The lab\'s root sits on the run\'s own bridge, koala-lab, and its names are under koala-lab.internal, which this computer sends to root alone. The words and what A was are as docs/plans/daily-run.md recorded them on the day (9dee8b5fc); this computer\'s transcripts begin later, so they are not held to one.',
+    reading: 'Meant: the lab\'s root sits on the run\'s own bridge, koala-lab, and its names are under koala-lab.internal, which this computer sends to root alone. The bridge was built, scripts/lab-network.sh, and proven by its own test, but no run uses it: the suites\' VMs reach each other through a switch the run holds itself, tests/lib/lab-switch.ts (ef6d60057), under koala.internal, and this computer does not join the lab\'s root. The words and what A was are as docs/plans/daily-run.md recorded them on the day (9dee8b5fc); this computer\'s transcripts begin later, so they are not held to one.',
   },
   {
     id: 'readiness-is-the-products-to-know',
@@ -1898,6 +1898,6 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-09', text: 'we need to figure out readiness in the product' },
       { at: '2026-12-09', text: 'this has to be a solved problem where we know if something is ready in kube' },
     ],
-    reading: 'Whether a thing is ready is for the product to know from what Kubernetes itself reports, not for each caller to find by asking again; what was decided from there is in events-not-waits, readiness-never-only-final-signals, readiness-final-layer-in-typescript and no-polling-baseline. The words are as docs/plans/readiness-design.md recorded them (d9e082b3b); it dates the first and not the other two, which carry the design\'s own date as the latest they were said. This computer\'s transcripts begin later, so none is held to one.',
+    reading: 'Whether a thing is ready is for the product to know from what Kubernetes itself reports, not for each caller to find by asking again; what was decided from there is in events-not-waits, readiness-never-only-final-signals, readiness-final-layer-in-typescript and no-polling-baseline. Carried out in part: a rollout is followed by listing and watching Kubernetes (packages/provision/src/informer.ts, rolled-out.ts), and lint refuses a new wait that asks again. Not carried out: the kstatus watcher and the one judge of docs/plans/readiness-design.md were never on main, and assessWorkload still judges beside rollout.ts. The words are as docs/plans/readiness-design.md recorded them (d9e082b3b); it dates the first and not the other two, which carry the design\'s own date as the latest they were said. This computer\'s transcripts begin later, so none is held to one.',
   },
 ];
