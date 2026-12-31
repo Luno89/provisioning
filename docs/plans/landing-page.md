@@ -1,8 +1,23 @@
 # A public front page for Koala
 
-A proposal, not a decision. Nothing below is built. The register's entry is `marketing-landing-page` in
-`tests/alignment/decisions.ts`; the owner's words, 2026-12-28: "We should just do the full mock up refactor, I don't see a reason to delay, we also need a marketing landing page for users who are signed out and for seo and marketing reasons". Every choice here waits for the owner's yes, and the open
-questions at the end come before any code (CLAUDE.md rules 2 and 6).
+**Where it stands, 2026-12-30** (main at `2444fcdc8`):
+
+- **Not built:** a signed-out person at root still goes straight to sign-in. There is no page, no `robots.txt`, no sitemap and no way
+  to ask for an invite.
+- **Decided since this was written** (register, `marketing-landing-page` and `koala-is-for-friends-building-together`): a visitor
+  can ask for an invite, and the owner chooses who gets one; the page speaks first to a group of technical friends building something
+  together, with a section on building for a client; it says nothing of price or hosting; it is shown at the bare domain already owned
+  and at root's address when signed out; it ships in the same pass as the redesign, with real screenshots. The redesign is merged, so
+  this page is what is left of that pass. The same entry settles, to be overruled if wrong: no analytics, English first, plain tone.
+- **Waiting on the owner:** the words and look of the page. The newest mockup is `docs/plans/landing-page/mockup-no-wrinkles.html`
+  (`5fcd4edef`), a 1950s advertisement spoken by the koala. Question 5 below, whether every root shows this page, has no answer
+  either.
+- **No longer true below:** the tab is named Koala, not No Wrinkles (`d0ef56c7c`); the icon in `favicon.svg` is still Vite's; and the
+  screens and addresses described under "What exists today" are those before the redesign.
+
+The register's entry is `marketing-landing-page` in
+`tests/alignment/decisions.ts`; the owner's words, 2026-12-28: "We should just do the full mock up refactor, I don't see a reason to delay, we also need a marketing landing page for users who are signed out and for seo and marketing reasons". What follows is the proposal
+as it was made that day, at 28a29f256.
 
 The mockup is `docs/plans/landing-page/mockup.html` (one file, no outside requests), with screenshots in
 `docs/plans/landing-page/shots/` (`desktop-top.png`, `desktop-full.png`, `phone-top.png`, `phone-full.png`).
@@ -205,7 +220,8 @@ Each new test is watched failing first.
 
 ## Open questions for the owner
 
-Each with a recommendation. `npm run said` found no words of the owner's on any of them.
+Each with a recommendation, as put on 2026-12-28. The owner has since answered 1, 2, 3, 4, 7, 8 and 11 (register,
+`marketing-landing-page`); 6, 9 and 10 were settled for them there, to be overruled if wrong; 5 is open, and of 12 the icon is left.
 
 1. **Who is the page for?** Recommended: people who already run things on their own computers (a home server, a GPU box) and
    want apps, their own models and agents on them without wiring it together; second, someone building for a client, as in

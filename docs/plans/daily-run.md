@@ -1,4 +1,19 @@
-# The daily run, with root on AlmaLinux — Implementation Plan
+# The daily run, with root on AlmaLinux — Implementation Plan (built in part; its runner is replaced by the soak)
+
+**Where it stands, 2026-12-30** (main at `2444fcdc8`):
+
+- **Built, and in use:** root's install on AlmaLinux alone, split into the step scripts in `scripts/root-node/`, each with its own
+  test in `tests/root-steps/`, traced for the coupling check (`5438d5028`); the pinned VM images (`tests/lib/vm-images.ts`); saved
+  states of a VM (`tests/lib/vm-snapshots.ts`). Tasks 1, 2, 2b and 3.
+- **Built, and nothing uses it:** the runner of task 4. `runDaily` in `tests/lib/daily.ts` (`1fa6879cd`) is reached only by its own
+  test, and there is no `npm run daily`. The bridge of task 5, `scripts/lab-network.sh`, is reached only by its own container test:
+  no suite puts its root there.
+- **Built another way:** what the daily run was for is done by the soak (`npm run soak`, `tests/soak.ts`), decided later in
+  `two-lanes`, `release-suites-on-the-lab-root` and `machine-live-into-mesh-live`. Its VMs share one root (`19c68f91b`) and reach
+  each other through a switch the run holds itself (`tests/lib/lab-switch.ts`, `ef6d60057`), with root at 10.77.0.1 and its names under
+  `koala.internal`.
+- **Not built:** this computer joining the lab's root for real, `dev-stack.ts` taking root's address from settings (task 6), and the
+  stages (task 7). `RELEASE_STEPS` (`tests/lib/gates.ts:57`) is seven suites, not the daily run plus two (task 8).
 
 > Execute task by task (superpowers:executing-plans). Ledger: `.superpowers/sdd/2026-11-30-daily-run/progress.md`.
 

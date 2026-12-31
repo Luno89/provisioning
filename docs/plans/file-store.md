@@ -1,6 +1,18 @@
 # The file store: moving Koala's own files off MinIO
 
-A plan for the owner's sign-off before code (CLAUDE.md rule 6). Nothing below is built. The register's decision is
+**Where it stands, 2026-12-30** (main at `2444fcdc8`):
+
+- **Built:** step 1. Koala runs the community fork's current release, `docker.io/pgsty/silo:RELEASE.2026-12-16`, by digest
+  (`a21f7970b`, `charts/instance/values.yaml:55`), so the missed advisories the text below names are no longer missed. MinIO as an app
+  a person deploys is gone (`8d9eb11e5`).
+- **Not built:** steps 2 to 7. Koala's files are still on MinIO's fork, reached with the `minio` client
+  (`apps/backend/package.json:57`), and there is no Garage anywhere in the repository, so neither of Garage's two conditions has been
+  checked.
+- **Built another way for now:** Loki still keeps its logs in a MinIO of its own, where step 6 removes it; it is now the same pinned
+  fork image (`packages/cdktf-infra/lib/logging-values.ts:75`).
+- **Waiting on the owner:** questions 2 to 7 at the end.
+
+A plan for the owner's sign-off before code (CLAUDE.md rule 6). The register's decision is
 `file-store-maintained` in `tests/alignment/decisions.ts`, added with this plan (owner, 2026-12-20: "is there an alternative? we
 should probably not be using something that isn't maintained"). The decision it changes is `instance-stores` ("every other file
 in MinIO"), and CLAUDE.md's "Code is in git; records are in Mongo; every other file is on the instance's own MinIO. There is no
@@ -10,7 +22,7 @@ fallback store." MinIO as an app a person deploys is not this plan's: `docs/plan
 the store, on the two conditions in "Garage's two conditions" below, each a check with a record, not an assumption.
 
 MinIO's community repository was archived on 2026-04-25 and says "THIS REPOSITORY IS NO LONGER MAINTAINED"
-(https://github.com/minio/minio). Koala already runs the community fork, `pgsty/minio:RELEASE.2026-03-14T12-00-00Z`
+(https://github.com/minio/minio). When this was written Koala ran the community fork, `pgsty/minio:RELEASE.2026-03-14T12-00-00Z`
 (`charts/instance/values.yaml:55`), whose image has since been renamed `docker.io/pgsty/silo`; the `pgsty/minio` tags stop at
 2026-08-04 (https://hub.docker.com/r/pgsty/minio/tags), so the pin misses the fork's advisories since March, two of them critical
 (https://github.com/pgsty/minio/releases).

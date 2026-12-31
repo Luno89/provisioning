@@ -1,6 +1,24 @@
-# The web app's redesign: building the whole mockup
+# The web app's redesign: building the whole mockup (done, but for gif search and a passing live run)
 
-This is the build plan. Nothing in it is built yet.
+This is the build plan.
+
+**Where it stands, 2026-12-30** (main at `2444fcdc8`):
+
+- **Built and merged** on 2026-12-29 (`e8bf58f26`, `fc3b0496f`): steps 1 to 19. The frame (`21a206a6c`, `ec5a968ad`), Apps
+  (`7cde04fe4`, `2f3d3ea85`), Machines (`4524ff980`), Settings (`dae609cc3`), Models (`3dad5da56`), Agents (`ec01b2b17`), Chat's page
+  (`385aeedc4`), Home (`843ef195c`), root's pages (`066b86f8e`), a project's page (`1c511d0d8`, `64ae8b216`), builds following the role
+  (`d61944d84`, `95285b215`), reactions (`2960d0e84`), gifs (`ff20316bf`), unread (`f59db38b4`), who is here (`5c5b84267`), kept and
+  search (`55ce4b795`), the board (`53fab4895`), designs (`17f256e0d`) and editing one (`e0e278f32`). The rules it left are in
+  `.claude/rules/structure.md`.
+- **Added to it:** people upload their own gifs and post them again (`6a5c4d868`; register, `gif-search-and-own-gifs`).
+- **Not built:** step 20, gif search. The service agreed on was KLIPY, once its terms were read; they were, and `6a5c4d868` records
+  that they allow neither asking through Koala's server nor keeping a chosen gif. What to do instead is the owner's to say.
+- **Not as written:** the addresses `/grove`, `/trees` and `/board` still redirect to Projects
+  (`apps/frontend/src/shell/router.tsx:223-235`), where this plan drops old addresses.
+- **Not proven live:** since it merged, `browser-live`, `v1-live`, `collaborators-live` and `sharing-live` have each run and failed
+  (2026-12-30); fixes have merged since, and none of the four has passed yet.
+
+Section 1 describes the web app before the redesign.
 
 The owner, 2026-12-28 16:38: "We should just do the full mock up refactor, I don't see a reason to delay, we also need a marketing landing page for users who are signed out and for seo and marketing reasons". So the whole mockup is built now, before the release. The landing page for signed-out people has its own plan and is not in this one.
 
@@ -23,7 +41,7 @@ The target is `docs/plans/frontend-structure/mockup.html` (open the file in a br
 - Old addresses. The owner, 2026-12-27: "No we don't have any live users". An address this plan moves gets no redirect.
 - Light editing of a mockup with GrapesJS is in the mockup the owner chose to build. The trial notes are at the end.
 
-## 1. The web app today
+## 1. The web app before the redesign
 
 Read on `main` at `28a29f256`. Paths are under `apps/frontend/src/` unless they say otherwise.
 

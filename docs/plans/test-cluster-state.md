@@ -1,7 +1,18 @@
 # Test clusters and VM suites: fewer writes to the SSD
 
+**Where it stands, 2026-12-30** (main at `2444fcdc8`):
+
+- **Built:** step 1. A test's k3s writes only to memory (`33f453904`, merged 2026-12-20 in `16f276058`, corrected in `270a1cd92`;
+  `K3S_IN_RAM` in `packages/environments/testing/k3s-container.ts`).
+- **Not built, by its own advice:** step 2, the saved image store. It asks for the pulling and unpacking to be measured first, and no
+  measurement is recorded.
+- **Built in part:** step 3. The VM images and root's package base are kept once for the computer, in `~/.cache/koala/vm`
+  (`598a15f0b`, `tests/lib/vm-cache.ts`), and what a newer one replaced is swept (`9b92b840a`). Left: root's bootstrapped disk is still
+  kept per checkout in `tests/.vm-cache` (`tests/lib/lab-root.ts:16`); `restore-live` still gives its first root a stand-in issuer
+  with a new secret each run (`tests/restore-live.ts:171`), and that goes into the disk's key, so that disk is made again every time;
+  the app image still goes into root through `docker load` (`tests/lib/lab-root.ts:148`); no disk's size is logged as it is removed.
+
 A plan for the owner's sign-off before code (CLAUDE.md rule 6), asked for on 2026-12-20 after the NVMe took 3.3 TB in 57 hours.
-Step 1 below is built on the branch `chore/test-cluster-writes`; steps 2 and 3 are plans only, nothing of them is built.
 
 ## How this was made
 
