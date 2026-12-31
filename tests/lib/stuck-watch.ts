@@ -11,6 +11,7 @@ export interface StuckWatchOptions {
   roots: () => readonly number[] | Roots;
   runs?: string | (() => string);
   lookEveryMs?: number;
+  clock?: (() => number) | undefined;
   say: (line: string) => void;
   ended: (ended: Ended) => void;
 }
@@ -20,7 +21,7 @@ export interface StuckWatch { stop(): void }
 export function watchStuck(options: StuckWatchOptions): StuckWatch {
   const { watched, runs = runsDir } = options;
   const look = (): TreeRead => {
-    const tree = readTree(options.roots());
+    const tree = readTree(options.roots(), options.clock?.());
     const waiting = waitingAmong(typeof runs === 'function' ? runs() : runs, tree.processes.map((one) => one.pid));
     return waiting === undefined ? tree : { ...tree, waiting };
   };

@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DISK_TESTS, runStamp, RUN_VARIABLE, runEnv, type TestRun } from '@koala/environments';
 import { gatherEnv } from '../coupling/artifacts.js';
+import { clockFrom } from '../lib/clock-from.js';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { innerRunEnv } from './inner-run.js';
 import { runLayerProcess } from './layer-process.js';
@@ -28,12 +29,12 @@ describe('two layers one gather starts, the first of which dies', () => {
       const log = join(place, `${name}.log`);
       const out = openSync(log, 'w');
       try {
-        return { ended: await runLayerProcess({ layer: 'unit', workspace: 'a fixture', limit: limit === undefined ? undefined : { seconds: limit, setBy: 'the test' }, command: VITEST, args: ['run', '--project', 'unit'], cwd: DIES, env: { ...env, ...extra }, stdio: ['ignore', out, out], parent: gather, leftovers: { containers: false, disk: DISK_TESTS } }), said: readFileSync(log, 'utf8') };
+        return { ended: await runLayerProcess({ layer: 'unit', workspace: 'a fixture', ...(limit === undefined ? {} : { limit: { seconds: limit, setBy: 'the test' }, limitClock: clockFrom(() => readFileSync(runsIn, 'utf8') !== '', limit * 1000) }), command: VITEST, args: ['run', '--project', 'unit'], cwd: DIES, env: { ...env, ...extra }, stdio: ['ignore', out, out], parent: gather, leftovers: { containers: false, disk: DISK_TESTS } }), said: readFileSync(log, 'utf8') };
       } finally {
         closeSync(out);
       }
     };
-    const first = await layer('first', 10, { FIXTURE_HANGS: '1' });
+    const first = await layer('first', 0.05, { FIXTURE_HANGS: '1' });
     expect('stopped' in first.ended, first.said).toBe(true);
     const [dead] = readFileSync(runsIn, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Said);
     expect(existsSync(dead!.folder)).toBe(false);

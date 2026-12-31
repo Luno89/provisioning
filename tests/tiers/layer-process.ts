@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
-import { childScopeEnv, RUN_PARENT_VARIABLE, statOf, type TestRun } from '@koala/environments';
+import { readdirSync } from 'node:fs';
+import { childScopeEnv, processEnded, RUN_PARENT_VARIABLE, statNow, statOf, type TestRun } from '@koala/environments';
 import type { PersonsLimit } from '../lib/stuck.js';
 import { stuckSaid, watchStuck, type Ended as WatchEnded } from '../lib/stuck-watch.js';
 import { liveRuns, RUNS_DIR, runsDir } from '../lib/test-runs.js';
@@ -26,29 +27,41 @@ export interface LayerProcess {
   ran?: readonly string[];
   outside?: OutsideJudged;
   now?: () => number;
+  limitClock?: (() => number) | undefined;
+  programEnded?: ProgramEnded;
 }
+
+type ProgramEnded = (pid: number, what: string) => Promise<void>;
 
 const running = new Set<ChildProcess>();
 let endsWithThisProcess = false;
 
-const stopGroup = (child: ChildProcess): void => {
+const killGroup = (leader: number): void => {
   try {
-    process.kill(-child.pid!, 'SIGKILL');
+    process.kill(-leader, 'SIGKILL');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
   }
 };
 
+const programsOf = (leader: number): number[] =>
+  readdirSync('/proc').filter((name) => /^\d+$/.test(name)).map(Number).filter((pid) => statNow(pid)?.group === leader);
+
+async function stopGroup(leader: number, what: string, programEnded: ProgramEnded): Promise<void> {
+  killGroup(leader);
+  await Promise.all(programsOf(leader).map((pid) => programEnded(pid, `process ${pid} of ${what}`)));
+}
+
 function endWithThisProcess(): void {
   if (endsWithThisProcess) return;
   endsWithThisProcess = true;
-  process.once('exit', () => { for (const child of running) stopGroup(child); });
+  process.once('exit', () => { for (const child of running) killGroup(child.pid!); });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => process.exit(1));
 }
 
-async function stillRunning(leader: number): Promise<string[]> {
+async function stillRunning(leader: number, runs: string): Promise<string[]> {
   const files: string[] = [];
-  for (const run of liveRuns()) {
+  for (const run of liveRuns(runs)) {
     if ((await statOf(run.pid))?.group !== leader) continue;
     files.push(...Object.values(run.files).map((file) => `${file.file}: ${file.doing}`));
   }
@@ -70,21 +83,21 @@ export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
     const now = layer.now ?? (() => performance.now());
     const started = now();
     let stopped: string | undefined;
+    let everyProgramEnded: Promise<void> = Promise.resolve();
     const stop = (ended: WatchEnded): void => {
-      void stillRunning(child.pid!).then((files) => {
+      everyProgramEnded = stillRunning(child.pid!, runs).then((files) => {
         const told = { ...ended, line: `${ended.line}, ${layerRunning(files, layer.ran ?? [])}` };
         stopped = stuckSaid(told);
         keepStopped(layer.env, `layer: ${record}`, told);
-        stopGroup(child);
-      }).catch((err: unknown) => {
-        stopGroup(child);
-        failed(err);
-      });
+      }).finally(() => stopGroup(child.pid!, layerWhat(layer.layer, layer.workspace), layer.programEnded ?? processEnded));
+      everyProgramEnded.catch(failed);
     };
     const watch = watchStuck({
       watched: { what: () => layerWhat(layer.layer, layer.workspace), usual: () => usual('layer', record), flatAtLeast: layerFlatAtLeast(layer.layer), ...(layer.limit ? { limit: layer.limit } : {}) },
       roots: () => (child.pid === undefined ? [] : [child.pid]),
       say: (line) => { process.stderr.write(`\n${line}\n`); },
+      runs,
+      clock: layer.limitClock,
       ended: stop,
     });
     child.once('error', (err) => { watch.stop(); reachedOutside(); running.delete(child); failed(err); });
@@ -97,7 +110,7 @@ export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
       const slow = seconds < SLOWER.atLeastSeconds ? undefined : muchSlower(layerWhat(layer.layer, layer.workspace), seconds, usual('layer', record));
       if (slow !== undefined) saySlow(slow, process.env);
       if (stopped === undefined && code === 0) keepTook(layer.env, 'layer', record, seconds);
-      sweepUnderLimit(layer.parent, layer.leftovers).then(() => done(ended), failed);
+      everyProgramEnded.then(() => sweepUnderLimit(layer.parent, layer.leftovers)).then(() => done(ended), failed);
     });
   });
 }
