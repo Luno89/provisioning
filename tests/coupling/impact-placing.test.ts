@@ -1,6 +1,5 @@
-import { dirname, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { site, unit } from './code-fixture.js';
+import { importedAmong, site, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
 import { onlyScriptsChanged, rerunWithReaders, type Change, type Rerun, type ShellReaders } from './impact.js';
 import { testCodeOf } from './test-code.js';
@@ -43,10 +42,7 @@ const TEXTS: Record<string, string> = {
 };
 const tests = Object.keys(TEXTS).filter((file) => /\.test\.tsx?$/.test(file)).sort();
 const read = (file: string): string => TEXTS[file] ?? '{}';
-const resolve = (from: string, specifier: string): string | undefined => {
-  const at = normalize(join(dirname(from), specifier)).replace(/\.js$/, '.ts');
-  return at in TEXTS ? at : undefined;
-};
+const resolve = importedAmong(TEXTS);
 const code = testCodeOf({ files: Object.keys(TEXTS).filter((file) => file.startsWith('tests/')), named: Object.keys(TEXTS), roots: tests, known: [], read, resolve });
 const shell: ShellReaders = {
   referencing: (literal) => Object.keys(TEXTS).filter((file) => TEXTS[file]!.includes(literal)),
@@ -103,7 +99,7 @@ describe('a test that names a product file by its path', () => {
   const naming = all.filter((file) => !/mocks|other-half|entry-name/.test(file));
   const world = testCodeOf({
     files: Object.keys(texts).filter((file) => file.includes('/testing/')), named: [ENTRY, DEEP], roots: all, known: [], read: (file) => texts[file]!,
-    resolve: (from, specifier) => { const at = normalize(join(dirname(from), specifier)).replace(/\.js$/, '.ts'); return at in texts ? at : undefined; },
+    resolve: importedAmong(texts),
   });
   const readers: ShellReaders = { referencing: () => [], read: (file) => texts[file]!, importers: world.reaching, naming: world.naming, using: world.using, configured: () => [] };
   const product = { start: spans('start', ENTRY, 2), deep: spans('deep', DEEP, 1), apart: spans('apart', DEEP, 2) };

@@ -1,6 +1,5 @@
-import { dirname, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { site, unit } from './code-fixture.js';
+import { importedAmong, site, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
 import { filesToRerun, reachedSaid, rerunWithReaders, type Change, type Rerun, type ShellReaders, type Why } from './impact.js';
 import { testCodeOf } from './test-code.js';
@@ -42,10 +41,7 @@ const CONFIGURED: Configured[] = [
   { ...every('packages/environments', 'unit', [SAYS, RUNNER]), config: 'apps/backend/vitest.config.ts' },
 ];
 
-const resolve = (from: string, specifier: string): string | undefined => {
-  const at = normalize(join(dirname(from), specifier)).replace(/\.js$/, '.ts');
-  return at in TEXTS ? at : undefined;
-};
+const resolve = importedAmong(TEXTS);
 const known = [...new Set(CONFIGURED.flatMap(({ names }) => names))];
 const code = testCodeOf({ files: Object.keys(TEXTS), named: [], roots: [...new Set([...tests, ...known, ...CONFIGURED.map(({ config }) => config)])], known, read: (file) => TEXTS[file]!, resolve });
 const named: Record<string, string[]> = {};
