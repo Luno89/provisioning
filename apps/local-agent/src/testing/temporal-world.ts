@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { afterAll, beforeAll } from 'vitest';
 import { temporalAt, type TestTemporal } from '@koala/engine-core/testing/temporal';
-import { ownTemporal, testTemporalPlace, type OwnTemporal, type TemporalTrust } from '@koala/environments/testing';
+import { ownTemporal, testTemporalPlace, type OwnTemporal, type TemporalSettings, type TemporalTrust } from '@koala/environments/testing';
 
 export interface TemporalWorld {
   env: TestTemporal;
@@ -20,12 +20,14 @@ interface MachinePayloadsAnswer {
   temporal: { address: string; namespace: string; ca: string; serverName: string };
 }
 
-export function temporalBehindTls(prefix: string): TemporalWorld {
+export const IDLE_POLLS_END_SOON: TemporalSettings = { 'matching.longPollExpirationInterval': '5s' };
+
+export function temporalBehindTls(prefix: string, settings: TemporalSettings = {}): TemporalWorld {
   const world = {} as TemporalWorld;
   let server: OwnTemporal | undefined;
   beforeAll(async () => {
     world.rootDir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
-    server = await ownTemporal(await testTemporalPlace(path.join(world.rootDir, 'temporal')));
+    server = await ownTemporal(await testTemporalPlace(path.join(world.rootDir, 'temporal')), settings);
     world.certificates = server.trust;
     world.env = await temporalAt(server.temporal.address());
     world.front = { address: server.temporal.tlsAddress() };

@@ -408,6 +408,16 @@ describe('a test Temporal process before it is started', () => {
     expect(existsSync(place.folder)).toBe(true);
   });
 
+  it('gives its server each setting a test asks of it, and none of its own accord', async () => {
+    const place = await placed();
+    await certified(place);
+    const streams = recordingProcesses(() => ({ runsUntilStopped: true }));
+    const temporal = temporalProcess(place, streams, fronted().front, { 'matching.longPollExpirationInterval': '5s', 'frontend.enableServerVersionCheck': false });
+    await temporal.start(ctx, quiet);
+    await temporal.stop(ctx, quiet);
+    expect(streams.ran[0]?.args?.slice(-4)).toEqual(['--dynamic-config-value', 'matching.longPollExpirationInterval="5s"', '--dynamic-config-value', 'frontend.enableServerVersionCheck=false']);
+  });
+
   it('asks nobody outside for a newer version where root, the dev stack and a Koala run it, whose settings are one file', () => {
     const settings = readFileSync(new URL('../../../../charts/instance/files/temporal-dynamic-config.yaml', import.meta.url), 'utf8');
     expect(settings).toBe('frontend.enableServerVersionCheck:\n  - value: false\n');

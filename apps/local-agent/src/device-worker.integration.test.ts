@@ -3,11 +3,11 @@ import type { BlobReach } from '@koala/engine-core/payloads';
 import { describe, expect, it } from 'vitest';
 import { createDeviceActivities, deviceQueue, startDeviceWorker } from './engine-worker.js';
 import { IdleGate } from './idle-gate.js';
-import { temporalBehindTls } from './testing/temporal-world.js';
+import { IDLE_POLLS_END_SOON, temporalBehindTls } from './testing/temporal-world.js';
 import { tokenCheckingFront, type TokenFront } from './testing/token-front.js';
 import { untilFound, waiting } from '@koala/engine-core/probed';
 
-const world = temporalBehindTls('koala-device-boot-');
+const world = temporalBehindTls('koala-device-boot-', IDLE_POLLS_END_SOON);
 
 const kept = new Map<string, Uint8Array>();
 const blobs: BlobReach = {

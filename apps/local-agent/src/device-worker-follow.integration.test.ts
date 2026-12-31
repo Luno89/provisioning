@@ -1,7 +1,7 @@
 import { temporal } from '@temporalio/proto';
 import { io as connect } from 'socket.io-client';
 import { describe, expect, it } from 'vitest';
-import { koalaAnsweringPayloads, temporalBehindTls } from './testing/temporal-world.js';
+import { IDLE_POLLS_END_SOON, koalaAnsweringPayloads, temporalBehindTls } from './testing/temporal-world.js';
 import { followEngineWorker } from './device-worker-follow.js';
 import { createDeviceActivities, deviceQueue, startDeviceWorker, type DeviceWorkerOptions } from './engine-worker.js';
 import { MockActivityEnvironment } from '@temporalio/testing';
@@ -14,7 +14,7 @@ import { PersonHides } from './person-hides.js';
 import { tokenCheckingFront } from './testing/token-front.js';
 import { untilFound, waiting } from '@koala/engine-core/probed';
 
-const world = temporalBehindTls('koala-follow-');
+const world = temporalBehindTls('koala-follow-', IDLE_POLLS_END_SOON);
 
 describe('the machine agent following its Koala for its device worker', () => {
   it('asks Koala over its socket where Temporal is and for the payload keys, then starts the device worker, which polls this machine\'s queue', async () => {
