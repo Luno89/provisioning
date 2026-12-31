@@ -2,13 +2,13 @@ import { resolve } from 'node:path';
 import { ApplicationFailure } from '@temporalio/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Reach } from '../infrastructure/index.js';
-import { bundled, temporalTestEnvironment, type TestTemporal } from './testing/temporal-test-env.js';
+import { bundled, realTemporalEnvironment, type TestTemporal } from './testing/temporal-test-env.js';
 import { testWorker } from './testing/test-worker.js';
 
 const DESK = { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1\nkind: Config\n' } as Reach;
 
 let env: TestTemporal;
-beforeAll(async () => { env = await temporalTestEnvironment(); });
+beforeAll(async () => { env = await realTemporalEnvironment(); });
 afterAll(async () => { await env.teardown(); });
 
 describe('syncing Open WebUI\'s settings, its search settings pushed as a step of their own', () => {

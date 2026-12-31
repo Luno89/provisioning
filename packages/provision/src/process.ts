@@ -8,6 +8,7 @@ export interface ProcessSpec {
   command: string;
   args: readonly string[];
   env?: Named;
+  cannotStart?: RegExp;
 }
 
 export interface ProcessProvider extends Provider<object> {
@@ -24,7 +25,15 @@ export function processProvider(spec: ProcessSpec, streams: Streams = nodeStream
   let exited: Promise<void> = new Promise(() => undefined);
   const said = tail(LAST_LINES);
   const listeners: Array<(why: string) => void> = [];
-  const heard = (chunk: string): void => { for (const line of chunk.split('\n')) if (line.trim()) said.add(line.trim()); };
+  let refusal: string | undefined;
+  const heard = (chunk: string): void => {
+    for (const line of chunk.split('\n').map((one) => one.trim()).filter(Boolean)) {
+      said.add(line);
+      if (refusal !== undefined || !spec.cannotStart?.test(line)) continue;
+      refusal = line;
+      running?.stop();
+    }
+  };
   const lastSaid = (): string => said.lines().join(' | ') || 'nothing';
   return {
     pid() {
@@ -35,11 +44,15 @@ export function processProvider(spec: ProcessSpec, streams: Streams = nodeStream
     running: async () => (running && !endedWhy ? { done: true } : { done: false, why: endedWhy ?? `${spec.name} is not started` }),
     async start() {
       endedWhy = undefined;
+      refusal = undefined;
+      running = undefined;
       const started = streams.start({ command: spec.command, args: spec.args, env: spec.env }, { heard: { stdout: heard, stderr: heard } });
       running = started;
+      if (refusal !== undefined) started.stop();
       exited = started.ended.then(
         (result) => {
-          endedWhy = `${spec.name} ${result.signal !== undefined ? `was killed by ${result.signal}` : `exited with ${result.code}`} (last said: ${lastSaid()})`;
+          endedWhy = refusal !== undefined ? `${spec.name} could not start: ${refusal}`
+            : `${spec.name} ${result.signal !== undefined ? `was killed by ${result.signal}` : `exited with ${result.code}`} (last said: ${lastSaid()})`;
           if (!stopping) for (const listener of listeners) listener(endedWhy);
         },
         (err: unknown) => {

@@ -15,7 +15,7 @@ import { clusterActivities, type ClusterSetup } from '../worker-cluster.js';
 import { readyGpus } from '../activities/machine-gpus.js';
 import type { ProvisionTarget } from '@koala/engine-core/koala-install';
 import type { Provisioned, ProvisioningRecord } from '../infrastructure/index.js';
-import { bundled, temporalTestEnvironment, type TestTemporal } from './testing/temporal-test-env.js';
+import { bundled, realTemporalEnvironment, type TestTemporal } from './testing/temporal-test-env.js';
 import type { readiesModel } from './testing/model-ready.fixture-workflow.js';
 import { testWorker } from './testing/test-worker.js';
 import { NO_SETUP } from './testing/no-cluster-setup.js';
@@ -29,7 +29,7 @@ let env: TestTemporal;
 let standIn: HuggingFaceStandIn;
 
 beforeAll(async () => {
-  env = await temporalTestEnvironment();
+  env = await realTemporalEnvironment();
   standIn = await startHuggingFaceStandIn(access, DESK, k3s.ending);
 });
 

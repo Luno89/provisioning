@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection } from '@temporalio/worker';
+import { connectionTo } from '@koala/engine-core/testing/temporal';
 import { Context } from '@temporalio/activity';
 import type { BlobReach } from '@koala/engine-core/payloads';
 import { connectTemporal, createClient, createWorker } from '@koala/engine-core/temporal';
@@ -170,7 +171,7 @@ describe('a machine reaching Temporal through the gateway', () => {
   });
 
   it('refuses everything else a machine might ask, and anyone without a machine\'s token', async () => {
-    const client = new Client({ connection: await Connection.connect({ address, tls: overTls, metadata: { authorization: 'Bearer token-d1' } }), namespace: env.namespace ?? 'default' });
+    const client = new Client({ connection: await connectionTo(address, { tls: overTls, metadata: { authorization: 'Bearer token-d1' } }), namespace: env.namespace ?? 'default' });
     await refusedWith(client.workflow.list()[Symbol.asyncIterator]().next(), /machine asks Temporal only for its own work|UNIMPLEMENTED/);
     await refusedWith(client.workflow.start('askMachine', { taskQueue: 'gateway-test', workflowId: 'not-allowed', args: ['d1', 'x'] }), /machine asks Temporal only for its own work|UNIMPLEMENTED/);
     await refusedWith(client.workflow.getHandle('anything').signal('cancelRun'), /machine asks Temporal only for its own work|UNIMPLEMENTED/);
