@@ -3,6 +3,7 @@ import type { Tier } from '../lib/timings.js';
 import { site, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
 import type { Change, ShellReaders } from './impact.js';
+import type { Configured } from './test-configs.js';
 import { planReached, reachedSaid, runReached, sinceAsked, type ReachedAsked, type ReachedPlan, type ReachedWorld } from './reached.js';
 
 const LIB = 'apps/backend/src/a/lib.ts';
@@ -25,8 +26,10 @@ const graph: Graph = {
 const none: Change = { whole: [], lines: {}, removedAfter: {} };
 const planned = [UNIT, COMPONENT, INTEGRATION, OTHER, UNHELD];
 const shell: ShellReaders = { referencing: () => [], read: () => '', importers: (files) => (files.includes(LIB) ? [UNHELD] : []), naming: () => [], using: () => none, configured: () => [] };
+const NOT_PROVEN = { functions: new Map(), files: new Map(), proven: new Set<string>() };
 const asked = (more: Partial<ReachedAsked>): ReachedAsked => ({
-  graph, change: none, planned, tierFiles: [...planned, ROOT_STEP, BATS_RUNNER], suites: [], shell, wholeCheckout: [], ...more,
+  graph, change: none, planned, tierFiles: [...planned, ROOT_STEP, BATS_RUNNER], suites: [], shell, wholeCheckout: [],
+  ran: NOT_PROVEN, before: () => '', setups: { optional: new Set(), starts: () => [] }, usual: () => undefined, ...more,
 });
 const lines = (file: string): Change['lines'] => ({ [file]: [[2, 2]] });
 const layersOf = (plan: ReachedPlan) => plan.layers.map(({ layer, files, of }) => [layer, files, of]);
@@ -36,7 +39,7 @@ describe('what a worker\'s change reaches', () => {
   it('is the test files the coupler\'s plan names, grouped by layer, cheapest first, each with how many the layer has', () => {
     const plan = planReached(asked({ change: { ...none, lines: lines(LIB) } }));
     expect(layersOf(plan)).toEqual([['unit', [UNIT, UNHELD], 4], ['component', [COMPONENT], 1], ['integration', [INTEGRATION], 1]]);
-    expect(plan.forcing).toEqual([]);
+    expect(plan.beyond).toEqual([]);
   });
 
   it('leaves out a test file the code graph does not hold that imports nothing changed', () => {
@@ -46,10 +49,10 @@ describe('what a worker\'s change reaches', () => {
   it('is said before anything runs: each layer\'s share, and what reaches each changed file', () => {
     const told = said(planReached(asked({ change: { ...none, lines: { ...lines(LIB), ...lines(LONE) } } })));
     expect(told).toContain('2 files changed since main (4288e2cca123)');
-    expect(told).toContain(`${LIB}: reached by 4 test files: ${INTEGRATION}, ${UNIT}, ${COMPONENT}, ${UNHELD}`);
-    expect(told).toContain(`${LONE}: no test file reaches it`);
-    expect(told).toContain('unit: 2 of 4 files');
-    expect(told).toContain('component: 1 of 1 files');
+    expect(told).toContain(`${LIB}: from the code graph, since no kept proof ran lib: 4 test files: ${INTEGRATION}, ${UNIT}, ${COMPONENT}, ${UNHELD}`);
+    expect(told).toContain(`${LONE}: no kept proof ran lone, and no test file reaches it`);
+    expect(told).toContain('unit: 2 of 4 files (2 from the code graph)');
+    expect(told).toContain('component: 1 of 1 files (1 from the code graph)');
   });
 
   it('does not hold the tests that read the whole checkout, and says in one line how many are left to ship, but for one the change reaches by itself', () => {
@@ -60,7 +63,6 @@ describe('what a worker\'s change reaches', () => {
     const reaching = planReached(asked({ wholeCheckout, change: { ...none, lines: lines(LIB) } }));
     expect(layersOf(reaching)).toEqual([['unit', [UNIT, UNHELD], 4], ['component', [COMPONENT], 1], ['integration', [INTEGRATION], 1]]);
     expect(said(reaching)).toContain('1 test file reads the whole checkout and is left to ship');
-    expect(said(planReached(asked({ wholeCheckout, change: { ...none, lines: lines('package.json') } })))).not.toContain('left to ship');
   });
 
   it('always holds a changed test file, also one of a folder the plan leaves out, and the shell units for a script they run', () => {
@@ -70,14 +72,25 @@ describe('what a worker\'s change reaches', () => {
     expect(layersOf(planReached(asked({ shell: inBats, change: { ...none, whole: ['scripts/setup.sh'] } })))).toEqual([['unit', [BATS_RUNNER], 4]]);
   });
 
-  it('is every file of every layer where the plan cannot narrow, naming each changed file that forces it and why, and none that does not', () => {
-    const plan = planReached(asked({ change: { ...none, whole: ['scripts/lonely.sh'], lines: { ...lines('package.json'), ...lines(LIB) } } }));
-    expect(layersOf(plan)).toEqual([['unit', [OTHER, UNIT, UNHELD, BATS_RUNNER].sort(), 4], ['component', [COMPONENT], 1], ['container', [ROOT_STEP], 1], ['integration', [INTEGRATION], 1]]);
-    const manifest = 'package.json, which decides the packages every workspace runs with, and no import says which';
-    expect(plan.forcing).toEqual(['scripts/lonely.sh, which no test runs', manifest]);
-    const told = said(plan);
-    expect(told).toContain(`every layer runs in full, since the plan cannot narrow scripts/lonely.sh, which no test runs; ${manifest}`);
-    expect(told).toContain('unit: all 4 files');
+  it('never widens to every file: for what decides the packages of every workspace it is one quick file of each layer nothing else of the plan runs, said to be a smoke run and no proof', () => {
+    const usual = (test: string): number | undefined => ({ [UNHELD]: 1, [UNIT]: 5 })[test];
+    const alone = planReached(asked({ usual, change: { ...none, lines: lines('package.json') } }));
+    expect(layersOf(alone)).toEqual([['unit', [UNHELD], 4], ['component', [COMPONENT], 1], ['container', [ROOT_STEP], 1], ['integration', [INTEGRATION], 1]]);
+    expect(alone.beyond).toEqual([{ layer: 'unit', count: 3 }]);
+    const told = said(alone);
+    expect(told).toContain('package.json: every test file runs with it, so no proof can say which it breaks');
+    expect(told).toContain('unit: 1 of 4 files (1 as a smoke run)');
+    expect(told).toContain(`a smoke run, not proof, one file of each layer that runs with a changed setup and has no other file here: ${UNHELD}, ${COMPONENT}, ${ROOT_STEP}, ${INTEGRATION}`);
+    const beside = planReached(asked({ usual, change: { ...none, lines: { ...lines('package.json'), ...lines(LIB) } } }));
+    expect(layersOf(beside)).toEqual([['unit', [UNIT, UNHELD], 4], ['component', [COMPONENT], 1], ['container', [ROOT_STEP], 1], ['integration', [INTEGRATION], 1]]);
+    expect(beside.smoke).toEqual([ROOT_STEP]);
+  });
+
+  it('runs nothing for a script no test runs, says why, and leaves every file the graph would run for it to ship', () => {
+    const plan = planReached(asked({ change: { ...none, whole: ['scripts/lonely.sh'] } }));
+    expect(layersOf(plan)).toEqual([]);
+    expect(said(plan)).toContain('scripts/lonely.sh: no kept proof ran it and the code graph cannot narrow it (scripts/lonely.sh, which no test runs), so what it breaks is left to ship');
+    expect(said(plan)).toContain('the code graph could reach 4 unit, 1 component, 1 container, 1 integration files more, left to ship');
   });
 
   it('says which changed files reach nothing: what no tier test reads, and what is gone with nothing left that names it', () => {
@@ -85,12 +98,14 @@ describe('what a worker\'s change reaches', () => {
     const told = said(planReached(asked({ change: { ...none, whole: ['.gitleaksignore'], gone: [old] } })));
     expect(told).toContain('2 files changed since');
     expect(told).toContain('.gitleaksignore: read by no tier test file');
-    expect(told).toContain(`${old}: gone, and no test file reaches what still names it`);
+    expect(told).toContain(`${old}: gone, no kept proof ran it, and no test file reaches what still names it`);
     expect(told).toContain('no tier test file runs');
+    const proven = planReached(asked({ ran: { ...NOT_PROVEN, files: new Map([[old, new Set([OTHER])]]) }, change: { ...none, gone: [old] } }));
+    expect(said(proven)).toContain(`${old}: gone, from kept proofs that ran it: 1 test file: ${OTHER}`);
     const named = { ...shell, referencing: (literal: string) => (literal === old ? [OTHER] : []), read: () => `read('${old}')` };
     const plan = planReached(asked({ shell: named, change: { ...none, gone: [old] } }));
     expect(layersOf(plan)).toEqual([['unit', [OTHER], 4]]);
-    expect(said(plan)).toContain(`${old}: gone, and what still names it is reached by 1 test file: ${OTHER}`);
+    expect(said(plan)).toContain(`${old}: gone, from the code graph, since no kept proof ran it: 1 test file: ${OTHER}`);
   });
 
   it('keeps which scripts of a package.json changed, so one no test runs reaches nothing', () => {
@@ -110,11 +125,116 @@ describe('what a worker\'s change reaches', () => {
   });
 });
 
+describe('what a change runs by the proofs kept of what test files ran', () => {
+  const FRESH = 'apps/backend/src/a/fresh.ts';
+  const at = (id: string, file: string, name: string, line: number) => unit(id, file, name, { line, ends: { line: line + 8, column: 1 } });
+  const ranBy = (functions: Record<string, string[]>, files: Record<string, string[]> = {}): ReachedAsked['ran'] => ({
+    functions: new Map(Object.entries(functions).map(([id, tests]) => [id, new Set(tests)])),
+    files: new Map(Object.entries(files).map(([file, tests]) => [file, new Set(tests)])),
+    proven: new Set([...planned, ROOT_STEP]),
+  });
+  const configured: Configured[] = ['unit', 'component', 'container', 'integration'].map((project) => ({ config: 'apps/backend/vitest.config.ts', workspace: 'apps/backend', project, names: ['tests/tiers/guard.ts', 'tests/tiers/reporter.ts', 'apps/backend/minio-setup.ts'], loaded: ['tests/tiers/guard.ts'] }));
+
+  it('is the files that ran the changed function, one the graph misses too, and what else the graph could reach is counted per layer and left to ship', () => {
+    const plan = planReached(asked({ change: { ...none, lines: lines(LIB) }, ran: ranBy({ lib: [COMPONENT, OTHER, 'tests/v1-live.ts'] }) }));
+    expect(layersOf(plan)).toEqual([['unit', [OTHER], 4], ['component', [COMPONENT], 1]]);
+    expect(plan.beyond).toEqual([{ layer: 'unit', count: 2 }, { layer: 'integration', count: 1 }]);
+    const told = said(plan);
+    expect(told).toContain(`${LIB}: from kept proofs that ran lib: 2 test files: ${OTHER}, ${COMPONENT}`);
+    expect(told).toContain('unit: 1 of 4 files (1 from kept proofs)');
+    expect(told).toContain('the code graph could reach 2 unit, 1 integration files more, left to ship');
+  });
+
+  it('plans from the graph only the changed function no kept proof ran, by name, and goes no further than callers whose proofs say who runs them', () => {
+    const grown: Graph = { ...graph, units: { ...graph.units, fresh: at('fresh', LIB, 'fresh', 11), deep: at('deep', FRESH, 'deep', 1) }, edges: [...graph.edges, calls('lib', LIB, 'fresh'), calls('fresh', LIB, 'deep')] };
+    const change = { ...none, whole: [FRESH], lines: { [LIB]: [[12, 12]] as const } };
+    const plan = planReached(asked({ graph: grown, change, ran: ranBy({ lib: [COMPONENT] }) }));
+    expect(layersOf(plan)).toEqual([['unit', [UNHELD], 4], ['component', [COMPONENT], 1]]);
+    expect(said(plan)).toContain(`${LIB}: from the code graph, since no kept proof ran fresh, up to lib, whose kept proofs say who runs it: 2 test files: ${COMPONENT}, ${UNHELD}`);
+    expect(said(plan)).toContain(`${FRESH}: from the code graph, since no kept proof ran deep, up to lib, whose kept proofs say who runs it: 2 test files`);
+  });
+
+  it('takes the innermost function a changed line stands in, so a file that ran only the one around it is not named', () => {
+    const inner: Graph = { ...graph, units: { ...graph.units, inner: unit('inner', LIB, 'inner', { line: 2, ends: { line: 3, column: 1 } }) } };
+    expect(layersOf(planReached(asked({ graph: inner, change: { ...none, lines: lines(LIB) }, ran: ranBy({ lib: [OTHER], inner: [UNIT] }) })))).toEqual([['unit', [UNIT], 4]]);
+  });
+
+  it('is, for a value a file makes on load, whatever loaded the file, and nothing for a line that runs nothing', () => {
+    const change = { ...none, lines: { [LIB]: [[20, 20]] as const } };
+    const ran = ranBy({ lib: [COMPONENT] }, { [LIB]: [UNIT, COMPONENT] });
+    const value = planReached(asked({ change, ran, before: () => '', shell: { ...shell, read: () => 'export const LIMIT = 3;' } }));
+    expect(layersOf(value)).toEqual([['unit', [UNIT], 4], ['component', [COMPONENT], 1]]);
+    expect(said(value)).toContain(`${LIB}: from kept proofs that loaded it, since what it makes on load changed: 2 test files`);
+    const type = planReached(asked({ change, ran, before: () => '', shell: { ...shell, read: () => 'export type Limit = 3;' } }));
+    expect(layersOf(type)).toEqual([]);
+    expect(said(type)).toContain(`${LIB}: only lines that run nothing by themselves changed`);
+  });
+
+  it('is the functions that use an import that now comes from elsewhere', () => {
+    const change = { ...none, lines: { [LIB]: [[20, 20]] as const } };
+    const plan = planReached(asked({ change, ran: ranBy({ lib: [OTHER] }), before: () => "import { a } from './a.js';\nexport const lib = () => a();", shell: { ...shell, read: () => "import { a } from './b.js';\nexport const lib = () => a();" } }));
+    expect(layersOf(plan)).toEqual([['unit', [OTHER], 4]]);
+  });
+
+  it('is, for a test helper, whose functions no proof records, the files that ran any of it', () => {
+    const helper = 'tests/lib/stuck-watch.ts';
+    const plan = planReached(asked({ change: { ...none, lines: lines(helper) }, ran: ranBy({}, { [helper]: [OTHER, INTEGRATION] }) }));
+    expect(layersOf(plan)).toEqual([['unit', [OTHER], 4], ['integration', [INTEGRATION], 1]]);
+    expect(said(plan)).toContain(`${helper}: from kept proofs that ran any of it: 2 test files`);
+  });
+
+  it('takes no proof that a setup every test file loads was loaded: it is the files that use it themselves, and a smoke file for each layer left without one', () => {
+    const guard = 'tests/tiers/guard.ts';
+    const importers = (): string[] => [guard, UNIT];
+    const plan = planReached(asked({ shell: { ...shell, importers, configured: () => configured }, change: { ...none, lines: lines(guard) }, ran: ranBy({}, { [guard]: [...planned, ROOT_STEP] }) }));
+    expect(layersOf(plan)).toEqual([['unit', [UNIT], 4], ['component', [COMPONENT], 1], ['container', [ROOT_STEP], 1], ['integration', [INTEGRATION], 1]]);
+    expect(plan.smoke).toEqual([ROOT_STEP, INTEGRATION]);
+    expect(said(plan)).toContain(`${guard}: every test file under apps/backend/vitest.config.ts loads it, so no proof can say which it breaks`);
+  });
+
+  it('is the test files that call the function themselves, not every file, where every test file ran the function because a setup runs it', () => {
+    const shared = { ...shell, importers: () => ['tests/tiers/guard.ts'], configured: () => configured };
+    const inBackend = [UNIT, INTEGRATION, OTHER, UNHELD, ROOT_STEP];
+    const plan = planReached(asked({ shell: shared, change: { ...none, lines: lines(LIB) }, ran: { ...ranBy({ lib: inBackend }), proven: new Set(inBackend) } }));
+    expect(layersOf(plan)).toEqual([['unit', [UNIT], 4], ['component', [COMPONENT], 1], ['container', [ROOT_STEP], 1], ['integration', [INTEGRATION], 1]]);
+    expect(plan.smoke).toEqual([ROOT_STEP]);
+    expect(said(plan)).toContain(`${LIB}: from the code graph, the test files that call lib themselves: 3 test files`);
+    expect(said(plan)).toContain(`${LIB}: every test file under apps/backend/vitest.config.ts loads it, so no proof can say which it breaks`);
+  });
+
+  it('smokes a layer the graph names whole for code no proof ran, instead of running it', () => {
+    const compose = 'docker-compose.yml';
+    const everyUnit = [OTHER, UNIT, UNHELD, BATS_RUNNER].sort();
+    const plan = planReached(asked({ planned: [...planned, BATS_RUNNER], change: { ...none, whole: [compose] }, usual: (test) => (test === OTHER ? 1 : 2), shell: { ...shell, referencing: (literal) => (literal === compose ? everyUnit : []) } }));
+    expect(layersOf(plan)).toEqual([['unit', [OTHER], 4]]);
+    expect(plan.beyond).toEqual([{ layer: 'unit', count: 3 }]);
+    expect(said(plan)).toContain(`${compose}: no kept proof ran any of it, and the code graph names all 4 unit files, which are left to ship but for a smoke run`);
+  });
+
+  it('keeps what the proofs say of a file only the run around the tests loads, such as a reporter', () => {
+    const reporter = 'tests/tiers/reporter.ts';
+    const plan = planReached(asked({ shell: { ...shell, importers: () => [reporter], configured: () => configured }, change: { ...none, lines: lines(reporter) }, ran: ranBy({}, { [reporter]: [OTHER] }) }));
+    expect(layersOf(plan)).toEqual([['unit', [OTHER], 4], ['container', [ROOT_STEP], 1], ['integration', [INTEGRATION], 1]]);
+    expect(said(plan)).toContain(`${reporter}: from kept proofs that ran any of it: 1 test file: ${OTHER}`);
+  });
+
+  it('smokes a setup only some files start with a file that starts it, and says when none does', () => {
+    const minio = 'apps/backend/minio-setup.ts';
+    const setups = { optional: new Set([minio]), starts: (test: string) => (test === INTEGRATION ? [minio] : []) };
+    const change = { ...none, lines: lines(minio) };
+    const under = { ...shell, importers: () => [minio], configured: () => configured };
+    expect(layersOf(planReached(asked({ shell: under, change, setups })))).toEqual([['integration', [INTEGRATION], 1]]);
+    const none_ = planReached(asked({ shell: under, change, setups: { ...setups, starts: () => [] } }));
+    expect(layersOf(none_)).toEqual([]);
+    expect(said(none_)).toContain(`${minio}: no kept proof ran any of it, no test file uses it itself, and no test file starts ${minio}`);
+  });
+});
+
 describe('the run of what a change reaches', () => {
   const ran = async (plan: ReachedPlan, failing?: Tier, named: string[] = []) => {
     const began: string[] = [];
     const told: string[] = [];
-    const world: ReachedWorld = { files: async (layer, files) => { began.push(`${layer}: ${files.join(' ')}`); return layer !== failing; }, whole: (layer) => { began.push(`${layer} in full`); return layer !== failing; }, failed: () => named, say: (line) => { told.push(line); } };
+    const world: ReachedWorld = { files: async (layer, files) => { began.push(`${layer}: ${files.join(' ')}`); return layer !== failing; }, failed: () => named, say: (line) => { told.push(line); } };
     return { code: await runReached(plan, world), began, told: told.join('\n') };
   };
 
@@ -128,8 +248,8 @@ describe('the run of what a change reaches', () => {
     expect((await ran(plan, 'integration')).told).toContain('the integration layer failed naming no test file: what it said is above');
   });
 
-  it('runs a full plan through each layer\'s own command, and nothing when nothing is reached', async () => {
-    expect((await ran(planReached(asked({ change: { ...none, lines: lines('package.json') } })))).began).toEqual(['unit in full', 'component in full', 'container in full', 'integration in full']);
+  it('runs only the named files where the graph alone would run every file, and nothing when nothing is reached', async () => {
+    expect((await ran(planReached(asked({ change: { ...none, lines: lines('package.json') } })))).began).toEqual([`unit: ${UNIT}`, `component: ${COMPONENT}`, `container: ${ROOT_STEP}`, `integration: ${INTEGRATION}`]);
     expect(await ran(planReached(asked({})))).toMatchObject({ code: 0, began: [] });
   });
 });

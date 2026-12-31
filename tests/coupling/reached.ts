@@ -2,14 +2,16 @@ import type { SuiteReached } from '../lib/gate-since.js';
 import { scriptReaders, SHELL_SCRIPT } from '../lib/gates.js';
 import { aloneCommands, layerOf, ownTestsOf } from '../lib/owed.js';
 import { LAYER_BUDGET, type Tier } from '../lib/timings.js';
+import { exactFor, named, type Source as ExactSource } from './exact.js';
 import type { Graph } from './graph.js';
 import { everyPathOf, gatherChange, rerunWithReaders, type Change, type ShellReaders } from './impact.js';
+import type { RanIt } from './ran-it.js';
+import type { SetupStarts } from './setups.js';
 
 export const USAGE = 'npm run test:reached -- [--since <ref>]';
 
 const LAYERS = Object.keys(LAYER_BUDGET) as Tier[];
 const BATS = /\.bats$/;
-const NAMED = 8;
 
 export interface ReachedAsked {
   graph: Graph;
@@ -19,14 +21,24 @@ export interface ReachedAsked {
   shell: ShellReaders;
   suites: readonly SuiteReached[];
   wholeCheckout: readonly string[];
+  ran: RanIt;
+  before: (file: string) => string;
+  setups: SetupStarts;
+  usual: (test: string) => number | undefined;
 }
 
-export interface LayerReached { layer: Tier; files: string[]; of: number }
+type Source = ExactSource | 'smoke';
+
+const STRONGEST: readonly Source[] = ['itself', 'proofs', 'graph', 'smoke'];
+const FROM: Record<Source, string> = { itself: 'changed or run by itself', proofs: 'from kept proofs', graph: 'from the code graph', smoke: 'as a smoke run' };
+
+export interface LayerReached { layer: Tier; files: string[]; of: number; from: { by: Source; count: number }[] }
 
 export interface ReachedPlan {
-  placed: { file: string; said: string }[];
-  forcing: string[];
+  placed: { file: string; said: string[] }[];
   layers: LayerReached[];
+  smoke: string[];
+  beyond: { layer: Tier; count: number }[];
   suites: readonly SuiteReached[];
   leftToShip: string[];
 }
@@ -45,47 +57,69 @@ function onlyOf(change: Change, file: string): Change {
   };
 }
 
-const files = (count: number): string => (count === 1 ? '1 test file' : `${count} test files`);
-
-const named = (all: readonly string[]): string => `${all.slice(0, NAMED).join(', ')}${all.length > NAMED ? ` and ${all.length - NAMED} more` : ''}`;
-
 function runsByItself(file: string, { shell, tierFiles }: ReachedAsked): string[] {
   const inBats = SHELL_SCRIPT.test(file) && scriptReaders(file, shell.referencing, shell.read).readers.some((reader) => BATS.test(reader));
   const own = inBats || BATS.test(file) ? ownTestsOf(['.bats'], () => true) : [file];
   return own.filter((one) => tierFiles.includes(one));
 }
 
+function quickestOf(tests: readonly string[], usual: ReachedAsked['usual']): string {
+  const seconds = (test: string): number => usual(test) ?? Infinity;
+  return tests.reduce((best, test) => (seconds(test) < seconds(best) || (seconds(test) === seconds(best) && test < best) ? test : best));
+}
+
+function smokeFor(smoked: ReadonlyArray<readonly string[]>, running: ReadonlyMap<string, Source>, usual: ReachedAsked['usual']): string[] {
+  return LAYERS.flatMap((layer) => {
+    const inLayer = smoked.flat().filter((test) => layerOf(test) === layer);
+    return inLayer.length === 0 || inLayer.some((test) => running.has(test)) ? [] : [quickestOf(inLayer, usual)];
+  });
+}
+
 export function planReached(asked: ReachedAsked): ReachedPlan {
   const { graph, change, planned, tierFiles, shell } = asked;
+  const all = [...new Set([...tierFiles, ...planned])].sort();
   const placed: ReachedPlan['placed'] = [];
-  const forcing: string[] = [];
-  const reached = new Set<string>();
-  const gone = new Set(change.gone);
+  const smoked: string[][][] = [];
+  const inGraph = new Set<string>();
+  const running = new Map<string, Source>();
+  const run = (test: string, by: Source): void => {
+    const known = running.get(test);
+    if (known === undefined || STRONGEST.indexOf(by) < STRONGEST.indexOf(known)) running.set(test, by);
+  };
   for (const file of everyPathOf(change)) {
     const read = gatherChange(onlyOf(change, file));
     if (everyPathOf(read).length === 0) {
-      placed.push({ file, said: 'read by no tier test file' });
+      placed.push({ file, said: ['read by no tier test file'] });
       continue;
     }
     const plan = rerunWithReaders(graph, read, planned, shell);
-    if (plan.full) {
-      forcing.push(plan.because);
-      placed.push({ file, said: `forces every test file: ${plan.because}` });
-      continue;
+    for (const test of plan.full ? all : plan.tests) inGraph.add(test);
+    const itself = runsByItself(file, asked);
+    for (const test of itself) run(test, 'itself');
+    const said = itself.length === 0 ? [] : [itself.includes(file) ? 'a test file, which runs itself' : `run by ${named(itself)}`];
+    if (!all.includes(file) && !BATS.test(file)) {
+      const exact = exactFor(file, read, plan, { graph, tests: all, shell, ran: asked.ran, before: asked.before, setups: asked.setups });
+      smoked.push(exact.smoked);
+      for (const { by, tests } of exact.pieces) if (by !== undefined) for (const test of tests) run(test, by);
+      said.push(...exact.pieces.map((piece) => piece.said));
     }
-    const own = [...new Set([...plan.tests, ...runsByItself(file, asked)])].sort();
-    const by = own.length === 0 ? undefined : `reached by ${files(own.length)}: ${named(own)}`;
-    placed.push({ file, said: gone.has(file) ? `gone, and ${by ? `what still names it is ${by}` : 'no test file reaches what still names it'}` : by ?? 'no test file reaches it' });
-    for (const test of own) reached.add(test);
+    placed.push({ file, said: said.length > 0 ? said : ['no kept proof ran it, and no test file reaches it'] });
   }
-  const all = [...new Set([...tierFiles, ...planned])].sort();
-  const running = new Set(forcing.length > 0 ? all : reached);
-  const layers = LAYERS.flatMap((layer): LayerReached[] => {
+  const smoke = new Set<string>();
+  for (const one of smoked) for (const test of smokeFor(one, running, asked.usual)) {
+    run(test, 'smoke');
+    smoke.add(test);
+  }
+  const layers: LayerReached[] = [];
+  const beyond: ReachedPlan['beyond'] = [];
+  for (const layer of LAYERS) {
     const inLayer = all.filter((file) => layerOf(file) === layer);
     const mine = inLayer.filter((file) => running.has(file));
-    return mine.length === 0 ? [] : [{ layer, files: mine, of: inLayer.length }];
-  });
-  return { placed, forcing, layers, suites: asked.suites, leftToShip: asked.wholeCheckout.filter((test) => !running.has(test)) };
+    const more = inLayer.filter((file) => inGraph.has(file) && !running.has(file)).length;
+    if (mine.length > 0) layers.push({ layer, files: mine, of: inLayer.length, from: STRONGEST.flatMap((by) => { const count = mine.filter((file) => running.get(file) === by).length; return count > 0 ? [{ by, count }] : []; }) });
+    if (more > 0) beyond.push({ layer, count: more });
+  }
+  return { placed, layers, smoke: [...smoke], beyond, suites: asked.suites, leftToShip: asked.wholeCheckout.filter((test) => !running.has(test)) };
 }
 
 function suitesSaid(suites: readonly SuiteReached[]): string[] {
@@ -99,13 +133,13 @@ function suitesSaid(suites: readonly SuiteReached[]): string[] {
 }
 
 export function reachedSaid(plan: ReachedPlan, since: string): string[] {
-  const full = plan.forcing.length > 0;
   return [
     `${plan.placed.length === 1 ? '1 file' : `${plan.placed.length} files`} changed since ${since}`,
-    ...plan.placed.map(({ file, said }) => `  ${file}: ${said}`),
-    ...(full ? [`every layer runs in full, since the plan cannot narrow ${plan.forcing.join('; ')}`] : []),
+    ...plan.placed.flatMap(({ file, said }) => said.map((one) => `  ${file}: ${one}`)),
     ...(plan.layers.length === 0 ? ['no tier test file runs'] : ['what runs, each layer once the one before it passed:']),
-    ...plan.layers.map(({ layer, files: own, of }) => `  ${layer}: ${full ? `all ${of}` : `${own.length} of ${of}`} files`),
+    ...plan.layers.map(({ layer, files: own, of, from }) => `  ${layer}: ${own.length} of ${of} files (${from.map(({ by, count }) => `${count} ${FROM[by]}`).join(', ')})`),
+    ...(plan.smoke.length === 0 ? [] : [`a smoke run, not proof, one file of each layer that runs with a changed setup and has no other file here: ${plan.smoke.join(', ')}`]),
+    ...(plan.beyond.length === 0 ? [] : [`the code graph could reach ${plan.beyond.map(({ layer, count }) => `${count} ${layer}`).join(', ')} files more, left to ship`]),
     ...(plan.leftToShip.length === 0 ? [] : [plan.leftToShip.length === 1 ? '1 test file reads the whole checkout and is left to ship' : `${plan.leftToShip.length} test files read the whole checkout and are left to ship`]),
     ...suitesSaid(plan.suites),
   ];
@@ -113,16 +147,14 @@ export function reachedSaid(plan: ReachedPlan, since: string): string[] {
 
 export interface ReachedWorld {
   files: (layer: Tier, files: readonly string[]) => Promise<boolean>;
-  whole: (layer: Tier) => boolean;
   failed: () => string[];
   say: (line: string) => void;
 }
 
 export async function runReached(plan: ReachedPlan, world: ReachedWorld): Promise<number> {
-  const full = plan.forcing.length > 0;
   for (const [at, { layer, files: own, of }] of plan.layers.entries()) {
-    world.say(`\n━━ ${layer}: ${full ? `all ${of}` : `${own.length} of ${of}`} files`);
-    if (full ? world.whole(layer) : await world.files(layer, own)) continue;
+    world.say(`\n━━ ${layer}: ${own.length} of ${of} files`);
+    if (await world.files(layer, own)) continue;
     const left = plan.layers.slice(at + 1).map((one) => one.layer);
     world.say(`\n✗ the ${layer} layer failed${left.length > 0 ? `, so ${left.join(', ')} did not run` : ''}`);
     const failed = world.failed();

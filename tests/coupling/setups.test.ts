@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ran } from './collect.js';
-import { importedFrom, injectionsIn, providedIn, providersIn, setupsFor, type SetupWorld } from './setups.js';
+import { importedFrom, injectionsIn, providedIn, providersIn, setupsFor, startsIn, type SetupWorld } from './setups.js';
 
 const files: Record<string, string> = {
   'apps/backend/src/x/k3s.integration.test.ts': "import { helper } from '../testing/helper.js';\nconst k3s = inject('k3s');\n",
@@ -49,5 +49,18 @@ describe('which optional setups a test needs', () => {
     };
     const providers = providersIn(tables, 'apps/backend', (file) => provides[file]);
     expect([...providers]).toEqual([['minio', 'minio'], ['repoGraphs', 'repo-graphs']]);
+  });
+
+  it('names every file an optional setup starts, and those a test file starts, by the workspace it runs from', () => {
+    const tables = new Map([['apps/backend', { OPTIONAL_SETUPS: {
+      k3s: { globalSetup: './vitest.k3s-setup.ts', setupFiles: ['./vitest.k3s-check.ts'] },
+      'root-base': { globalSetup: '../../tests/root-steps/root-base-setup.ts' },
+    } }]]);
+    const texts: Record<string, string> = { ...files, 'apps/backend/vitest.k3s-setup.ts': "project.provide('k3s', cluster);" };
+    const { optional, starts } = startsIn(tables, { read: (file) => texts[file], exists: (file) => file in texts });
+    expect([...optional].sort()).toEqual(['apps/backend/vitest.k3s-check.ts', 'apps/backend/vitest.k3s-setup.ts', 'tests/root-steps/root-base-setup.ts']);
+    expect(starts('apps/backend/src/x/k3s.integration.test.ts')).toEqual(['apps/backend/vitest.k3s-setup.ts', 'apps/backend/vitest.k3s-check.ts']);
+    expect(starts('apps/backend/src/x/plain.integration.test.ts')).toEqual([]);
+    expect(starts('packages/provision/src/a.test.ts')).toEqual([]);
   });
 });

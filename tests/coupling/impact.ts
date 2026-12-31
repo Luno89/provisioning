@@ -137,8 +137,12 @@ function dependingOn(folder: string, read: ShellReaders['read']): Set<string> {
   return found;
 }
 
+const coveringOf = (path: string): { why: string } | undefined => (IN_A_FIXTURE.test(path) ? undefined : COVERS_EVERY_WORKSPACE.find((one) => one.path.test(path)));
+
+export const decidesPackages = (path: string, change: Change): boolean => coveringOf(path) !== undefined && change.scripts?.[path] === undefined;
+
 function placeCovering(path: string, change: Change, at: Reading): Reached | undefined {
-  const covering = IN_A_FIXTURE.test(path) ? undefined : COVERS_EVERY_WORKSPACE.find((one) => one.path.test(path));
+  const covering = coveringOf(path);
   if (!covering) return undefined;
   const scripts = change.scripts?.[path];
   if (scripts) return readersReach(path, scripts, runnersOf(scripts, at), at);
@@ -201,9 +205,11 @@ function placeGone(path: string, at: Reading): Reached {
   return readersReach(path, names, still, at);
 }
 
-interface Under { config: Configured; names: string[]; tests: string[] }
+export interface Under { config: Configured; names: string[]; tests: string[] }
 
-function runUnder(reached: readonly string[], at: Reading): Under[] {
+type TestCodeReading = Pick<Reading, 'tests' | 'shell'>;
+
+function runUnder(reached: readonly string[], at: TestCodeReading): Under[] {
   const files = new Set(reached);
   return at.shell.configured().flatMap((config): Under[] => {
     const names = [...new Set([config.config, ...config.names])].filter((name) => files.has(name)).sort();
@@ -211,7 +217,7 @@ function runUnder(reached: readonly string[], at: Reading): Under[] {
   });
 }
 
-function throughTestCode(files: readonly string[], at: Reading, change?: Change): { tests: string[]; under: Under[] } {
+export function throughTestCode(files: readonly string[], at: TestCodeReading, change?: Change): { tests: string[]; under: Under[] } {
   const reached = at.shell.importers(files, change);
   return { tests: at.tests.filter((test) => reached.includes(test)), under: runUnder(reached, at) };
 }
@@ -307,7 +313,7 @@ function reachOf(path: string, at: Reading, changed: boolean): Reached {
 
 const filesKnown = new WeakMap<Graph, Map<string, Unit[]>>();
 
-function unitsByFile(graph: Graph): Map<string, Unit[]> {
+export function unitsByFile(graph: Graph): Map<string, Unit[]> {
   const known = filesKnown.get(graph);
   if (known) return known;
   const byFile = new Map<string, Unit[]>();
@@ -395,7 +401,7 @@ export function reachedSaid({ why = {}, unreached = [], wholeCheckout = [] }: Re
 
 const callersKnown = new WeakMap<Graph, Map<string, string[]>>();
 
-function callersIn(graph: Graph): Map<string, string[]> {
+export function callersIn(graph: Graph): Map<string, string[]> {
   const known = callersKnown.get(graph);
   if (known) return known;
   const callers = new Map<string, string[]>();
@@ -416,7 +422,7 @@ export function testsReaching(graph: Graph, from: readonly string[], tests: read
   return [...new Set(files.filter((file) => runnable.has(file)))].sort();
 }
 
-function unitsReaching(graph: Graph, from: readonly string[]): Set<string> {
+export function unitsReaching(graph: Graph, from: readonly string[]): Set<string> {
   const callers = callersIn(graph);
   const seen = new Set<string>();
   const waiting = [...from];

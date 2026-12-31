@@ -130,6 +130,15 @@ function carried(id: string, across: ReadonlyMap<string, LineNow | undefined>, g
   return moved !== undefined && graph.units[moved] !== undefined ? [moved] : [];
 }
 
+export function unitsNow(proof: KeptProof, staleFiles: ReadonlyArray<readonly [file: string, was: string]>, graph: Graph, now: Hashes, linesNow: LinesNow): string[] {
+  const ranIn = new Set(proof.units.map((id) => POSITIONED.exec(id)?.[1]));
+  const across = new Map(staleFiles.flatMap(([file, was]): Array<[string, LineNow | undefined]> => {
+    const is = now[file];
+    return is === undefined || !ranIn.has(file) ? [] : [[file, linesNow(file, was, is)]];
+  }));
+  return proof.units.flatMap((id) => carried(id, across, graph));
+}
+
 export function runsFromProofs(chosen: readonly KeptProof[], graph: Graph, now: Hashes, linesNow: LinesNow): FromProofs {
   const unitsByFile = new Map<string, string[]>();
   for (const unit of Object.values(graph.units)) unitsByFile.set(unit.file, [...(unitsByFile.get(unit.file) ?? []), unit.id]);
@@ -141,12 +150,7 @@ export function runsFromProofs(chosen: readonly KeptProof[], graph: Graph, now: 
       continue;
     }
     const staleFiles = Object.entries(proof.files).filter(([file, hash]) => now[file] !== hash);
-    const ranIn = new Set(proof.units.map((id) => POSITIONED.exec(id)?.[1]));
-    const across = new Map(staleFiles.flatMap(([file, was]): Array<[string, LineNow | undefined]> => {
-      const is = now[file];
-      return is === undefined || !ranIn.has(file) ? [] : [[file, linesNow(file, was, is)]];
-    }));
-    const units = proof.units.flatMap((id) => carried(id, across, graph));
+    const units = unitsNow(proof, staleFiles, graph, now, linesNow);
     const expired = staleFiles.flatMap(([file]) => unitsByFile.get(file) ?? []).sort();
     runs.push({ test: proof.test, layer: proof.layer, units, links: proof.links, versions: proof.versions, ...(expired.length > 0 ? { expired } : {}) });
   }

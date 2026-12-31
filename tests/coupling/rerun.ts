@@ -13,7 +13,7 @@ import { isTierFile } from '../lib/owed.js';
 import { runsFrom } from '../lib/tdd-gate.js';
 import { builtGraph } from './repo-graph.js';
 import { STAGED } from './staged.js';
-import { providersIn, setupsFor } from './setups.js';
+import { providersIn, setupsFor, startsIn, type SetupStarts, type SetupTables } from './setups.js';
 import { changesCheckout, WHOLE_CHECKOUT, wholeCheckoutIn, type ReadsCheckout } from './whole-checkout.js';
 import { workspaceOf, WORKSPACES, type Workspace } from './workspaces.js';
 
@@ -29,11 +29,15 @@ const HERE: Checkout = { root: ROOT, workspaces: WORKSPACES };
 
 const readerIn = (root: string) => (file: string): string | undefined => { try { return readFileSync(join(root, file), 'utf8'); } catch { return undefined; } };
 
-async function providersOf(workspace: Workspace, root: string): Promise<Map<string, string>> {
+async function tablesOf(workspace: Workspace, root: string): Promise<SetupTables> {
   const table = join(root, workspace.folder, 'vitest.setups.ts');
-  if (!existsSync(table)) return new Map();
-  const tables = await import(pathToFileURL(table).href) as Record<string, Record<string, Setup>>;
-  return providersIn(tables, workspace.folder, readerIn(root));
+  return existsSync(table) ? await import(pathToFileURL(table).href) as Record<string, Record<string, Setup>> : {};
+}
+
+export async function setupStartsHere({ root, workspaces }: Checkout = HERE): Promise<SetupStarts> {
+  const tables = new Map<string, SetupTables>();
+  for (const workspace of workspaces) tables.set(workspace.folder, await tablesOf(workspace, root));
+  return startsIn(tables, { read: readerIn(root), exists: (file) => existsSync(join(root, file)) });
 }
 
 export const testFilesIn = (hashes: Readonly<Record<string, string>>): string[] =>
@@ -80,7 +84,7 @@ export async function runKeepingProofs(tests: readonly string[], changed: Readon
     if (mine.length === 0) continue;
     const cwd = join(root, workspace.folder);
     const integration = mine.filter((test) => projectOfTest(test) !== 'unit');
-    const setups = setupsFor(integration, [], changed, { read: readerIn(root), exists: (file) => existsSync(join(root, file)), providers: await providersOf(workspace, root) });
+    const setups = setupsFor(integration, [], changed, { read: readerIn(root), exists: (file) => existsSync(join(root, file)), providers: providersIn(await tablesOf(workspace, root), workspace.folder, readerIn(root)) });
     const projects = [...new Set(mine.map(projectOfTest))];
     if (integration.length > 0) console.log(`${workspace.name}: ${mine.length} test files, starting ${setups.length > 0 ? setups.join(', ') : 'none'} of its optional setups`);
     const ok = run('npx', ['vitest', 'run', ...projects.flatMap((project) => ['--project', project]), ...mine.map((test) => relative(cwd, join(root, test)))], cwd, { ...gatherEnv(process.env, STAGED, await thisRun(process.env)), KOALA_SETUPS: setups.join(',') });

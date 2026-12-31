@@ -1,4 +1,5 @@
 import { dirname, join, normalize } from 'node:path';
+import { runsFrom } from '../lib/tdd-gate.js';
 import type { Ran } from './collect.js';
 import { ranLine } from './impact.js';
 
@@ -14,7 +15,9 @@ export function injectionsIn(text: string): Injection[] {
 
 export const providedIn = (text: string): string[] => [...text.matchAll(/\.provide\(\s*'([A-Za-z0-9_]+)'/g)].map((match) => match[1]!);
 
-export function providersIn(tables: Readonly<Record<string, Readonly<Record<string, { globalSetup: string }>>>>, folder: string, read: (file: string) => string | undefined): Map<string, string> {
+export type SetupTables = Readonly<Record<string, Readonly<Record<string, { globalSetup: string; setupFiles?: string[] }>>>>;
+
+export function providersIn(tables: SetupTables, folder: string, read: (file: string) => string | undefined): Map<string, string> {
   const providers = new Map<string, string>();
   for (const table of Object.values(tables)) {
     for (const [name, setup] of Object.entries(table)) {
@@ -84,4 +87,20 @@ export function setupsFor(tests: readonly string[], runs: readonly Ran[], change
     }
   }
   return [...wanted].sort();
+}
+
+export interface SetupStarts { optional: ReadonlySet<string>; starts: (test: string) => readonly string[] }
+
+export function startsIn(tablesOf: ReadonlyMap<string, SetupTables>, world: Omit<SetupWorld, 'providers'>): SetupStarts {
+  const byWorkspace = new Map([...tablesOf].map(([folder, tables]) => {
+    const filesOf = Object.values(tables).flatMap((table) => Object.entries(table).map(([name, { globalSetup, setupFiles = [] }]) => [name, [globalSetup, ...setupFiles].map((file) => normalize(join(folder, file)))] as const));
+    return [folder, { files: new Map(filesOf), providers: providersIn(tables, folder, world.read) }] as const;
+  }));
+  return {
+    optional: new Set([...byWorkspace.values()].flatMap(({ files }) => [...files.values()].flat())),
+    starts: (test) => {
+      const own = byWorkspace.get(runsFrom(test).workspace);
+      return own ? setupsFor([test], [], new Set(), { ...world, providers: own.providers }).flatMap((name) => own.files.get(name) ?? []) : [];
+    },
+  };
 }

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { isAbsolute, join, relative } from 'node:path';
 import { SETUPS_WANTED } from '../tiers/projects.js';
 
-export interface Configured { config: string; workspace: string; project: string; names: string[] }
+export interface Configured { config: string; workspace: string; project: string; names: string[]; loaded: string[] }
 
 type Named = string | readonly unknown[] | undefined;
 interface Under { runner?: string; reporters?: Named; globalSetup?: Named; setupFiles?: Named; environment?: string }
@@ -12,20 +12,21 @@ export const configOf = (workspace: string): string => `${workspace}/vitest.conf
 
 const listed = (value: Named): unknown[] => (value === undefined ? [] : typeof value === 'string' ? [value] : [...value]);
 
-function namedIn(under: Under): string[] {
-  const all = [under.runner, under.environment, ...listed(under.reporters), ...listed(under.globalSetup), ...listed(under.setupFiles)];
-  return all.map((one) => (Array.isArray(one) ? (one as unknown[])[0] : one)).filter((one): one is string => typeof one === 'string' && (isAbsolute(one) || one.startsWith('.')));
-}
+const files = (all: readonly unknown[]): string[] =>
+  all.map((one) => (Array.isArray(one) ? (one as unknown[])[0] : one)).filter((one): one is string => typeof one === 'string' && (isAbsolute(one) || one.startsWith('.')));
+
+const loadedIn = (under: Under): string[] => files([under.runner, under.environment, ...listed(under.setupFiles)]);
+
+const namedIn = (under: Under): string[] => [...files([...listed(under.reporters), ...listed(under.globalSetup)]), ...loadedIn(under)];
 
 export function configuredBy(root: string, workspace: string, test: VitestTest): Configured[] {
   const config = configOf(workspace);
   const projects = test.projects ?? [];
   if (projects.length === 0) throw new Error(`${config} names no projects, so the plan cannot say which test files run under what it names`);
-  const inherited = namedIn(test);
+  const inRepository = (named: readonly string[]): string[] => [...new Set(named.map((name) => relative(root, isAbsolute(name) ? name : join(root, workspace, name))))].sort();
   return projects.map(({ test: own }) => {
     if (!own?.name) throw new Error(`${config} has a project with no name, so the plan cannot say which test files run under what it names`);
-    const names = [...inherited, ...namedIn(own)].map((name) => relative(root, isAbsolute(name) ? name : join(root, workspace, name)));
-    return { config, workspace, project: own.name, names: [...new Set(names)].sort() };
+    return { config, workspace, project: own.name, names: inRepository([...namedIn(test), ...namedIn(own)]), loaded: inRepository([...loadedIn(test), ...loadedIn(own)]) };
   });
 }
 

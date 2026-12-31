@@ -35,11 +35,25 @@ const writeWhole = (file: string, value: unknown): void => {
   renameSync(writing, file);
 };
 
-export function proofsIn(store: string, of?: readonly string[]): KeptProof[] {
-  if (!existsSync(store)) return [];
-  const named = of?.map((test) => `${recordName(test)}.`);
-  return readdirSync(store).filter((name) => name.endsWith('.json') && (named === undefined || named.some((start) => name.startsWith(start)))).map((name) => JSON.parse(readFileSync(join(store, name), 'utf8')) as KeptProof);
+function textUnlessGone(file: string): string | undefined {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
+  }
 }
+
+export function* eachProof(store: string, of?: readonly string[]): Generator<KeptProof, void> {
+  if (!existsSync(store)) return;
+  const named = of?.map((test) => `${recordName(test)}.`);
+  for (const name of readdirSync(store).filter((one) => one.endsWith('.json') && (named === undefined || named.some((start) => one.startsWith(start))))) {
+    const text = textUnlessGone(join(store, name));
+    if (text !== undefined) yield JSON.parse(text) as KeptProof;
+  }
+}
+
+export const proofsIn = (store: string, of?: readonly string[]): KeptProof[] => [...eachProof(store, of)];
 
 export const KEPT_BY = 'kept-by';
 

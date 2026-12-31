@@ -29,7 +29,7 @@ const TEXTS: Record<string, string> = {
   'apps/backend/src/Service.test.ts': "it('serves', () => {});\n",
 };
 const tests = Object.keys(TEXTS).filter((file) => file.endsWith('.test.ts')).sort();
-const every = (workspace: string, project: string, names: string[]): Configured => ({ config: `${workspace}/vitest.config.ts`, workspace, project, names });
+const every = (workspace: string, project: string, names: string[]): Configured => ({ config: `${workspace}/vitest.config.ts`, workspace, project, names, loaded: names.filter((name) => name === RUNNER) });
 const RUNNER = 'tests/tiers/cut-runner.ts';
 const SAYS = 'tests/tiers/says.ts';
 const WORLD = 'packages/environments/testing/world-setup.ts';
@@ -175,7 +175,7 @@ describe('what is said of why test files run', () => {
 });
 
 describe('what a vitest config names', () => {
-  it('takes every file each project runs under, the config\'s own and those it inherits, as the repository names them', () => {
+  it('takes every file each project runs under, the config\'s own and those it inherits, as the repository names them, and which of them each test file loads itself', () => {
     const config = {
       reporters: ['default', '/repo/tests/tiers/says.ts', ['./own-says.ts', { quiet: true }]], environment: 'jsdom', setupFiles: './all.ts',
       projects: [
@@ -184,8 +184,8 @@ describe('what a vitest config names', () => {
       ],
     };
     expect(configuredBy('/repo', 'apps/frontend', config)).toEqual([
-      { config: 'apps/frontend/vitest.config.ts', workspace: 'apps/frontend', project: 'unit', names: ['apps/backend/setup.ts', 'apps/frontend/all.ts', 'apps/frontend/own-says.ts', 'apps/frontend/world.ts', 'tests/tiers/cut-runner.ts', 'tests/tiers/says.ts'] },
-      { config: 'apps/frontend/vitest.config.ts', workspace: 'apps/frontend', project: 'component', names: ['apps/frontend/all.ts', 'apps/frontend/own-says.ts', 'apps/frontend/page.ts', 'tests/tiers/says.ts'] },
+      { config: 'apps/frontend/vitest.config.ts', workspace: 'apps/frontend', project: 'unit', names: ['apps/backend/setup.ts', 'apps/frontend/all.ts', 'apps/frontend/own-says.ts', 'apps/frontend/world.ts', 'tests/tiers/cut-runner.ts', 'tests/tiers/says.ts'], loaded: ['apps/backend/setup.ts', 'apps/frontend/all.ts', 'tests/tiers/cut-runner.ts'] },
+      { config: 'apps/frontend/vitest.config.ts', workspace: 'apps/frontend', project: 'component', names: ['apps/frontend/all.ts', 'apps/frontend/own-says.ts', 'apps/frontend/page.ts', 'tests/tiers/says.ts'], loaded: ['apps/frontend/all.ts', 'apps/frontend/page.ts'] },
     ]);
   });
 

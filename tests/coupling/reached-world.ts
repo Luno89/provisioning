@@ -22,7 +22,6 @@ export function reachedWorld(changed: ReadonlySet<string>, checkout?: Checkout):
       if (layer === 'integration') refuseWithoutRoom(ROOT);
       return runKeepingProofs(files, changed, checkout);
     },
-    whole: (layer) => run('npm', ['run', `test:${layer}`]),
     failed: () => (existsSync(names) ? failedFilesIn(readFileSync(names, 'utf8')) : []),
     say: (line) => console.log(line),
   };

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { KeptProof } from './proofs.js';
-import { keepProofs, proofsIn, stagedIn } from './proof-store.js';
+import { eachProof, keepProofs, proofsIn, stagedIn } from './proof-store.js';
 import { versionsOf } from './versions.js';
 import { RUN_ENDED, runTag } from './staged.js';
 import { writeRan } from './ran-record.js';
@@ -28,6 +28,17 @@ describe('the proofs kept across checkouts', () => {
     keepProofs(store, [again, other], HERE);
 
     expect(proofsIn(store).sort((a, b) => a.at.localeCompare(b.at))).toEqual([again, other]);
+  });
+
+  it('is read one proof at a time, and a proof another run drops as it is read is left out', () => {
+    const store = aPlace();
+    keepProofs(store, ['a', 'b', 'c'].map((name) => proof(`${name}.test.ts`, '2026-12-11T09:00:00.000Z', { 'a.ts': '1' })), HERE);
+
+    const reading = eachProof(store);
+    const first = reading.next().value as KeptProof;
+    keepProofs(store, [proof('b.test.ts', '2026-12-11T10:00:00.000Z', { 'a.ts': '2' })], HERE, 1);
+
+    expect([first.test, ...[...reading].map((one) => one.test)]).toEqual(['a.test.ts', 'c.test.ts']);
   });
 
   it('keeps only the newest records of each test file', () => {
