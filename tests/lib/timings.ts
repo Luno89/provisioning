@@ -107,6 +107,10 @@ export function usualOf(history: readonly Timed[], kind: TimedKind, name: string
   return recent.length === 0 ? undefined : { seconds: median(recent.map((row) => row.seconds)), runs: recent.length };
 }
 
+const MAY_BE_LONG = Number.MAX_VALUE;
+
+export const longestFirst = (a: number | undefined, b: number | undefined): number => (b ?? MAY_BE_LONG) - (a ?? MAY_BE_LONG);
+
 export function slowerThanUsual(history: readonly Timed[], commit: string): string[] {
   const latest = new Map<string, Timed>();
   const before = new Map<string, Timed[]>();

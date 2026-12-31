@@ -42,7 +42,7 @@ function timesOf(files: readonly string[]): Map<string, Timed[]> {
   return times;
 }
 
-export class SoonestFirst extends BaseSequencer {
+export class LayerOrder extends BaseSequencer {
   override async sort(specifications: TestSpecification[]): Promise<TestSpecification[]> {
     if (specifications.length < 2) return specifications;
     const files = specifications.map((one) => relative(ROOT, one.moduleId));
@@ -66,8 +66,8 @@ export class SoonestFirst extends BaseSequencer {
   }
 }
 
-export default class SoonestFirstReporter implements Reporter {
+export default class LayerOrderReporter implements Reporter {
   onInit(vitest: Vitest): void {
-    vitest.config.sequence.sequencer = SoonestFirst;
+    vitest.config.sequence.sequencer = LayerOrder;
   }
 }

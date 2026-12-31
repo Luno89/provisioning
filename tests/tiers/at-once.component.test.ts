@@ -93,13 +93,13 @@ describe('a long run in which a file fails', () => {
 });
 
 describe('the order a layer\'s files really start in', () => {
-  it('is the shortest usual time first', async () => {
-    const { said, order } = await ran({ FIXTURE_PASSES: '1' }, ['--maxWorkers=1'], (file) => writeFileSync(file('timings.jsonl'), `${timed('a-fails', 9)}${timed('b-reads', 5)}${timed('c-cut', 1)}`));
+  it('is the longest usual time first', async () => {
+    const { said, order } = await ran({ FIXTURE_PASSES: '1' }, ['--maxWorkers=1'], (file) => writeFileSync(file('timings.jsonl'), `${timed('a-fails', 1)}${timed('b-reads', 5)}${timed('c-cut', 9)}`));
     expect(order, said).toEqual(['c-cut', 'c-cut again', 'b-reads', 'a-fails']);
   });
 
   it('puts first a file that failed lately and one the change reaches, whatever they take', async () => {
-    const timings = (file: (name: string) => string): void => writeFileSync(file('timings.jsonl'), `${timed('a-fails', 9)}${timed('b-reads', 5)}${timed('c-cut', 1)}`);
+    const timings = (file: (name: string) => string): void => writeFileSync(file('timings.jsonl'), `${timed('a-fails', 1)}${timed('b-reads', 5)}${timed('c-cut', 9)}`);
     const failed = await ran({ FIXTURE_PASSES: '1' }, ['--maxWorkers=1'], (file) => {
       timings(file);
       writeFileSync(file('failures.json'), JSON.stringify({ [named('a-fails')]: [{ at: '2026-12-29T00:00:00.000Z', why: 'broke' }], [named('b-reads')]: [{ at: '2026-12-01T00:00:00.000Z', why: 'long ago' }] }));

@@ -5,18 +5,19 @@ const one = (file: string, more: Partial<Orderable> = {}): Orderable => ({ file,
 const files = (all: readonly Orderable[]): string[] => inOrder(all).map(({ file }) => file);
 
 describe('the order a layer\'s files start in', () => {
-  it('starts what failed lately and what the change reaches first, then the rest, each by its usual time, shortest first', () => {
+  it('starts what failed lately and what the change reaches first, the soonest answer first, then the rest, longest first, so no long file is left to run alone at the end', () => {
     expect(files([
-      one('slow.test.ts', { usual: 90 }),
-      one('reached-slow.test.ts', { usual: 40, first: true }),
       one('quick.test.ts', { usual: 1 }),
+      one('reached-slow.test.ts', { usual: 40, first: true }),
+      one('slow.test.ts', { usual: 90 }),
       one('reached-quick.test.ts', { usual: 2, first: true }),
       one('middle.test.ts', { usual: 9 }),
-    ])).toEqual(['reached-quick.test.ts', 'reached-slow.test.ts', 'quick.test.ts', 'middle.test.ts', 'slow.test.ts']);
+    ])).toEqual(['reached-quick.test.ts', 'reached-slow.test.ts', 'slow.test.ts', 'middle.test.ts', 'quick.test.ts']);
   });
 
-  it('starts a file no run has timed before the timed ones, by name', () => {
-    expect(files([one('timed.test.ts', { usual: 0.1 }), one('b-new.test.ts'), one('a-new.test.ts')])).toEqual(['a-new.test.ts', 'b-new.test.ts', 'timed.test.ts']);
+  it('starts a file no run has timed before the timed ones, since it may be long, by name', () => {
+    expect(files([one('timed.test.ts', { usual: 90 }), one('b-new.test.ts'), one('a-new.test.ts')])).toEqual(['a-new.test.ts', 'b-new.test.ts', 'timed.test.ts']);
+    expect(files([one('timed.test.ts', { usual: 0.1, first: true }), one('b-new.test.ts', { first: true }), one('a-new.test.ts', { first: true })])).toEqual(['a-new.test.ts', 'b-new.test.ts', 'timed.test.ts']);
   });
 
   it('never moves a file across vitest\'s own groups, its layer or its isolation, cheapest layer first', () => {
