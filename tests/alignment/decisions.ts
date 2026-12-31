@@ -1900,4 +1900,18 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Whether a thing is ready is for the product to know from what Kubernetes itself reports, not for each caller to find by asking again; what was decided from there is in events-not-waits, readiness-never-only-final-signals, readiness-final-layer-in-typescript and no-polling-baseline. Carried out in part: a rollout is followed by listing and watching Kubernetes (packages/provision/src/informer.ts, rolled-out.ts), and lint refuses a new wait that asks again. Not carried out: the kstatus watcher and the one judge of docs/plans/readiness-design.md were never on main, and assessWorkload still judges beside rollout.ts. The words are as docs/plans/readiness-design.md recorded them (d9e082b3b); it dates the first and not the other two, which carry the design\'s own date as the latest they were said. This computer\'s transcripts begin later, so none is held to one.',
   },
+  {
+    id: 'a-change-runs-only-the-tests-it-reaches',
+    subject: 'How a worker proves a change, and what ship runs again',
+    terms: ['affected tests', 'pyramid', 'workers', 'ship', 'layers'],
+    words: [
+      { at: '2026-12-31T05:42', text: 'workers shouldn\'t be running ship, they\'re supposed to fix somethign with a test first and then run only the layers that their change affected' },
+      { at: '2026-12-31T05:45', text: 'the whole pyramid up to the vm suites should have a dependency graph that we\'re building and keeping up to date all the time doesn\'t it? so shouldn\'t a worker be able to run just the affected tests up the pyramid until they get to a vm test?' },
+      { at: '2026-12-31T05:59', answering: 'Ship uses the same plan for all its steps, and carries what a worktree already proved.', text: '3 - ship that sounds right' },
+      { at: '2026-12-31T05:59', answering: 'A hook, not a note: refuse a whole-layer run or ship from a worktree when the plan says the change reaches less, and name the command to run instead.', text: '4 - alrighty we should implement the hook but can the hook be setup with metrics to keep track of how often lower tests are run pointlessly? and vis versa how offten each layer catches failures I guess? so that we can make those layers the focus and make them fast' },
+      { at: '2026-12-31T05:59', answering: 'A worker gets its whole list at the start, so nobody waits on the main agent between jobs.', text: '5 - it sounds like we need to make sure each worker is actually two workers one to figure out what and where the code and tests are to run and to write the test then hand it off to another agent to actually fix it and iterate against the tests' },
+      { at: '2026-12-31T06:16', text: 'I think we should also try to get them to build and audit the tests they need to verify the change we want them to do before starting, and then run those first before the broader tests' },
+    ],
+    reading: 'Before changing code a worker finds, audits and where missing writes the tests that will prove the change, and runs those first. A worker proves a change with a test first and then only the tests the change reaches, layer by layer up to the VM suites, from the graph the coupler keeps; it does not run ship or whole layers. Ship plans every step the same way and carries what a worktree already proved. A hook refuses a wider run than the change reaches and keeps count of runs that could not have caught anything and of which layer caught each failure, so the layers that catch most are made fast. A piece of work is two agents: one finds the code and the tests and writes the failing test, the other fixes the code against those tests. Decided 2026-12-31; none of it is built on main yet.',
+  },
 ];

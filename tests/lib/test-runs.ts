@@ -116,10 +116,12 @@ const WAITING_FILE = /^waiting-(\d+)\.json$/;
 
 const waitingFile = (dir: string, pid: number): string => join(dir, `waiting-${pid}.json`);
 
-export function keepWaiting(dir: string, pid: number, what: string): void {
+interface KeptWaiting { what: string; needsMB?: number }
+
+export function keepWaiting(dir: string, pid: number, what: string, needsMB?: number): void {
   mkdirSync(dir, { recursive: true });
   const file = waitingFile(dir, pid);
-  writeFileSync(`${file}.next`, JSON.stringify({ what }));
+  writeFileSync(`${file}.next`, JSON.stringify({ what, needsMB }));
   renameSync(`${file}.next`, file);
 }
 
@@ -131,10 +133,21 @@ export function waitingAmong(dir: string, pids: readonly number[]): string | und
   for (const name of readdirSync(dir)) {
     const pid = Number(WAITING_FILE.exec(name)?.[1]);
     if (!among.has(pid)) continue;
-    const kept = readJson<{ what: string }>(join(dir, name));
+    const kept = readJson<KeptWaiting>(join(dir, name));
     if (kept) return kept.what;
   }
   return undefined;
+}
+
+export function memoryWaits(dir: string): Map<number, number> {
+  const waits = new Map<number, number>();
+  if (!existsSync(dir)) return waits;
+  for (const name of readdirSync(dir)) {
+    const pid = Number(WAITING_FILE.exec(name)?.[1]);
+    const needsMB = pid ? readJson<KeptWaiting>(join(dir, name))?.needsMB : undefined;
+    if (needsMB !== undefined) waits.set(pid, needsMB);
+  }
+  return waits;
 }
 
 export async function whileWaiting<T>(what: string, wait: () => Promise<T>, dir: string = runsDir(), pid: number = process.pid): Promise<T> {
