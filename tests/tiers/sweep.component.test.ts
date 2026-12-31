@@ -39,4 +39,18 @@ describe('the runner\'s sweep, in a process that loaded no dependency', () => {
     expect(ran.stdout).toContain('the sweep ended');
     expect(await whatIsLeftOf(held)).toEqual({ mongod: false, dbPath: false, folder: false });
   });
+
+  it('leaves the Mongo of a run killed in another place to the sweep of that place, so two such tests at once do not take each other\'s', async () => {
+    const [swept, elsewhere] = await Promise.all([aRunHoldingAMongo(aPlace()), aRunHoldingAMongo(aPlace())]);
+    const sweep = ({ root, disk }: typeof swept) => here.run({ command: TSX, args: [sweepFixture('sweeps-once.ts'), root, disk], cwd: SWEEP_CHECKOUT, env: innerRunEnv() });
+    for (const { held } of [swept, elsewhere]) process.kill(held.owner, 'SIGKILL');
+    await Promise.all([swept.ownerEnded, elsewhere.ownerEnded]);
+
+    expect((await sweep(swept)).code).toBe(0);
+    expect(await whatIsLeftOf(swept.held)).toEqual({ mongod: false, dbPath: false, folder: false });
+    expect(await whatIsLeftOf(elsewhere.held)).toEqual({ mongod: true, dbPath: true, folder: true });
+
+    expect((await sweep(elsewhere)).code).toBe(0);
+    expect(await whatIsLeftOf(elsewhere.held)).toEqual({ mongod: false, dbPath: false, folder: false });
+  });
 });

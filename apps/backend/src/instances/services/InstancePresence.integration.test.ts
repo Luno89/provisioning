@@ -40,6 +40,7 @@ let arrivals: string[] = [];
 let checked: string[] = [];
 let clock = 1_000_000;
 const runsOutAt = new Map<string, number>();
+const uncheckable = new Set<string>();
 let removalsWatched: Watching | undefined;
 let removalsHeard: string[] = [];
 
@@ -59,6 +60,7 @@ async function startRoot(onPort = 0): Promise<void> {
   tellInstance = wireInstancePresence(io, presence, {
     caller: async (instanceId, token) => {
       checked.push(token);
+      if (uncheckable.delete(token)) throw new Error('the database is away');
       const instance = (await db.instances.getInstances()).find((entry) => entry.id === instanceId);
       return instance && (token === `good-${instanceId}` || token === `fresh-${instanceId}`) ? { instance, until: runsOutAt.get(token) ?? Number.MAX_SAFE_INTEGER } : undefined;
     },
@@ -86,6 +88,7 @@ async function stopRoot(): Promise<void> {
 
 function instanceDialing(instance: InstanceRecord, token: string | string[] = `good-${instance.id}`, heard: Record<string, (said?: unknown) => void> = {}) {
   const pushed: string[] = [];
+  const lines: string[] = [];
   const tokens = Array.isArray(token) ? [...token] : [token];
   const client = new RootPresence({
     heard,
@@ -96,11 +99,11 @@ function instanceDialing(instance: InstanceRecord, token: string | string[] = `g
     tell: async (_owner, message) => { pushed.push(message.title); },
     afterMs: GRACE,
     retryMs: 50,
-    log: () => undefined,
+    log: (line) => { lines.push(line); },
   });
   clients.push(client);
   client.start();
-  return { client, pushed };
+  return { client, pushed, lines };
 }
 
 const watchOf = async (id: string) => db.instances.getWatch(id);
@@ -117,6 +120,7 @@ beforeEach(async () => {
   removalsHeard = [];
   clock = 1_000_000;
   runsOutAt.clear();
+  uncheckable.clear();
   await db.instances.saveInstance(own);
   await db.instances.saveInstance(second);
   await startRoot();
@@ -170,6 +174,26 @@ describe('the token an instance holds its connection with', () => {
     tellInstance(own.id, 'project-people:changed', { people: ['cy'] });
     await until(() => (said.length === 2 ? true : undefined));
     expect(said).toEqual([{ people: ['bo'] }, { people: ['cy'] }]);
+  });
+
+  it('is connected again by itself when root could not check it as it dialled, or could not check its fresh token, and is then told what root has to say', async () => {
+    uncheckable.add(`good-${own.id}`);
+    runsOutAt.set(`good-${own.id}`, clock + 1000);
+    const said: string[] = [];
+    let connections = 0;
+    const { client, lines } = instanceDialing(own, [`good-${own.id}`, `good-${own.id}`, `fresh-${own.id}`], { connect: () => { connections += 1; }, 'machines:changed': () => said.push('changed') });
+    await until(() => client.connected());
+    expect(lines, 'root said why at once, rather than leaving the instance waiting').toEqual([expect.stringContaining('root could not check this instance just now; it connects again by itself')]);
+    expect(checked).toEqual([`good-${own.id}`, `good-${own.id}`]);
+    expect(connections).toBe(1);
+
+    uncheckable.add(`fresh-${own.id}`);
+    clock += 2000;
+    tellInstance(own.id, 'machines:changed');
+    await until(() => connections === 2);
+    expect(checked).toEqual([`good-${own.id}`, `good-${own.id}`, `fresh-${own.id}`, `fresh-${own.id}`]);
+    tellInstance(own.id, 'machines:changed');
+    await until(() => (said.length === 1 ? true : undefined));
   });
 
   it('never dials root without a token, saying why once, and connects as soon as it has one', async () => {

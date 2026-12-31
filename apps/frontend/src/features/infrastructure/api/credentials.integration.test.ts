@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Router } from 'express'
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type LlmProviderStatus, deleteCredentials, deleteLlmCredentials, getCredentials, listDnsProviders, listLlmProviders, listProviders, runBackup, saveCredentials, saveLlmCredentials, validateCredentials } from './credentials'
+import { api } from '../../../api/client'
+import { type LlmProviderStatus, deleteCredentials, deleteLlmCredentials, driveConnectUrl, getCredentials, getDriveStatus, listDnsProviders, listLlmProviders, listProviders, runBackup, saveCredentials, saveLlmCredentials, validateCredentials } from './credentials'
 import type { DnsProviderInfo, ProviderStatus } from '../types/credentials'
 import { startBackend } from '../../../test/backend/site'
 import { DATA_KEY } from '../../../test/backend/machines'
@@ -56,6 +57,20 @@ describe('the cloud keys under Settings › Connections, as the page asks for th
   it('deletes them, after which none are stored', async () => {
     await deleteCredentials('huggingface')
     expect(await getCredentials('huggingface')).toBeNull()
+  })
+
+  it('says whose Google Drive the backups go to once one is connected, and nobody\'s before', async () => {
+    expect(await getDriveStatus()).toEqual({})
+    await saveCredentials('googledrive', { refreshToken: 'a-refresh-token', email: 'bo@example.com' })
+    expect(await getDriveStatus()).toMatchObject({ email: 'bo@example.com' })
+    await deleteCredentials('googledrive')
+    expect(await getDriveStatus()).toEqual({})
+  })
+
+  it('sends a person who connects Google Drive back to their files settings, saying why, where the server has no Google sign-in', async () => {
+    const answered = await api.get<unknown>(new URL(driveConnectUrl(), backend.origin).href, { validateStatus: () => true })
+    const landed = new URL((answered.request as XMLHttpRequest).responseURL)
+    expect(landed.href).toBe(`${backend.origin}/?driveError=missing_client_id#/settings/files`)
   })
 
   it('refuses a provider Koala does not know, saying which', async () => {

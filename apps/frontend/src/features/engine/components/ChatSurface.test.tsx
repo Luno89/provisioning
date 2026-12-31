@@ -1370,6 +1370,33 @@ describe('ChatSurface keeping how far its person has read a room', () => {
     expect(await screen.findByText('the price changed')).toBeInTheDocument();
     expect(screen.queryByText('The message you looked for')).toBeNull();  });
 
+  it('offers to jump to the latest once its person scrolls up, and takes them there when they ask', async () => {
+    const high = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+    const shown = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const wentTo = vi.spyOn(HTMLElement.prototype, 'scrollTo');
+    try {
+      holds([said('m1', 'morning'), said('m2', 'the price changed')]);
+      room();
+      const feed = await waitFor(() => {
+        const holding = screen.getByText('the price changed').closest('.overflow-y-auto');
+        if (!holding) throw new Error('the message is not in the feed yet');
+        return holding;
+      });
+      expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+      fireEvent.scroll(feed, { target: { scrollTop: 1460 } });
+      expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+      fireEvent.scroll(feed, { target: { scrollTop: 300 } });
+      wentTo.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Jump to latest' }));
+      expect(wentTo.mock.contexts).toEqual([feed]);
+      expect(wentTo.mock.calls).toEqual([[{ top: 2000, behavior: 'smooth' }]]);
+      expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+    } finally {
+      high.mockRestore();
+      shown.mockRestore();
+    }
+  });
+
   it('says the message looked for is no longer there when it is not in the room', async () => {
     useSoughtStore.getState().look({ conversationId: 'channel-p1', messageId: 'gone' });
     holds([said('m1', 'morning')]);

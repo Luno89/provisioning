@@ -24,6 +24,17 @@ export function keepStatus(dir: string, status: RunStatus): void {
 
 export const dropStatus = (dir: string, pid: number): void => rmSync(join(dir, `${pid}.json`), { force: true });
 
+const cutFile = (dir: string, run: string): string => join(dir, `cut-${run}`);
+
+export function keepCut(dir: string, run: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(cutFile(dir, run), '');
+}
+
+export const dropCut = (dir: string, run: string): void => rmSync(cutFile(dir, run), { force: true });
+
+export const cutKept = (dir: string, run: string): boolean => existsSync(cutFile(dir, run));
+
 const ENDED_FILE = /^ended-(\d+)\.json$/;
 
 export function keepEnded(dir: string, status: RunStatus): void {

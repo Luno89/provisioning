@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import App from '../App';
 import { api } from '../api/client';
-import { disconnectShared, useShellStore } from '../features/platform';
+import { disconnectShared, useShellStore, useTypedText } from '../features/platform';
 import * as clustersApi from '../features/infrastructure/api/clusters';
 import * as infrastructureApi from '../features/infrastructure/api/infrastructure';
 import * as monitoringApi from '../features/monitoring/api/monitoring';
@@ -409,6 +409,22 @@ describe('signing out of a Koala', () => {
     expect(assign.mock.calls).toEqual([[END]]);
     expect(socket.disconnect).toHaveBeenCalled();
     expect(authApi.signInPlace).not.toHaveBeenCalled();
+  });
+
+  it('asks first when something typed is not saved, stays when they choose to, and signs out when they choose to leave it', async () => {
+    const typed = renderHook(() => useTypedText('the message you have not sent'));
+    show();
+    const signOut = await screen.findByRole('button', { name: 'Sign out' });
+    fireEvent.click(signOut);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('the message you have not sent');
+    fireEvent.click(screen.getByRole('button', { name: 'Stay and keep editing' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(authApi.logout).not.toHaveBeenCalled();
+    fireEvent.click(signOut);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    await waitFor(() => expect(assign.mock.calls).toEqual([[END]]));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    typed.unmount();
   });
 
   it('says it is signing out as soon as it is asked, and asks the server nothing more while the session ends', async () => {

@@ -1,12 +1,16 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { aliveNow, checkoutKey, isCheckoutKey, notOurs, RUN_VARIABLE, runFolder, runOwnedEnv, sweeps, thisProcess, vmFolderOf, whoseGoneRun } from './run.js';
+import { aliveNow, checkoutKey, isCheckoutKey, notOurs, RUN_VARIABLE, runFolder, runOwnedEnv, sweeps, TEST_SWEEP_ROOT_VARIABLE, thisProcess, vmFolderOf, whoseGoneRun } from './run.js';
 
 const errorCoded = (code: string): NodeJS.ErrnoException => Object.assign(new Error(code), { code });
 
 describe('what a program a test run starts carries of the run', () => {
   it('carries the run\'s stamp, and nothing else of the environment, so a sweep tells whose it is', () => {
     expect(runOwnedEnv({ [RUN_VARIABLE]: '12:34:/a/checkout', HOME: '/home/someone', PATH: '/bin' })).toEqual({ [RUN_VARIABLE]: '12:34:/a/checkout' });
+  });
+
+  it('carries the one place whose sweep may remove it, when its run was given one', () => {
+    expect(runOwnedEnv({ [RUN_VARIABLE]: '12:34:/a/checkout', [TEST_SWEEP_ROOT_VARIABLE]: '/a/place', HOME: '/home/someone' })).toEqual({ [RUN_VARIABLE]: '12:34:/a/checkout', [TEST_SWEEP_ROOT_VARIABLE]: '/a/place' });
   });
 
   it('carries no stamp when it is started outside a run', () => {

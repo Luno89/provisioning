@@ -1,4 +1,3 @@
-import type { HoldOpen } from '../store.js';
 import type { Database, DependencyRefusals, DependencyReporter, StopsNaming, Workflows } from '../../platform/index.js';
 import { keepPlatformWorkflowRunning, keepTrying, runOnce, type ClusterMetadata } from '../../platform/index.js';
 import type { ClusterAccess } from '../../infrastructure/index.js';
@@ -33,10 +32,9 @@ export interface InstanceFiles {
 }
 
 export interface InstanceFilesDeps {
-  db: Pick<Database, 'files'>;
-  holdOpen: HoldOpen;
+  db: Pick<Database, 'files' | 'projects'>;
   minio: MinioSettings;
-  workflows: () => Promise<Pick<Workflows, 'start'>>;
+  temporal: () => Promise<{ workflow: Pick<Workflows, 'start'> }>;
   engineTaskQueue: string;
   dataDir: string;
   dependencies: DependencyReporter;
@@ -45,10 +43,10 @@ export interface InstanceFilesDeps {
 export function storedFilesFor(deps: InstanceFilesDeps): InstanceFiles {
   const objects = minioObjectStore(deps.minio, undefined, deps.dependencies);
   const records = deps.db.files;
-  const storedFiles = new StoredFiles({ records, objects, commits: temporalStoredFileCommits(deps.workflows, deps.engineTaskQueue), room: roomOn(deps.dataDir) });
+  const storedFiles = new StoredFiles({ records, objects, commits: temporalStoredFileCommits(async () => (await deps.temporal()).workflow, deps.engineTaskQueue), room: roomOn(deps.dataDir) });
   return {
     storedFiles,
-    activities: createStoredFilesActivities({ records, objects, holdOpen: deps.holdOpen }),
+    activities: createStoredFilesActivities({ records, objects, holdOpen: (tx, projectId) => deps.db.projects.holdOpenIn(tx, projectId) }),
     fileService: new FileService({ files: storedFiles, shares: records }),
     artifacts: new ArtifactService({ files: storedFiles }),
   };
@@ -83,9 +81,9 @@ export function archiveOldFilesOnce(deps: ArchiveDeps): void {
   }, (message) => console.warn(message), (reason) => deps.refusals.refused('minio', `putting what people kept on their own MinIO apps in their Archive, which is tried again at the next start: ${reason}`));
 }
 
-export function keepStoredFilesSwept(deps: Pick<InstanceFilesDeps, 'workflows' | 'engineTaskQueue'> & { stopsNaming: StopsNaming }): void {
+export function keepStoredFilesSwept(deps: Pick<InstanceFilesDeps, 'temporal' | 'engineTaskQueue'> & { stopsNaming: StopsNaming }): void {
   keepPlatformWorkflowRunning({
-    start: async (options) => (await deps.workflows()).start(STORED_FILES_SWEEP_WORKFLOW, options),
+    start: async (options) => (await deps.temporal()).workflow.start(STORED_FILES_SWEEP_WORKFLOW, options),
     workflowId: STORED_FILES_SWEEP_ID,
     taskQueue: deps.engineTaskQueue,
     waiting: '[files] the daily sweep of stored files has not started yet',

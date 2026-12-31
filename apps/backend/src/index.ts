@@ -177,7 +177,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   await setUp.follow();
   const engineTaskQueue = QUEUES.engine;
   const tenantServices = settings.tenant;
-  const instanceFiles = tenantServices ? storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: tenantServices.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue, dataDir: settings.dataDir, dependencies }) : undefined;
+  const instanceFiles = tenantServices ? storedFilesFor({ db, minio: tenantServices.minio, temporal: getTemporalClient, engineTaskQueue, dataDir: settings.dataDir, dependencies }) : undefined;
   const tenant: express.Router = tenants ? (app as unknown as express.Router) : express.Router();
   const identity = new IdentityService(role, db);
   console.log(`🧭 Running as ${role.role}${role.instance ? ` (instance ${role.instance.id}, owned by ${role.instance.ownerId})` : ''}`);
@@ -292,7 +292,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   notPlacedApps.keepIn(workFailures);
 
   const engineStream = startEngineStream({ role, push, io, db, connection: settings, core: engine, models: modelService, notices, postNotice, workFailures, machineClusters, storedFiles: instanceFiles?.activities, dependencies, ownerRemovalToRoot: instanceReporter, stopsNaming });
-  if (instanceFiles) keepStoredFilesSwept({ workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue, stopsNaming });
+  if (instanceFiles) keepStoredFilesSwept({ temporal: getTemporalClient, engineTaskQueue, stopsNaming });
   if (instanceFiles && !settings.underTest) archiveOldFilesOnce({ db, storedFiles: instanceFiles.storedFiles, clusters: clusterService, refusals: dependencies });
 
   const security = new SecurityEvents({ db });
