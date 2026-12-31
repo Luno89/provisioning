@@ -1926,4 +1926,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A run of a live suite that failed before running any code proves nothing and disproves nothing: the coupling check leaves it out whenever the test has a proof that ran code, so it never hides a real pass. A failed run that did run code counts as before, a test whose only proof is an empty failure is still listed as failed, and a real pass still stops counting once the code it ran changes. Built on the branch fix/empty-failed-run-proves-nothing (1ccc871d4, 2026-12-28); not on main when this was decided.',
   },
+  {
+    id: 'test-then-fix-is-a-pattern-used-both-ways',
+    subject: 'Where the two-agent work (one writes the failing test, one fixes against it) lives',
+    terms: ['two agents', 'procedure', 'executor', 'stories', 'koala cli'],
+    words: [
+      { at: '2026-12-31T07:31', answering: 'Should the two-agent work be a procedure that a project\'s stories are worked by, rather than a run of its own?', text: 'I would do both, just like now I\'m asking you to run sub-agents and we are, but I would also want to be able to run them in a project as executors it should just be tool that we could use and swap in and out as a pattern' },
+    ],
+    reading: 'Both. The two-agent work is one procedure, a pattern: it can be started as a run of its own, as the coordinator starts sub-agents today, and it can be what works a project\'s stories, as their executor; which pattern works a project\'s stories can be swapped. One procedure serves both, never two copies. Not built when this was decided; it is piece 5 of docs/plans/koala-cli.md on the branch cli/1-fixes, whose question 3 this answers.',
+  },
 ];
