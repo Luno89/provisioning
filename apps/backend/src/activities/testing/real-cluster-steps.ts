@@ -11,7 +11,7 @@ import { mongoTarget } from '../../platform/lib/mongo-target.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import type { ClusterSteps } from '../cluster-steps.js';
 
-export function realClusterSteps(k3s: Pick<PrivateCluster, 'account'>, app: string): { access: ClusterAccess; steps: ClusterSteps } {
+export function realClusterSteps(k3s: Pick<PrivateCluster, 'account'>, app: string, chartSources?: string): { access: ClusterAccess; steps: ClusterSteps } {
   const access = new ClusterAccess({
     here: { koalaMachineId: 'dev1', root: false },
     folder: mkdtempSync(path.join(tmpdir(), `koala-${app.toLowerCase()}-`)),
@@ -19,12 +19,13 @@ export function realClusterSteps(k3s: Pick<PrivateCluster, 'account'>, app: stri
     streams: nodeStreams,
     tools: KUBE_TOOLS,
     serviceAccount: k3s.account,
+    chartSources,
   });
   return {
     access,
     steps: {
       access,
-      infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, testDataDir())),
+      infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, testDataDir(), chartSources)),
       gitea: new GiteaService('integration-key' as never, { none: `${app} is not built in Gitea` }, { dataDir: testDataDir() }),
       infisical: new InfisicalService('integration-key' as never, { none: `${app} keeps no secrets in Infisical` }, testDataDir()),
       database: { mongo: mongoTarget(process.env), dataKey: 'integration-key' },

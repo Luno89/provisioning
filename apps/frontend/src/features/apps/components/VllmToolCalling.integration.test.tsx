@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
+import { huggingFaceServing, QWEN3_8_27B_MXFP4, servedAs } from '../../../../../backend/src/infrastructure/testing/hugging-face-models'
 import { toolCallParsersOn } from '../../../test/backend/tool-calling'
 import { startBackend } from '../../../test/backend/site'
 import { toolCallParsersRouter } from '../../../../../backend/src/models/routes/tool-call-parsers'
@@ -11,6 +13,8 @@ import { infrastructureOf } from '../../../test/backend/infrastructure'
 import { outsideThisTier } from '../../../test/backend/outside'
 import type { AppExposureService } from '../../../../../backend/src/infrastructure/services/AppExposureService'
 import type { Cluster } from '../../infrastructure'
+
+interceptHttp(...huggingFaceServing(servedAs(QWEN3_8_27B_MXFP4, 'Qwen/Qwen3.6-27B')), http.all(/^http:\/\/127\.0\.0\.1:\d+\//, () => passthrough()))
 
 const backend = await startBackend(async (site) => {
   const { parsers } = await toolCallParsersOn(site, { 'Qwen/Qwen3.6-27B': { fixture: 'Qwen/Qwen3.6-27B' } })

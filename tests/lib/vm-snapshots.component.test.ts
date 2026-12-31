@@ -3,7 +3,7 @@ import { openSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { freshPlaces } from './fresh-places.js';
-import { snapshotReport, sweepSnapshots } from './vm-snapshots.js';
+import { snapshotReport, sweepSnapshots, sweepVmDisks } from './vm-snapshots.js';
 
 const aPlace = freshPlaces('vm-snapshots-');
 const [NOW, BEFORE] = ['a'.repeat(12), 'b'.repeat(12)];
@@ -66,6 +66,27 @@ describe('the sweep of the disks the VM suites start from', () => {
 
     expect(swept.removed).toEqual([]);
     expect(Object.fromEntries(swept.kept.map((one) => [one.file, one.why]))).toEqual({ [open]: expect.stringMatching(/^process \d+ \S+ has it open$/), [made]: `process ${process.pid} is making it` });
+  });
+
+  it('leaves every base image every checkout shares to the run that builds a newer one, and removes only what a killed build left', async () => {
+    const bases = ['root-base-0123456789abcdef.qcow2', 'root-base-fedcba9876543210.qcow2'];
+    const cache = aCache([...bases, 'root-base-00000000000000aa.qcow2.partial', 'AlmaLinux-10-GenericCloud.x86_64.qcow2']);
+
+    const swept = await sweepSnapshots(cache, NOW, false, true);
+
+    expect(swept.removed.map((one) => one.file)).toEqual(['root-base-00000000000000aa.qcow2.partial']);
+    expect(readdirSync(cache).sort()).toEqual([...bases, 'AlmaLinux-10-GenericCloud.x86_64.qcow2'].sort());
+    expect(swept.kept.filter((one) => bases.includes(one.file)).map((one) => one.why)).toEqual(bases.map(() => 'every checkout shares it, and the run that builds a newer one removes it once none would use it'));
+  });
+
+  it('sweeps the disks every checkout shares beside this checkout\'s own', async () => {
+    const own = aCache([`lab-root-${BEFORE}-${'1'.repeat(12)}.qcow2`, `lab-root-${NOW}-${'1'.repeat(12)}.qcow2`]);
+    const shared = aCache(['root-base-00000000000000aa.qcow2.partial', 'root-base-0123456789abcdef.qcow2', 'root-base-fedcba9876543210.qcow2']);
+
+    const swept = await sweepVmDisks(own, shared, NOW, true);
+
+    expect(swept.removed.map((one) => one.file)).toEqual([`lab-root-${BEFORE}-${'1'.repeat(12)}.qcow2`, 'root-base-00000000000000aa.qcow2.partial']);
+    expect(swept.kept.map((one) => one.file)).toEqual([`lab-root-${NOW}-${'1'.repeat(12)}.qcow2`, 'root-base-0123456789abcdef.qcow2', 'root-base-fedcba9876543210.qcow2']);
   });
 
   it('finds nothing where no VM suite ever ran', async () => {

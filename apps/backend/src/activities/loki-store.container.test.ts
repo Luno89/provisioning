@@ -7,6 +7,7 @@ import { waiting, untilFound, KUBE_TOOLS } from '@koala/provision';
 import { LOKI_STORE, LOKI_VALUES, LOGGING_NETWORK_POLICIES } from 'cdktf-infra/logging-values';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { ClusterAccess, startedMachine, type InfrastructureService, type Reach } from '../infrastructure/index.js';
+import { keptCharts, type KeptCharts } from '../infrastructure/testing/kept-charts.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
 import { untilRolledOut } from '../infrastructure/testing/rolled-out.js';
 import { installClusterMonitoring } from './cluster-monitoring.js';
@@ -25,10 +26,11 @@ const REFUSED_BY_STORE = /InvalidAccessKeyId|SignatureDoesNotMatch|AccessDenied|
 const BEFORE = {
   ...LOKI_VALUES,
   singleBinary: { replicas: LOKI_VALUES.singleBinary.replicas, resources: LOKI_VALUES.singleBinary.resources },
-  minio: { enabled: true },
+  minio: { enabled: true, environment: { MINIO_UPDATE: 'off' } },
 };
 
 let k3s: PrivateCluster;
+let charts: KeptCharts;
 let access: ClusterAccess;
 let reach: Reach;
 let folder: string;
@@ -96,7 +98,8 @@ const storeSignIn = async () => {
 beforeAll(async () => {
   k3s = await privateCluster(import.meta.filename);
   folder = mkdtempSync(join(tmpdir(), 'koala-loki-store-'));
-  access = new ClusterAccess({ here: { koalaMachineId: 'desk', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account });
+  charts = await keptCharts();
+  access = new ClusterAccess({ here: { koalaMachineId: 'desk', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account, chartSources: charts.url });
   reach = startedMachine('machine-desk', k3s.admin);
 
   await installLoki(BEFORE, 'install');
@@ -120,6 +123,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await charts?.close();
   await k3s?.stop();
 });
 

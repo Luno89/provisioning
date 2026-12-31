@@ -64,8 +64,8 @@ async function descendantsOf(roots: readonly number[]): Promise<string[]> {
   return rows.filter((row) => inTree.has(row.pid) && !roots.includes(row.pid)).map((row) => row.comm);
 }
 
-function aCaller(repo: string): { caller: Followed; ended: Promise<{ code: number; out: string; err: string }> } {
-  const caller = here.start({ command: 'bash', args: [join(repo, 'scripts', 'ci-tools.sh'), 'the-tool'], cwd: repo, env: { CI_TOOLS: join(repo, '.ci-tools') } });
+function aCaller(repo: string, kept = join(repo, 'kept')): { caller: Followed; ended: Promise<{ code: number; out: string; err: string }> } {
+  const caller = here.start({ command: 'bash', args: [join(repo, 'scripts', 'ci-tools.sh'), 'the-tool'], cwd: repo, env: { CI_TOOLS: join(repo, '.ci-tools'), CI_TOOLS_KEPT: kept } });
   return { caller, ended: caller.ended.then(({ code, stdout, stderr }) => ({ code, out: stdout.trim(), err: stderr })) };
 }
 
@@ -101,6 +101,26 @@ describe('fetching a pinned test tool', () => {
     expect(result.code).toBe(1);
     expect(result.err).toContain('the-tool 1.0.0 does not match its pinned checksum');
     expect(existsSync(join(repo, '.ci-tools', 'the-tool-1.0.0'))).toBe(false);
+  });
+
+  it('downloads it once for every checkout on this computer, and again only when what was kept is not the one pinned', async () => {
+    const server = await aServerHoldingTheFirstDownload();
+    server.release();
+    const kept = await mkdtemp(join(tmpdir(), 'ci-tools-kept-'));
+    cleanups.push(() => rm(kept, { recursive: true, force: true }));
+    for (const checkout of [await aRepoPinning(server.url), await aRepoPinning(server.url)]) {
+      const result = await aCaller(checkout, kept).ended;
+      expect(result, result.err).toMatchObject({ code: 0, out: join(checkout, '.ci-tools', 'the-tool') });
+      expect((await run(result.out, [])).stdout.trim()).toBe('the tool ran');
+    }
+    expect(server.requests()).toBe(1);
+
+    await writeFile(join(kept, createHash('sha256').update(TOOL).digest('hex')), 'cut off');
+    const third = await aRepoPinning(server.url);
+    const result = await aCaller(third, kept).ended;
+    expect(result, result.err).toMatchObject({ code: 0 });
+    expect((await run(result.out, [])).stdout.trim()).toBe('the tool ran');
+    expect(server.requests()).toBe(2);
   });
 
   it('downloads it once when several test files ask for it at the same time, and every one of them gets a tool that runs', async () => {

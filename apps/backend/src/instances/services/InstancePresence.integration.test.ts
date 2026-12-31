@@ -237,6 +237,7 @@ describe('an instance holding a connection to root', () => {
     expect((await watchOf(own.id))?.presence).toBe(true);
     expect((await watchOf(own.id))?.reach?.reachable).toBe(true);
     expect(first.client.view().reachable).toBe(true);
+    await until(() => toldPages.length > 0);
     expect(toldPages).toEqual(['person']);
 
     const stoppedAt = Date.now();

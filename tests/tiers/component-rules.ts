@@ -1,5 +1,6 @@
 import { inject } from 'vitest';
-import { guardLayer, type Target } from './guard.js';
+import type { Target } from './connect-target.js';
+import { guardLayer } from './guard.js';
 import { listenerIsOwn } from './own-processes.js';
 
 const REAL_THINGS = /^(kubectl|helm|docker|k3s|k3d|temporal.*)$/;

@@ -3,6 +3,7 @@ import { interceptorsOf, pollersOf, REFUSING_DELETING_WORK, untilPolling, watche
 import { describe, expect, it } from 'vitest';
 import { HOST_ACTIVITIES, hostWorkerSettingsFrom, QUEUES } from './platform/index.js';
 import { testAppSigningKey, testIdentityKey } from './platform/testing/keys.js';
+import './platform/testing/nothing-outside.js';
 import { workerWorld } from './platform/testing/worker-world.js';
 import { startHostWorker } from './worker-host.js';
 

@@ -5,6 +5,7 @@ import { bytes } from '@koala/provision';
 import { bootstrapInputsOf } from './bootstrap-inputs.js';
 import { lockHolder, readIfThere, running } from './file-lock.js';
 import { snapshotFilesKey } from './root-snapshot.js';
+import { VM_CACHE } from './vm-cache.js';
 import { holderUnder, ownProcesses } from './worktree-sweep.js';
 
 const DISK = /\.(qcow2|img)(\.partial)?$/;
@@ -21,7 +22,7 @@ const makerOf = (cache: string, file: string): number | undefined => {
   return lockHolder(readIfThere(join(cache, lock)), running);
 };
 
-export async function sweepSnapshots(cache: string, filesKey: string, dryRun: boolean): Promise<SweptSnapshots> {
+export async function sweepSnapshots(cache: string, filesKey: string, dryRun: boolean, shared = false): Promise<SweptSnapshots> {
   const swept: SweptSnapshots = { removed: [], kept: [] };
   if (!existsSync(cache)) return swept;
   const disks = readdirSync(cache).filter((file) => DISK.test(file)).sort().map((file) => ({ file, stat: statSync(join(cache, file)) }));
@@ -34,6 +35,7 @@ export async function sweepSnapshots(cache: string, filesKey: string, dryRun: bo
       if (maker !== undefined) return { keep: `process ${maker} is making it` };
       if (file.endsWith('.partial')) return { remove: 'what was making it was stopped before it was done' };
       if (root?.[1] === filesKey) return { keep: 'root bootstrapped from the files the head bootstraps from' };
+      if (shared && BASE.test(file)) return { keep: 'every checkout shares it, and the run that builds a newer one removes it once none would use it' };
       if (file === newestBase) return { keep: 'the newest base root is bootstrapped on' };
       if (!root && !BASE.test(file)) return { keep: 'it was downloaded' };
       const holder = holderUnder(open, join(cache, file));
@@ -52,6 +54,11 @@ export async function sweepSnapshots(cache: string, filesKey: string, dryRun: bo
   return swept;
 }
 
+export async function sweepVmDisks(own: string, shared: string, filesKey: string, dryRun: boolean): Promise<SweptSnapshots> {
+  const [here, everywhere] = [await sweepSnapshots(own, filesKey, dryRun), await sweepSnapshots(shared, filesKey, dryRun, true)];
+  return { removed: [...here.removed, ...everywhere.removed], kept: [...here.kept, ...everywhere.kept] };
+}
+
 export function snapshotReport(swept: SweptSnapshots, dryRun: boolean): string[] {
   const said = (one: VmDisk): string => `the VM disk ${one.file} (${bytes(one.size)}): ${one.why}`;
   return [
@@ -63,5 +70,5 @@ export function snapshotReport(swept: SweptSnapshots, dryRun: boolean): string[]
 
 export async function sweepSnapshotLines(repo: string, dryRun: boolean): Promise<string[]> {
   const head = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  return snapshotReport(await sweepSnapshots(join(repo, 'tests', '.vm-cache'), snapshotFilesKey(bootstrapInputsOf(repo, head)), dryRun), dryRun);
+  return snapshotReport(await sweepVmDisks(join(repo, 'tests', '.vm-cache'), VM_CACHE, snapshotFilesKey(bootstrapInputsOf(repo, head)), dryRun), dryRun);
 }

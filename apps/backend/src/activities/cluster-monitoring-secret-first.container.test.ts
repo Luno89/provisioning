@@ -7,6 +7,7 @@ import { waiting, untilFound, KUBE_TOOLS } from '@koala/provision';
 import { METRICS_CLIENT_SECRET, metricsClientManifest } from '@koala/engine-core/root-client';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { ClusterAccess, InfrastructureService, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
+import { keptCharts } from '../infrastructure/testing/kept-charts.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
 import { untilRolledOut } from '../infrastructure/testing/rolled-out.js';
 import { testDataDir } from '../platform/testing/data-dir.js';
@@ -54,16 +55,19 @@ interface Seen { authorization?: string; bytes?: number; refused?: string }
 
 interface FreshCluster { k3s: PrivateCluster; access: ClusterAccess; reach: Reach; infra: InfrastructureService }
 
+const charts = await keptCharts();
+afterAll(() => charts.close());
+
 async function freshCluster(file: string): Promise<FreshCluster> {
   const k3s = await privateCluster(file);
   const access = new ClusterAccess({
     here: { koalaMachineId: 'desk', root: false },
     folder: mkdtempSync(join(tmpdir(), 'koala-monitoring-')),
-    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
+    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account, chartSources: charts.url,
   });
   const dataDir = testDataDir();
   mkdirSync(dataDir, { recursive: true });
-  return { k3s, access, reach: startedMachine('machine-desk', k3s.admin), infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, dataDir)) };
+  return { k3s, access, reach: startedMachine('machine-desk', k3s.admin), infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, dataDir, charts.url)) };
 }
 
 const agentPutsItsSecret = async (access: ClusterAccess, reach: Reach, client: { clientId: string; clientSecret: string }) => {

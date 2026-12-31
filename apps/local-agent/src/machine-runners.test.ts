@@ -89,7 +89,7 @@ describe('installing a coding agent', () => {
   it('installs the pinned npm tarball into the folder it names, resolving what it needs as it was when it was released, and answers what npm printed', async () => {
     const processes = recordingProcesses(() => ({ stdout: 'added 12 packages\n', stderr: 'npm warn\n' }));
     expect(await systemInstallDeps(processes).npm('/codex-acp.tgz', '/into', '2026-11-16T21:59:03Z')).toBe('added 12 packages\nnpm warn\n');
-    expect(processes.ran[0]).toMatchObject({ command: 'npm', args: ['install', '--prefix', '/into', '--no-save', '--omit=dev', '--ignore-scripts', '--engine-strict', '--no-audit', '--no-fund', '--before=2026-11-16T21:59:03Z', '/codex-acp.tgz'] });
+    expect(processes.ran[0]).toMatchObject({ command: 'npm', args: ['install', '--prefix', '/into', '--no-save', '--omit=dev', '--ignore-scripts', '--engine-strict', '--no-audit', '--no-fund', '--no-update-notifier', '--before=2026-11-16T21:59:03Z', '/codex-acp.tgz'] });
   });
 });
 

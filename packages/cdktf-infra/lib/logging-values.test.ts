@@ -9,6 +9,12 @@ const pinned = `${store.source.replace(/:[^:/]+$/, "")}:${store.version}@sha256:
 
 const imageOf = (image: { repository: string; tag: string }) => `${image.repository}:${image.tag}`;
 
+describe("the Loki Koala installs", () => {
+  it("reports its use to nobody", () => {
+    expect(LOKI_VALUES.loki.analytics).toEqual({ reporting_enabled: false });
+  });
+});
+
 describe("the object store Loki keeps its chunks in", () => {
   it("runs the store build the pins file names, by its digest, for the store and the job that makes its buckets", () => {
     expect(store.sha256).toMatch(/^[0-9a-f]{64}$/);

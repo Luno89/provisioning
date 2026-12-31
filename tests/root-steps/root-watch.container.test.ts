@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import type { DisposableVm } from '../lib/disposable-vm.js';
+import { cachedImageForVm, hostFromVm } from '../lib/image-cache.js';
 import { auditLogged, SELINUX_DENIALS } from '../lib/release-lab.js';
 import { inStepVm, runStep, STEP_REPO, stepVm } from '../lib/root-steps.js';
 import { until, waiting } from '../lib/until.js';
@@ -57,7 +58,7 @@ describe('root watched for whoever gets in, on AlmaLinux with its real journal, 
   const told = async (what: string): Promise<number> => Number((await ran(`sudo sh -c 'cat ${WATCHED}/queue/* ${WATCHED}/sent/* 2>/dev/null | grep -cF -- "$1" || true' _ ${JSON.stringify(what)}`)).trim());
 
   beforeAll(async () => {
-    vm = await stepVm('step-root-watch');
+    vm = await stepVm('step-root-watch', { pullsImages: true });
     await ran([
       `sudo sh -c 'printf "MONGO_ROOT_PASSWORD=kept\\nDOMAIN=koala.example\\nAPP_DOMAIN=app.koala.example\\nACME_EMAIL=${OPERATOR}\\n" > ${STEP_REPO}/.env'`,
       `sudo mkdir -p ${STEP_REPO}/apps/backend ${MAILBOX}`,
@@ -69,7 +70,7 @@ describe('root watched for whoever gets in, on AlmaLinux with its real journal, 
       ...['nowrinkles', 'nowrinkles-workers'].map((unit) => `sudo mkdir -p /etc/systemd/system/${unit}.service.d && printf '[Service]\\nExecStart=\\nExecStart=/usr/bin/sleep infinity\\n' | sudo tee /etc/systemd/system/${unit}.service.d/test.conf >/dev/null`),
       `echo ${Buffer.from(MAILBOX_SERVER).toString('base64')} | base64 -d | sudo tee /usr/local/bin/mailbox.py >/dev/null`,
       'sudo systemd-run --quiet --unit=mailbox python3 /usr/local/bin/mailbox.py',
-      `sudo docker run -d --quiet --name nowrinkles-mail --network host -e MAIL_DOMAIN=koala.example -e MAIL_PORT=2525 -e 'MAIL_RELAYHOST=[127.0.0.1]:2626' ${MAIL_IMAGE}`,
+      `sudo docker run -d --quiet --name nowrinkles-mail --network host -e MAIL_DOMAIN=koala.example -e MAIL_PORT=2525 -e 'MAIL_RELAYHOST=[127.0.0.1]:2626' ${cachedImageForVm(MAIL_IMAGE, hostFromVm())}`,
     ].join(' && '));
   });
   afterAll(async () => { await vm?.destroy(); });

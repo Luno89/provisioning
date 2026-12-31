@@ -30,6 +30,9 @@ paths:
 - **A build or a run leaves behind only what Koala still uses or would have to download again**. Whatever new thing it makes and
   keeps on this computer gets its part in the one sweep (`tests/lib/leftovers-sweep.ts`), and its room is checked before, on the
   filesystem it really lands on.
+- **A test calls nothing outside this computer below the live suites**: a program's own reporting and version checks are switched
+  off, a download is kept in the account's own `~/.cache/koala` by its pinned version and checksum, and the few calls that prove an
+  outside service are named with why in `tests/tiers/outside-list.ts`.
 - **A run boots VMs only where their memory is there**, with swap not counted and what the VMs already running have yet to take
   taken off: each round, each suite run alone and each VM is refused first, naming the figures and the largest users. What a VM
   is given is named in `tests/lib/vm-memory.ts`, and a suite's total is their sum.

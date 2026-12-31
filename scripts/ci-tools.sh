@@ -11,7 +11,7 @@ pin() { node "${REPO}/scripts/pin.mjs" "$1"; }
 
 usage() {
   cat <<EOF >&2
-bash scripts/ci-tools.sh <tool>   fetches the pinned tool into .ci-tools/ when it is missing, checks its sha256, and prints its path
+bash scripts/ci-tools.sh <tool>   unpacks the pinned tool into .ci-tools/ when it is missing, downloading it once for this computer and checking its sha256, and prints its path
 tools: $(node "${REPO}/scripts/pin.mjs" --names)
 EOF
   exit 2
@@ -42,11 +42,21 @@ if usable && [ -f "$marker" ]; then
   exit 0
 fi
 
-download="$(mktemp "${TOOLS}/.download.XXXXXX")"
-trap 'rm -f "$download"' EXIT
-echo "fetching ${name} ${version}" >&2
-fetched "$url" "$download"
-echo "${sha}  ${download}" | sha256sum -c --quiet - || { echo "${name} ${version} does not match its pinned checksum" >&2; exit 1; }
+KEPT="${CI_TOOLS_KEPT:-$(getent passwd "$(id -u)" | cut -d: -f6)/.cache/koala/ci-tools}"
+mkdir -p "$KEPT"
+download="${KEPT}/${sha}"
+is_pinned() { echo "${sha}  $1" | sha256sum -c --status -; }
+exec 8>"${KEPT}/.${sha}.lock"
+flock 8
+if ! { [ -f "$download" ] && is_pinned "$download"; }; then
+  partial="$(mktemp "${KEPT}/.download.XXXXXX")"
+  trap 'rm -f "$partial"' EXIT
+  echo "fetching ${name} ${version}, kept in ${KEPT}" >&2
+  fetched "$url" "$partial"
+  is_pinned "$partial" || { echo "${name} ${version} does not match its pinned checksum" >&2; exit 1; }
+  mv "$partial" "$download"
+fi
+flock -u 8
 
 rm -rf "${TOOLS:?}/${name}" "${TOOLS}/${name}-"* "${TOOLS}/.${name}-"*
 case "$kind" in

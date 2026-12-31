@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
+import { locked } from './file-lock.js';
 import { hostFromVm } from './image-cache.js';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
@@ -23,19 +24,24 @@ export const releasePath = (version: string) => `/${version.replace(/\+/g, '%2B'
 
 const sha256Of = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-export async function cachedK3s(pin: K3sPin, dir = join(homedir(), '.cache', 'koala', 'k3s'), fetchK3s: (url: string) => Promise<Buffer> = async (url) => {
+export const k3sCache = (): string => join(userInfo().homedir, '.cache', 'koala', 'k3s');
+
+export async function cachedK3s(pin: K3sPin, dir = k3sCache(), fetchK3s: (url: string) => Promise<Buffer> = async (url) => {
+  console.log(`    fetching k3s ${pin.version}, kept in ${dir}`);
   const answer = await fetch(url);
   if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
   return Buffer.from(await answer.arrayBuffer());
 }): Promise<string> {
   const file = join(dir, pin.version, 'k3s');
-  if (existsSync(file) && sha256Of(readFileSync(file)) === pin.sha256) return file;
-  const bytes = await fetchK3s(`${UPSTREAM}${releasePath(pin.version)}`);
-  if (sha256Of(bytes) !== pin.sha256) throw new Error(`the k3s ${pin.version} downloaded is not the one dependencies.pins.json pins`);
   mkdirSync(join(dir, pin.version), { recursive: true });
-  writeFileSync(`${file}.part`, bytes);
-  renameSync(`${file}.part`, file);
-  return file;
+  return locked(`${file}.lock`, `k3s ${pin.version}`, async () => {
+    if (existsSync(file) && sha256Of(readFileSync(file)) === pin.sha256) return file;
+    const bytes = await fetchK3s(`${UPSTREAM}${releasePath(pin.version)}`);
+    if (sha256Of(bytes) !== pin.sha256) throw new Error(`the k3s ${pin.version} downloaded is not the one dependencies.pins.json pins`);
+    writeFileSync(`${file}.part`, bytes);
+    renameSync(`${file}.part`, file);
+    return file;
+  });
 }
 
 export interface K3sMirror { url: string; close(): Promise<void> }
