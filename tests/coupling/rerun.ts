@@ -6,8 +6,11 @@ import { STOP_AT_FIRST } from '../lib/at-once.js';
 import { thisRun } from '../tiers/run-stamp.js';
 import { projectOfTest, type Setup } from '../tiers/projects.js';
 import { gatherEnv, HASHED_PATHS, ROOT } from './artifacts.js';
-import { fileHashes, filesToRerun, gatherChange, rerunWithReaders, type Change, type FilesToRerun } from './impact.js';
+import type { Graph } from './graph.js';
+import { fileHashes, filesToRerun, gatherChange, rerunWithReaders, type Change, type FilesToRerun, type ShellReaders } from './impact.js';
 import { importersAmong, readIn as textIn, referencingIn } from '../lib/imports.js';
+import { isTierFile } from '../lib/owed.js';
+import { runsFrom } from '../lib/tdd-gate.js';
 import { builtGraph } from './repo-graph.js';
 import { STAGED } from './staged.js';
 import { providersIn, setupsFor } from './setups.js';
@@ -15,44 +18,67 @@ import { workspaceOf, WORKSPACES, type Workspace } from './workspaces.js';
 
 const TEST_FILE = /\.test\.(ts|tsx|mjs)$/;
 const REPO_TESTS = /^tests\/(lib|coupling|alignment|tiers)\/[^/]+\.test\.ts$/;
-const BACKEND = WORKSPACES.find((workspace) => workspace.name === 'backend')!;
 
 export const run = (command: string, args: string[], cwd = ROOT, env: NodeJS.ProcessEnv = process.env): boolean =>
   spawnSync(command, args, { cwd, env, stdio: 'inherit' }).status === 0;
 
-const readIn = (file: string): string | undefined => { try { return readFileSync(join(ROOT, file), 'utf8'); } catch { return undefined; } };
+export interface Checkout { root: string; workspaces: readonly Workspace[] }
 
-async function providersOf(workspace: Workspace): Promise<Map<string, string>> {
-  const table = join(ROOT, workspace.folder, 'vitest.setups.ts');
+const HERE: Checkout = { root: ROOT, workspaces: WORKSPACES };
+
+const readerIn = (root: string) => (file: string): string | undefined => { try { return readFileSync(join(root, file), 'utf8'); } catch { return undefined; } };
+
+async function providersOf(workspace: Workspace, root: string): Promise<Map<string, string>> {
+  const table = join(root, workspace.folder, 'vitest.setups.ts');
   if (!existsSync(table)) return new Map();
   const tables = await import(pathToFileURL(table).href) as Record<string, Record<string, Setup>>;
-  return providersIn(tables, workspace.folder, readIn);
+  return providersIn(tables, workspace.folder, readerIn(root));
 }
-
-const workspaceOfTest = (test: string): Workspace | undefined => (REPO_TESTS.test(test) ? BACKEND : workspaceOf(test));
 
 export const testFilesIn = (hashes: Readonly<Record<string, string>>): string[] =>
-  Object.keys(hashes).filter((file) => TEST_FILE.test(file) && workspaceOfTest(file) !== undefined);
+  Object.keys(hashes).filter((file) => TEST_FILE.test(file) && (REPO_TESTS.test(file) || workspaceOf(file) !== undefined));
 
-export function plannedRerun(change: Change, failed: readonly string[]): FilesToRerun {
-  const tests = testFilesIn(fileHashes(ROOT, HASHED_PATHS));
-  const gone = failed.filter((file) => !tests.includes(file));
-  if (gone.length > 0) return { full: true, because: `${gone.join(', ')}, which failed where the gather last ran, is no tier test file now` };
-  const shell = { referencing: referencingIn(ROOT), read: textIn(ROOT), importers: (helpers: readonly string[]) => importersAmong(ROOT, tests, helpers) };
-  return filesToRerun(rerunWithReaders(builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph, gatherChange(change), tests, shell), tests.length, failed);
+export interface Planning { graph: Graph; planned: string[]; tierFiles: string[]; shell: ShellReaders }
+
+export function planningHere(): Planning {
+  const hashes = fileHashes(ROOT, HASHED_PATHS);
+  const planned = testFilesIn(hashes);
+  return {
+    graph: builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph,
+    planned,
+    tierFiles: Object.keys(hashes).filter(isTierFile),
+    shell: { referencing: referencingIn(ROOT), read: textIn(ROOT), importers: (helpers) => importersAmong(ROOT, planned, helpers) },
+  };
 }
 
-export async function runKeepingProofs(tests: readonly string[], changed: ReadonlySet<string>): Promise<boolean> {
+export function plannedRerun(change: Change, failed: readonly string[]): FilesToRerun {
+  const { graph, planned, shell } = planningHere();
+  const gone = failed.filter((file) => !planned.includes(file));
+  if (gone.length > 0) return { full: true, because: `${gone.join(', ')}, which failed where the gather last ran, is no tier test file now` };
+  return filesToRerun(rerunWithReaders(graph, gatherChange(change), planned, shell), planned.length, failed);
+}
+
+function byWorkspace(tests: readonly string[], workspaces: readonly Workspace[]): Map<Workspace, string[]> {
+  const found = new Map<Workspace, string[]>(workspaces.map((workspace) => [workspace, []]));
+  for (const test of tests) {
+    const folder = runsFrom(test).workspace;
+    const own = workspaces.find((workspace) => workspace.folder === folder);
+    if (!own) throw new Error(`no workspace runs ${test}`);
+    found.get(own)!.push(test);
+  }
+  return found;
+}
+
+export async function runKeepingProofs(tests: readonly string[], changed: ReadonlySet<string>, { root, workspaces }: Checkout = HERE): Promise<boolean> {
   let passed = true;
-  for (const workspace of WORKSPACES) {
-    const mine = tests.filter((test) => workspaceOfTest(test) === workspace);
+  for (const [workspace, mine] of byWorkspace(tests, workspaces)) {
     if (mine.length === 0) continue;
-    const cwd = join(ROOT, workspace.folder);
+    const cwd = join(root, workspace.folder);
     const integration = mine.filter((test) => projectOfTest(test) !== 'unit');
-    const setups = setupsFor(integration, [], changed, { read: readIn, exists: (file) => existsSync(join(ROOT, file)), providers: await providersOf(workspace) });
+    const setups = setupsFor(integration, [], changed, { read: readerIn(root), exists: (file) => existsSync(join(root, file)), providers: await providersOf(workspace, root) });
     const projects = [...new Set(mine.map(projectOfTest))];
     if (integration.length > 0) console.log(`${workspace.name}: ${mine.length} test files, starting ${setups.length > 0 ? setups.join(', ') : 'none'} of its optional setups`);
-    const ok = run('npx', ['vitest', 'run', ...projects.flatMap((project) => ['--project', project]), ...mine.map((test) => relative(cwd, join(ROOT, test)))], cwd, { ...gatherEnv(process.env, STAGED, await thisRun(process.env)), KOALA_SETUPS: setups.join(',') });
+    const ok = run('npx', ['vitest', 'run', ...projects.flatMap((project) => ['--project', project]), ...mine.map((test) => relative(cwd, join(root, test)))], cwd, { ...gatherEnv(process.env, STAGED, await thisRun(process.env)), KOALA_SETUPS: setups.join(',') });
     passed &&= ok;
     if (!ok && process.env[STOP_AT_FIRST]) break;
   }

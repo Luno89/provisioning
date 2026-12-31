@@ -8,7 +8,7 @@ import { keepProofs } from '../coupling/proof-store.js';
 import type { KeptProof } from '../coupling/proofs.js';
 import { freshPlaces } from './fresh-places.js';
 import { pushedGates, writeRecord } from './gate-runs.js';
-import { shipPlanSince, soakPlanSince } from './gate-since.js';
+import { shipPlanSince, soakPlanSince, suitesReaching } from './gate-since.js';
 import { importersAmong, importsOf, referencingIn } from './imports.js';
 import { GATED_STEPS, pushRefusal, suiteFileOf, type StepPassed, type StepPlacing } from './gates.js';
 
@@ -208,6 +208,21 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
     expect(pushRefusal('refs/heads/main', pushedGates(repo, head))).toMatch(/npm run ship/);
     writeRecord(repo, { commit: head, checked: steps, shipped: { at: NOW.toISOString(), steps } });
     expect(pushRefusal('refs/heads/main', pushedGates(repo, head))).toBeUndefined();
+  });
+});
+
+describe('the live and VM suites a change reaches, wherever they last passed', () => {
+  it('are named with why, and with what their kept proof lacks where that is why, and none is for a change no suite runs', () => {
+    const { repo, base, proof } = aRepo();
+    keepProofs(proofStore(repo), [proof({})], repo);
+    const ran = suitesReaching(repo, base, ['apps/backend/src/ran.ts']);
+    expect(ran).toContainEqual({ suite: 'v1-live', because: `apps/backend/src/ran.ts, which it ran on ${base.slice(0, 12)}, changed` });
+    expect(ran).toContainEqual({ suite: 'mesh-live', because: 'apps/backend/src/ran.ts changed, and it keeps no proof of what it runs', noProof: 'it keeps no proof of what it runs' });
+    const never = suitesReaching(repo, base, ['apps/backend/src/never.ts']).map(({ suite }) => suite);
+    expect(never).toContain('mesh-live');
+    expect(never).not.toContain('v1-live');
+    expect(suitesReaching(repo, base, ['tests/lib/v1-helper.ts'])).toEqual([{ suite: 'v1-live', because: 'tests/lib/v1-helper.ts, which it runs, changed' }]);
+    expect(suitesReaching(repo, base, ['docs/a.md'])).toEqual([]);
   });
 });
 
