@@ -1,16 +1,21 @@
 import { dirname, join, normalize } from 'node:path';
 import ts from 'typescript';
 import type { Change } from './impact.js';
+import type { LineSpan } from './v2.js';
 
 export interface TestCodeWorld {
   files: readonly string[];
+  named: readonly string[];
   roots: readonly string[];
   known: readonly string[];
   read: (file: string) => string;
   resolve: (from: string, specifier: string) => string | undefined;
 }
 
-export interface TestCode { reaching: (changed: readonly string[], change?: Change) => string[] }
+export interface TestCode {
+  reaching: (changed: readonly string[], change?: Change) => string[];
+  using: (changed: readonly string[], change?: Change) => Change;
+}
 
 interface Piece { from: number; to: number; names: string[]; mentions: Set<string>; calledOnLoad: Set<string>; runsOnLoad: boolean; loads: string[] }
 interface Imported { from: number; to: number; file: string | undefined; names: Array<{ local: string; name: string }>; type: boolean }
@@ -71,6 +76,8 @@ function pieceOf(statement: ts.Statement, file: string, named: NamedFiles, loade
     const literal = textOf(node);
     if (literal !== undefined) for (const target of named(file, literal)) loads.add(target);
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+      const parts = (node.arguments ?? []).flatMap((one) => textOf(one) ?? []);
+      if (parts.length > 1) for (const target of named(file, parts.join('/'))) loads.add(target);
       let callee: ts.Expression = node.expression;
       const first = node.arguments?.[0];
       const imports = callee.kind === ts.SyntaxKind.ImportKeyword;
@@ -128,6 +135,7 @@ function shapeOf(file: string, world: TestCodeWorld, named: NamedFiles): Shape {
 
 function filesNamedBy(world: TestCodeWorld): NamedFiles {
   const every = new Set(world.files);
+  const byPath = new Set(world.named);
   const kept = new Set([...world.roots, ...world.known]);
   const byName = new Map<string, string[]>();
   const byFixture = new Map<string, string[]>();
@@ -141,7 +149,7 @@ function filesNamedBy(world: TestCodeWorld): NamedFiles {
     if (!CODE.test(literal)) return fixtures;
     const beside = normalize(join(dirname(from), literal));
     const same = byName.get(literal) ?? [];
-    const found = every.has(beside) ? [beside] : TEST.test(from) && every.has(literal) ? [literal] : same.length === 1 ? same : [];
+    const found = every.has(beside) ? [beside] : TEST.test(from) && every.has(literal) ? [literal] : same.length === 1 ? same : byPath.has(literal) ? [literal] : [];
     return [...fixtures, ...found].filter((file) => file !== from && !kept.has(file));
   };
 }
@@ -178,10 +186,12 @@ export function testCodeOf(world: TestCodeWorld): TestCode {
     for (const piece of shape.pieces) for (const target of piece.loads) put(starters, target, { file, piece });
   }
   const roots = new Set(world.roots);
+  const byPath = new Set(world.named);
   const loadingAny = world.roots.filter((file) => TEST.test(file) && shapes.get(file)?.loadsAny);
 
-  const reaching: TestCode['reaching'] = (changed, change) => {
+  const follow = (changed: readonly string[], change?: Change): { reached: Set<string>; used: Record<string, LineSpan[]> } => {
     const reached = new Set<string>();
+    const used: Record<string, LineSpan[]> = {};
     const pieces = new Set<Piece>();
     const loads = new Set<string>();
     const exportsSeen = new Set<string>();
@@ -215,6 +225,7 @@ export function testCodeOf(world: TestCodeWorld): TestCode {
       if (piece.runsOnLoad || (through === undefined ? piece.calledOnLoad.size > 0 : piece.calledOnLoad.has(through))) load(file);
       if (pieces.has(piece)) return;
       pieces.add(piece);
+      (used[file] ??= []).push([piece.from, piece.to]);
       touch(file);
       for (const name of piece.names) steps.push(() => takeName(file, name));
     };
@@ -243,10 +254,13 @@ export function testCodeOf(world: TestCodeWorld): TestCode {
         if (one.names === undefined) takeWhole(file);
         for (const { as } of one.names ?? []) takeExport(file, as);
       }
-      if (roots.has(file)) touch(file);
+      if (roots.has(file) || byPath.has(file)) touch(file);
     }
     for (let step = steps.pop(); step !== undefined; step = steps.pop()) step();
-    return [...new Set([...[...reached].filter((file) => roots.has(file)), ...(changed.length > 0 ? loadingAny : [])])].sort();
+    return { reached, used };
   };
-  return { reaching };
+  return {
+    reaching: (changed, change) => [...new Set([...[...follow(changed, change).reached].filter((file) => roots.has(file)), ...(changed.length > 0 ? loadingAny : [])])].sort(),
+    using: (changed, change) => ({ whole: [], lines: follow(changed, change).used, removedAfter: {} }),
+  };
 }

@@ -47,9 +47,9 @@ const resolve = (from: string, specifier: string): string | undefined => {
   return at in TEXTS ? at : undefined;
 };
 const known = [...new Set(CONFIGURED.flatMap(({ names }) => names))];
-const code = testCodeOf({ files: Object.keys(TEXTS), roots: [...new Set([...tests, ...known, ...CONFIGURED.map(({ config }) => config)])], known, read: (file) => TEXTS[file]!, resolve });
+const code = testCodeOf({ files: Object.keys(TEXTS), named: [], roots: [...new Set([...tests, ...known, ...CONFIGURED.map(({ config }) => config)])], known, read: (file) => TEXTS[file]!, resolve });
 const named: Record<string, string[]> = {};
-const shell: ShellReaders = { referencing: (literal) => named[literal] ?? [], read: (file) => TEXTS[file] ?? '', importers: code.reaching, configured: () => CONFIGURED };
+const shell: ShellReaders = { referencing: (literal) => named[literal] ?? [], read: (file) => TEXTS[file] ?? '', importers: code.reaching, using: code.using, configured: () => CONFIGURED };
 const SERVICE = 'apps/backend/src/Service.ts';
 const graph: Graph = {
   units: { service: unit('service', SERVICE, 'serve', { line: 1, ends: { line: 3, column: 1 } }), serves: unit('serves', 'apps/backend/src/Service.test.ts', '(anonymous)', { line: 1, ends: { line: 1, column: 9 }, inTest: true }) },
@@ -113,9 +113,9 @@ describe('which test files a change to test machinery reaches', () => {
     expect(answer).toMatchObject({ tests: [waiting, 'tests/tiers/room.test.ts'], why: { [waiting]: [{ by: 'itself' }], 'tests/tiers/room.test.ts': [{ changed: waiting, by: 'import' }] } });
   });
 
-  it('is full for a package.json or a tsconfig, whose reach no import says, and says why', () => {
-    expect(plan({ ...none, whole: ['package.json'] })).toEqual({ full: true, because: 'package.json, which decides the packages and commands every file it covers runs with, and no import says which' });
-    expect(plan({ ...none, whole: ['apps/backend/tsconfig.json'] })).toEqual({ full: true, because: 'apps/backend/tsconfig.json, which decides how every file it covers is resolved, and no import says which' });
+  it('is full for the root package.json or the tests\' tsconfig, whose reach no import says, and says why', () => {
+    expect(plan({ ...none, whole: ['package.json'] })).toEqual({ full: true, because: 'package.json, which decides the packages every workspace runs with, and no import says which' });
+    expect(plan({ ...none, whole: ['tests/tsconfig.json'] })).toEqual({ full: true, because: 'tests/tsconfig.json, which decides how the code of every workspace is resolved, and no import says which' });
   });
 
   it('reaches, for a file of a fixture folder that is no code, the tests that name the folder, its own package.json included', () => {

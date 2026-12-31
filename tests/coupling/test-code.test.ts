@@ -11,7 +11,7 @@ function reaching(texts: Record<string, string>, roots: readonly string[], known
     const at = specifier.startsWith('.') ? normalize(join(dirname(from), specifier)).replace(/\.js$/, '.ts') : specifier;
     return at in texts ? at : undefined;
   };
-  return testCodeOf({ files: Object.keys(texts), roots, known, read: (file) => texts[file]!, resolve }).reaching;
+  return testCodeOf({ files: Object.keys(texts), named: [], roots, known, read: (file) => texts[file]!, resolve }).reaching;
 }
 
 const HELPERS = {
@@ -97,6 +97,30 @@ describe('which test files run through a changed piece of test code', () => {
     const roots = ['tests/tiers/guard.ts', 'apps/a/vitest.config.ts'];
     expect(reaching(texts, roots, ['tests/tiers/guard.ts'])(['tests/tiers/guard.ts'])).toEqual(['tests/tiers/guard.ts']);
     expect(reaching(texts, roots, ['tests/tiers/guard.ts'])(['tests/tiers/projects.ts'], lines('tests/tiers/projects.ts', [2, 2]))).toEqual(['apps/a/vitest.config.ts']);
+  });
+
+  it('follows a product file a test names by its path from the root, whole or joined, whatever line of it changed', () => {
+    const texts = {
+      'apps/a/src/shape.ts': 'export interface Shape { at: string }\nexport const shape = 1;\n',
+      'tests/lib/whole.test.ts': "read('apps/a/src/shape.ts');\n",
+      'tests/lib/joined.test.ts': "read(join(ROOT, 'apps', 'a', 'src', 'shape.ts'));\n",
+      'tests/lib/other.test.ts': "read('shape.ts');\n",
+    };
+    const tests = ['tests/lib/joined.test.ts', 'tests/lib/other.test.ts', 'tests/lib/whole.test.ts'];
+    const { reaching: reach } = testCodeOf({ files: tests, named: Object.keys(texts), roots: tests, known: [], read: (file) => texts[file as keyof typeof texts], resolve: () => undefined });
+    expect(reach(['apps/a/src/shape.ts'], lines('apps/a/src/shape.ts', [1, 1]))).toEqual(['tests/lib/joined.test.ts', 'tests/lib/whole.test.ts']);
+  });
+
+  it('says which lines use a changed piece, through what hands it on', () => {
+    const texts: Record<string, string> = {
+      'apps/a/src/limits.ts': 'export const most = 1;\nexport const least = 2;\n',
+      'apps/a/src/index.ts': "export { most, least } from './limits.js';\n",
+      'apps/a/src/service.ts': "import { most, least } from './index.js';\nexport const top = () => most;\nexport const low = () => least;\n",
+      'tests/lib/service.test.ts': "import { top } from '../../apps/a/src/service.js';\ntop();\n",
+    };
+    const resolve = (from: string, specifier: string): string => normalize(join(dirname(from), specifier)).replace(/\.js$/, '.ts');
+    const { using } = testCodeOf({ files: [], named: [], roots: ['tests/lib/service.test.ts'], known: [], read: (file) => texts[file]!, resolve });
+    expect(using(['apps/a/src/limits.ts'], lines('apps/a/src/limits.ts', [2, 2]))).toEqual({ ...none, lines: { 'apps/a/src/limits.ts': [[2, 2]], 'apps/a/src/service.ts': [[3, 3]] } });
   });
 
   it('counts a test file that loads files by a path it works out as reached by any of them', () => {

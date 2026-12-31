@@ -3,7 +3,7 @@ import { scriptReaders, SHELL_SCRIPT } from '../lib/gates.js';
 import { aloneCommands, layerOf, ownTestsOf } from '../lib/owed.js';
 import { LAYER_BUDGET, type Tier } from '../lib/timings.js';
 import type { Graph } from './graph.js';
-import { gatherChange, pathsOf, rerunWithReaders, seenByEveryTest, type Change, type ShellReaders } from './impact.js';
+import { everyPathOf, gatherChange, rerunWithReaders, type Change, type ShellReaders } from './impact.js';
 
 export const USAGE = 'npm run test:reached -- [--since <ref>]';
 
@@ -14,7 +14,6 @@ const NAMED = 8;
 export interface ReachedAsked {
   graph: Graph;
   change: Change;
-  gone: readonly string[];
   planned: readonly string[];
   tierFiles: readonly string[];
   shell: ShellReaders;
@@ -27,7 +26,6 @@ export interface ReachedPlan {
   placed: { file: string; said: string }[];
   forcing: string[];
   layers: LayerReached[];
-  unheld: string[];
   suites: readonly SuiteReached[];
 }
 
@@ -39,7 +37,10 @@ export function sinceAsked(args: readonly string[]): { ref: string } | { refused
 
 function onlyOf(change: Change, file: string): Change {
   const at = <T>(all: Readonly<Record<string, T>>): Record<string, T> => (all[file] === undefined ? {} : { [file]: all[file] });
-  return { whole: change.whole.filter((path) => path === file), lines: at(change.lines), removedAfter: at(change.removedAfter) };
+  return {
+    whole: change.whole.filter((path) => path === file), lines: at(change.lines), removedAfter: at(change.removedAfter),
+    ...(change.gone?.includes(file) ? { gone: [file] } : {}), ...(change.scripts?.[file] ? { scripts: at(change.scripts) } : {}),
+  };
 }
 
 const files = (count: number): string => (count === 1 ? '1 test file' : `${count} test files`);
@@ -57,34 +58,32 @@ export function planReached(asked: ReachedAsked): ReachedPlan {
   const placed: ReachedPlan['placed'] = [];
   const forcing: string[] = [];
   const reached = new Set<string>();
-  const unheld = new Set<string>();
-  for (const file of pathsOf(change)) {
+  const gone = new Set(change.gone);
+  for (const file of everyPathOf(change)) {
     const read = gatherChange(onlyOf(change, file));
-    if (pathsOf(read).length === 0) {
+    if (everyPathOf(read).length === 0) {
       placed.push({ file, said: 'read by no tier test file' });
       continue;
     }
     const plan = rerunWithReaders(graph, read, planned, shell);
     if (plan.full) {
-      const because = seenByEveryTest(file) ? `${file}, which every test file runs under` : plan.because;
-      forcing.push(because);
-      placed.push({ file, said: `forces every test file: ${because}` });
+      forcing.push(plan.because);
+      placed.push({ file, said: `forces every test file: ${plan.because}` });
       continue;
     }
     const own = [...new Set([...plan.tests, ...runsByItself(file, asked)])].sort();
-    placed.push({ file, said: own.length === 0 ? 'no test file reaches it' : `reached by ${files(own.length)}: ${named(own)}` });
+    const by = own.length === 0 ? undefined : `reached by ${files(own.length)}: ${named(own)}`;
+    placed.push({ file, said: gone.has(file) ? `gone, and ${by ? `what still names it is ${by}` : 'no test file reaches what still names it'}` : by ?? 'no test file reaches it' });
     for (const test of own) reached.add(test);
-    for (const test of plan.unheld) unheld.add(test);
   }
-  for (const file of asked.gone) placed.push({ file, said: 'gone, and the plan places no deleted file: what still names it is found by the typecheck' });
   const all = [...new Set([...tierFiles, ...planned])].sort();
-  const running = new Set(forcing.length > 0 ? all : [...reached, ...unheld]);
+  const running = new Set(forcing.length > 0 ? all : reached);
   const layers = LAYERS.flatMap((layer): LayerReached[] => {
     const inLayer = all.filter((file) => layerOf(file) === layer);
     const mine = inLayer.filter((file) => running.has(file));
     return mine.length === 0 ? [] : [{ layer, files: mine, of: inLayer.length }];
   });
-  return { placed, forcing, layers, unheld: [...unheld].filter((file) => !reached.has(file)).sort(), suites: asked.suites };
+  return { placed, forcing, layers, suites: asked.suites };
 }
 
 function suitesSaid(suites: readonly SuiteReached[]): string[] {
@@ -105,7 +104,6 @@ export function reachedSaid(plan: ReachedPlan, since: string): string[] {
     ...(full ? [`every layer runs in full, since the plan cannot narrow ${plan.forcing.join('; ')}`] : []),
     ...(plan.layers.length === 0 ? ['no tier test file runs'] : ['what runs, each layer once the one before it passed:']),
     ...plan.layers.map(({ layer, files: own, of }) => `  ${layer}: ${full ? `all ${of}` : `${own.length} of ${of}`} files`),
-    ...(full || plan.unheld.length === 0 ? [] : [`  of these, ${files(plan.unheld.length)} the code graph does not hold, which the plan runs since references cannot place ${plan.unheld.length === 1 ? 'it' : 'them'}`]),
     ...suitesSaid(plan.suites),
   ];
 }

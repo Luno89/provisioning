@@ -57,7 +57,8 @@ paths:
   release and a commit's soaked mark, never a merge, until the audit and its code fix are committed. Never a rerun, a longer limit
   or fewer workers.
 - **Coupling** judges three kinds of call, each by its own proof, and judges only the implementation, never test code nor the
-  provider bindings CDKTF generates, while its plan of what a change reruns follows test code too, by import and by vitest config:
+  provider bindings CDKTF generates, while its plan of what a change reruns follows test code too, by import, by the paths it
+  names and by vitest config, so a test that lists the checkout is not reached by the files it lists:
   - *logic* inside a piece: run at unit;
   - *composition* across Koala's own pieces: both sides run as Koala's real code;
   - *dependency* into an outside service: every operation and failure mode it relies on, run against the real thing at the pinned

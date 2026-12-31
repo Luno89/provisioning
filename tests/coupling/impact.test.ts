@@ -59,9 +59,9 @@ describe('which tests a change can affect, found by references in the code', () 
       'update.sh': [UPDATE, LIB, TEST_HELPER, 'scripts/root-node/tests/update.bats'],
     };
     const read = (file: string): string => (file === UPDATE ? 'source "$HERE/root-ready.sh"\n' : "spawnSync('bash', ['scripts/root-node/update.sh']);\n");
-    const shell = { referencing: (literal: string) => named[literal] ?? [], read, importers:(helpers: readonly string[]) => (helpers.includes(TEST_HELPER) ? [LOADS] : []), configured: () => [] };
+    const shell = { referencing: (literal: string) => named[literal] ?? [], read, importers:(helpers: readonly string[]) => (helpers.includes(TEST_HELPER) ? [LOADS] : []), using: () => none, configured: () => [] };
     expect(rerunWithReaders(graph, { ...none, whole: [SCRIPT] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [] });
-    expect(rerunWithReaders(graph, { ...none, whole: [SCRIPT, LIB] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [UNHELD] });
+    expect(rerunWithReaders(graph, { ...none, whole: [SCRIPT, LIB] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [] });
     expect(rerunWithReaders(graph, { ...none, whole: ['scripts/root-node/bats-only.sh'] }, tests, { ...shell, referencing: (literal) => (literal === 'bats-only.sh' ? ['scripts/root-node/tests/bats-only.bats'] : []) })).toEqual({ full: false, tests: [], unheld: [] });
     expect(rerunWithReaders(graph, { ...none, whole: ['scripts/lonely.sh'] }, tests, shell)).toEqual({ full: true, because: 'scripts/lonely.sh, which no test runs' });
     expect(rerunWithReaders(graph, { ...none, whole: ['scripts/setup.sh'] }, tests, { ...shell, read: () => "spawnSync('bash', ['scripts/setup.sh']);\n", referencing: (literal) => (literal === 'setup.sh' ? ['apps/backend/vitest.config.ts', 'scripts/tests/setup.bats'] : []) })).toEqual({ full: true, because: 'scripts/setup.sh, which apps/backend/vitest.config.ts runs, a file the coupler\'s plan cannot follow' });
@@ -86,7 +86,7 @@ describe('which tests a change can affect, found by references in the code', () 
       'tests/lib/starts-dev.ts': "spawnSync('npm', ['run', 'dev']);\n",
     };
     const read = (file: string): string => texts[file] ?? '';
-    const shell = { referencing: (literal: string) => named[literal] ?? [], read, importers: (helpers: readonly string[]) => [...(helpers.includes('tests/lib/helpers.ts') ? [LOADS] : []), ...(helpers.includes('tests/lib/starts-dev.ts') ? [UNHELD] : [])], configured: () => [] };
+    const shell = { referencing: (literal: string) => named[literal] ?? [], read, importers: (helpers: readonly string[]) => [...(helpers.includes('tests/lib/helpers.ts') ? [LOADS] : []), ...(helpers.includes('tests/lib/starts-dev.ts') ? [UNHELD] : [])], using: () => none, configured: () => [] };
     expect(rerunWithReaders(graph, { ...none, whole: [TEMPLATE] }, tests, shell)).toEqual({ full: false, tests: [CALLS, OTHER, UNHELD].sort(), unheld: [] });
     expect(rerunWithReaders(graph, { ...none, whole: [TEMPLATE] }, tests, { ...shell, referencing: (literal: string) => (literal === 'release.yml' ? [] : named[literal] ?? []) })).toEqual({ full: false, tests: [CALLS, OTHER, UNHELD].sort(), unheld: [] });
     expect(rerunWithReaders(graph, lines('tests/lib/helpers.ts', [1, 1]), tests, shell)).toEqual({ full: false, tests: [LOADS], unheld: [], why: { [LOADS]: [{ changed: 'tests/lib/helpers.ts', by: 'import' }] } });
@@ -95,7 +95,7 @@ describe('which tests a change can affect, found by references in the code', () 
 
   it('runs again, for a changed live suite, only the tier test files that read every live suite, never the rest', () => {
     const named: Record<string, string[]> = { "'-live.ts'": [LOADS, 'tests/lib/gates.ts'], 'release-live.ts': [OTHER, 'package.json'], 'tests/release-live.ts': [OTHER, 'package.json'] };
-    const shell = { referencing: (literal: string) => named[literal] ?? [], read: () => '', importers: () => [CALLS], configured: () => [] };
+    const shell = { referencing: (literal: string) => named[literal] ?? [], read: () => '', importers: () => [CALLS], using: () => none, configured: () => [] };
     expect(rerunWithReaders(graph, lines('tests/release-live.ts', [3, 3]), tests, shell)).toEqual({ full: false, tests: [LOADS], unheld: [] });
   });
 
