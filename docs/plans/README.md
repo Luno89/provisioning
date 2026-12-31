@@ -59,6 +59,10 @@ that decided it; an item without one was planned and never put to the owner on i
 - **Two places that must agree are tied by an import, not by a string written twice.** `no-magic-strings.md`
   (`links-are-imports-not-magic-strings`). Today 18 kinds of link are strings, and about 25 tests read the whole checkout to hold
   them equal, which the plan of what a change reaches cannot follow.
+- **A worker is handed the tests that ran the functions it is changing.** `exact-tests-audit.md` is what was measured on
+  2026-12-31 and its proposal: two lists, the tests whose kept proofs ran the changed functions and the wider set that could reach
+  them. Today the plan follows calls only, which left out tests that ran the changed code in 8 of the last 10 merges, and the
+  integration layer has no guard and no definition in the rules; about 390 of its 508 files would pass the component guard.
 - **The test layers and the soak take less time.** `layer-times-audit.md` is what was measured on 2026-12-31 and the changes it
   ranks; none is built, and five of them wait on the owner.
 - **Koala's files move from MinIO to Garage.** `file-store.md` steps 2 to 7 (`file-store-maintained`). Today they are on MinIO's
