@@ -1935,4 +1935,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Both. The two-agent work is one procedure, a pattern: it can be started as a run of its own, as the coordinator starts sub-agents today, and it can be what works a project\'s stories, as their executor; which pattern works a project\'s stories can be swapped. One procedure serves both, never two copies. Not built when this was decided; it is piece 5 of docs/plans/koala-cli.md on the branch cli/1-fixes, whose question 3 this answers.',
   },
+  {
+    id: 'links-are-imports-not-magic-strings',
+    subject: 'Two places that must agree are tied by something the tools can follow, not by a string written twice',
+    terms: ['magic strings', 'string literals', 'whole-checkout tests', 'test plan', 'pins'],
+    words: [
+      { at: '2026-12-31T07:56', answering: 'Should tests that read the whole checkout declare it in their own file and always run at ship, with the graph branch merged only once the check that enforces the declaration exists?', text: 'we need a way to associate things like that accross, so string literals like that probably shouldn\'t be allowed, no magic strings, is that the only senario? This may no be a great example. But string literals is a very common issue and if you do some research I\'m sure there is a pattern we can addopt' },
+      { at: '2026-12-31T08:00', answering: 'The pattern as proposed: name the thing once and import it everywhere else, make the bare string a type error, have lint refuse the literal outside its home with a baseline that only shrinks, and have what still reads everything declare it; with the research and this repository\'s audit brought together as one proposal.', text: 'welp, I gotta go to bed, but you seem to understand, take your proposal and go ahead an run with it and get ship running and passed after our planned fixes are in, and you can push again after ship passes, we need to get the changes off this box' },
+    ],
+    reading: 'A link between two places (an image the code names and the pins file, a route and its caller, a name a workflow is started by) is carried by something the compiler, the graph and the test plan can follow, so a change to one side reaches the tests of the other; a string literal written in both places is not allowed to be that link. The owner asked for research into an established pattern and then told Claude to take its proposal and go ahead: name the thing once and import it, make the bare string a type error, lint refusing the literal outside its home with a baseline that only shrinks, and what must still read the whole checkout declaring it. Until that is built the tests that read the whole checkout always run at ship. The same night the owner asked for ship to be run and passed once the planned fixes are in, and main pushed after it passes, to get the changes off this computer. Not built when this was decided.',
+  },
 ];
