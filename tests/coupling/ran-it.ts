@@ -1,8 +1,7 @@
 import { ownTestsOf } from '../lib/owed.js';
-import { HASHED_PATHS, proofStore } from './artifacts.js';
+import { HASHED_PATHS } from './artifacts.js';
 import type { Graph } from './graph.js';
 import { everyPathOf, fileHashes, historyOf, linesNowIn, unitsReaching, type Change } from './impact.js';
-import { eachProof } from './proof-store.js';
 import { unitsNow, type InHistory, type KeptProof, type LinesNow } from './proofs.js';
 
 export interface Wanted { changed: ReadonlySet<string>; callers: ReadonlySet<string> }
@@ -46,8 +45,8 @@ export function ranIt(proofs: Iterable<KeptProof>, { changed, callers }: Wanted,
   return { functions, files, proven };
 }
 
-export function ranHere(root: string, graph: Graph, change: Change): RanIt {
+export function ranHere(root: string, graph: Graph, change: Change, proofs: Iterable<KeptProof>): RanIt {
   const wanted = wantedFor(graph, change);
   const { inHistory } = historyOf(root, [...wanted.changed]);
-  return ranIt(eachProof(proofStore(root)), wanted, { graph, now: fileHashes(root, HASHED_PATHS), inHistory, linesNow: linesNowIn(root) });
+  return ranIt(proofs, wanted, { graph, now: fileHashes(root, HASHED_PATHS), inHistory, linesNow: linesNowIn(root) });
 }

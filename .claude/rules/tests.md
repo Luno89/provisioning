@@ -60,7 +60,8 @@ paths:
   provider bindings CDKTF generates. Its plan of what a change reruns follows test code too, by import, by the paths it names and
   by vitest config. A test that reads the whole checkout is named in `tests/coupling/whole-checkout.ts` and always runs at ship,
   until the links it checks are imports. A worker's run (`npm run test:reached`) is planned from the kept proofs of what each test
-  file ran, and from the graph only for code no proof has run, always saying which; it never counts for ship. The three kinds:
+  file ran, and from the graph only for code no proof has run, always saying which; it never counts for ship. It asks the same judge as ship about the changed functions after each layer and
+  stops at a refusal no test still to run could clear. The three kinds:
   - *logic* inside a piece: run at unit;
   - *composition* across Koala's own pieces: both sides run as Koala's real code;
   - *dependency* into an outside service: every operation and failure mode it relies on, run against the real thing at the pinned

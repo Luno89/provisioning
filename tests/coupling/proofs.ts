@@ -64,36 +64,57 @@ export type InHistory = (file: string, hash: string) => boolean;
 
 export type Hashed = (file: string) => boolean;
 
-const ranBy = (proof: KeptProof, hashed: Hashed): Array<[string, string]> => Object.entries({ ...proof.files, ...proof.ran }).filter(([file]) => hashed(file));
+type Standing = 'current' | 'older' | 'ranNothing';
 
-const sidesOf = (proof: KeptProof, hashed: Hashed): Array<[string, string | undefined]> =>
-  [...(proof.test === STARTUP ? [] : [[proof.test, proof.testHash] as [string, string | undefined]]), ...ranBy(proof, hashed)];
+type Newest = Partial<Record<Standing, KeptProof>>;
 
-const ranNothing = (proof: KeptProof, hashed: Hashed): boolean => ranBy(proof, hashed).length === 0;
+export interface Choosing { add: (proof: KeptProof) => void; of: (test: string) => KeptProof | undefined; chosen: () => KeptProof[] }
 
-const fullyCurrent = (proof: KeptProof, now: Hashes, hashed: Hashed): boolean => !ranNothing(proof, hashed) && sidesOf(proof, hashed).every(([file, hash]) => now[file] === hash);
+export function choosingProofs(now: Hashes, inHistory: InHistory, everHeld: Hashed): Choosing {
+  const byTest = new Map<string, Newest>();
+  const standingOf = (proof: KeptProof): Standing | undefined => {
+    let current = true;
+    let ranAny = false;
+    const held = (file: string, hash: string | undefined): boolean => {
+      if (hash !== undefined && now[file] === hash) return true;
+      current = false;
+      return hash !== undefined && inHistory(file, hash);
+    };
+    if (proof.test !== STARTUP && (now[proof.test] === undefined || !held(proof.test, proof.testHash))) return undefined;
+    const ran = proof.ran ?? {};
+    for (const side of [ran, proof.files]) {
+      for (const file in side) {
+        if (side !== ran && ran[file] !== undefined) continue;
+        if (now[file] === undefined && !everHeld(file)) continue;
+        ranAny = true;
+        if (!held(file, side[file])) return undefined;
+      }
+    }
+    if (!ranAny) return 'ranNothing';
+    return current ? 'current' : 'older';
+  };
+  const chosenOf = ({ current, older, ranNothing }: Newest): KeptProof => {
+    const judged = current ?? older;
+    return ranNothing !== undefined && (judged === undefined || ranNothing.at > judged.at) ? ranNothing : judged!;
+  };
+  return {
+    add: (proof) => {
+      const standing = standingOf(proof);
+      if (standing === undefined) return;
+      const newest = byTest.get(proof.test) ?? {};
+      const best = newest[standing];
+      if (best === undefined || proof.at > best.at) newest[standing] = proof;
+      byTest.set(proof.test, newest);
+    },
+    of: (test) => { const newest = byTest.get(test); return newest && chosenOf(newest); },
+    chosen: () => [...byTest.keys()].sort().map((test) => chosenOf(byTest.get(test)!)),
+  };
+}
 
-const ofThisTree = (proof: KeptProof, now: Hashes, inHistory: InHistory, hashed: Hashed): boolean =>
-  (proof.test === STARTUP || now[proof.test] !== undefined)
-  && sidesOf(proof, hashed).every(([file, hash]) => hash !== undefined && (now[file] === hash || inHistory(file, hash)));
-
-const newestOf = (proofs: readonly KeptProof[]): KeptProof | undefined =>
-  proofs.reduce<KeptProof | undefined>((best, proof) => (best === undefined || proof.at > best.at ? proof : best), undefined);
-
-export function chosenProofs(kept: readonly KeptProof[], now: Hashes, inHistory: InHistory, everHeld: Hashed): KeptProof[] {
-  const hashed: Hashed = (file) => now[file] !== undefined || everHeld(file);
-  const byTest = new Map<string, KeptProof[]>();
-  for (const proof of kept) {
-    if (!ofThisTree(proof, now, inHistory, hashed)) continue;
-    byTest.set(proof.test, [...(byTest.get(proof.test) ?? []), proof]);
-  }
-  return [...byTest.keys()].sort().map((test) => {
-    const proofs = byTest.get(test)!;
-    const ofCode = proofs.filter((proof) => !ranNothing(proof, hashed));
-    const judged = newestOf(ofCode.filter((proof) => fullyCurrent(proof, now, hashed))) ?? newestOf(ofCode);
-    const endedSince = newestOf(proofs.filter((proof) => ranNothing(proof, hashed) && (judged === undefined || proof.at > judged.at)));
-    return (endedSince ?? judged)!;
-  });
+export function chosenProofs(kept: Iterable<KeptProof>, now: Hashes, inHistory: InHistory, everHeld: Hashed): KeptProof[] {
+  const choosing = choosingProofs(now, inHistory, everHeld);
+  for (const proof of kept) choosing.add(proof);
+  return choosing.chosen();
 }
 
 export interface FromProofs { runs: Run[]; failed: string[] }

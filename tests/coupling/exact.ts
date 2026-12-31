@@ -12,7 +12,7 @@ export type Source = 'itself' | 'proofs' | 'graph';
 
 export interface Piece { said: string; by?: Source; tests: string[] }
 
-export interface Exact { pieces: Piece[]; smoked: string[][] }
+export interface Exact { pieces: Piece[]; smoked: string[][]; leftOut?: string[] }
 
 const NAMED = 8;
 const CODE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
@@ -128,10 +128,11 @@ function fromGraph(tests: readonly string[], since: string, asked: ExactAsked): 
       ...(whole.length > 0 ? [saying(`${since}, and the code graph names all ${whole.map(({ layer, inLayer }) => `${inLayer.length} ${layer}`).join(' and all ')} files, which are left to ship but for a smoke run`)] : []),
     ],
     smoked: whole.map(({ inLayer }) => inLayer),
+    leftOut: [...left],
   };
 }
 
-const together = (...all: readonly Exact[]): Exact => ({ pieces: all.flatMap(({ pieces }) => pieces), smoked: all.flatMap(({ smoked }) => smoked) });
+const together = (...all: readonly Exact[]): Exact => ({ pieces: all.flatMap(({ pieces }) => pieces), smoked: all.flatMap(({ smoked }) => smoked), leftOut: all.flatMap(({ leftOut }) => leftOut ?? []) });
 
 const NOTHING: Exact = { pieces: [], smoked: [] };
 
@@ -210,9 +211,9 @@ function ofProduct(file: string, units: readonly Unit[], change: Change, setup: 
 export function exactFor(file: string, change: Change, graphPlan: Rerun, asked: ExactAsked): Exact {
   if (everyPathOf(change).every((path) => path !== file)) throw new Error(`${file} is not in the change it is planned for`);
   if (change.gone?.includes(file)) {
-    const { pieces, smoked } = ofFile(file, 'ran it', 'no kept proof ran it', { under: [], loaded: [], direct: [] }, graphPlan, asked);
+    const { pieces, ...rest } = ofFile(file, 'ran it', 'no kept proof ran it', { under: [], loaded: [], direct: [] }, graphPlan, asked);
     const said = pieces.length > 0 ? pieces : [saying('no kept proof ran it, and no test file reaches what still names it')];
-    return { pieces: said.map((one) => ({ ...one, said: `gone, ${one.said}` })), smoked };
+    return { pieces: said.map((one) => ({ ...one, said: `gone, ${one.said}` })), ...rest };
   }
   if (decidesPackages(file, change)) {
     const run = graphPlan.full ? [...asked.tests] : graphPlan.tests;

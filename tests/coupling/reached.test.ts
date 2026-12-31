@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { Blocked } from '@koala/coupling';
 import type { Tier } from '../lib/timings.js';
 import { site, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
 import type { Change, ShellReaders } from './impact.js';
+import type { Refusals } from './judging.js';
 import type { Configured } from './test-configs.js';
-import { planReached, reachedSaid, runReached, sinceAsked, type ReachedAsked, type ReachedPlan, type ReachedWorld } from './reached.js';
+import { couldRun, planReached, reachedSaid, runReached, sinceAsked, type ReachedAsked, type ReachedPlan, type ReachedWorld } from './reached.js';
 
 const LIB = 'apps/backend/src/a/lib.ts';
 const LONE = 'apps/backend/src/a/lone.ts';
@@ -208,6 +210,7 @@ describe('what a change runs by the proofs kept of what test files ran', () => {
     const plan = planReached(asked({ planned: [...planned, BATS_RUNNER], change: { ...none, whole: [compose] }, usual: (test) => (test === OTHER ? 1 : 2), shell: { ...shell, referencing: (literal) => (literal === compose ? everyUnit : []) } }));
     expect(layersOf(plan)).toEqual([['unit', [OTHER], 4]]);
     expect(plan.beyond).toEqual([{ layer: 'unit', count: 3 }]);
+    expect(plan.leftOut).toEqual(everyUnit.filter((test) => test !== OTHER));
     expect(said(plan)).toContain(`${compose}: no kept proof ran any of it, and the code graph names all 4 unit files, which are left to ship but for a smoke run`);
   });
 
@@ -230,11 +233,29 @@ describe('what a change runs by the proofs kept of what test files ran', () => {
   });
 });
 
+describe('which tests still to run could run a changed function', () => {
+  const grown: Graph = { ...graph, units: { ...graph.units, caller: spans('caller', 'apps/backend/src/a/caller.ts', 'caller') }, edges: [...graph.edges, calls('caller', 'apps/backend/src/a/caller.ts', 'lib'), calls('other', OTHER, 'caller')] };
+  const plan = planReached(asked({ graph: grown, change: { ...none, whole: [ROOT_STEP], lines: { ...lines(LIB), ...lines(LONE) } }, ran: { functions: new Map([['lib', new Set([COMPONENT])]]), files: new Map(), proven: new Set(planned) } }));
+  const toRun = [UNIT, COMPONENT, OTHER, UNHELD, ROOT_STEP];
+  const could = (id: 'lib' | 'lone', tests = toRun) => couldRun(plan, grown, tests)(grown.units[id]!);
+
+  it('is those planned for its file, those whose own file changed, and those the code graph says reach it, which a changed caller may lead there', () => {
+    expect(could('lib')).toEqual([UNIT, COMPONENT, OTHER, ROOT_STEP]);
+    expect(could('lib', [UNHELD])).toEqual([]);
+  });
+
+  it('is every one where neither the plan nor the graph knows any that reaches it, so a function handed to a library is not called certain before the tests that may run it', () => {
+    expect(could('lone')).toEqual(toRun);
+    expect(could('lone', [])).toEqual([]);
+  });
+});
+
 describe('the run of what a change reaches', () => {
-  const ran = async (plan: ReachedPlan, failing?: Tier, named: string[] = []) => {
+  const NOTHING_JUDGED: Refusals = { judged: 0, blocking: [], certain: [] };
+  const ran = async (plan: ReachedPlan, failing?: Tier, named: string[] = [], judge: ReachedWorld['judge'] = () => NOTHING_JUDGED) => {
     const began: string[] = [];
     const told: string[] = [];
-    const world: ReachedWorld = { files: async (layer, files) => { began.push(`${layer}: ${files.join(' ')}`); return layer !== failing; }, failed: () => named, say: (line) => { told.push(line); } };
+    const world: ReachedWorld = { files: async (layer, files) => { began.push(`${layer}: ${files.join(' ')}`); return layer !== failing; }, failed: () => named, judge, say: (line) => { told.push(line); } };
     return { code: await runReached(plan, world), began, told: told.join('\n') };
   };
 
@@ -251,6 +272,65 @@ describe('the run of what a change reaches', () => {
   it('runs only the named files where the graph alone would run every file, and nothing when nothing is reached', async () => {
     expect((await ran(planReached(asked({ change: { ...none, lines: lines('package.json') } })))).began).toEqual([`unit: ${UNIT}`, `component: ${COMPONENT}`, `container: ${ROOT_STEP}`, `integration: ${INTEGRATION}`]);
     expect(await ran(planReached(asked({})))).toMatchObject({ code: 0, began: [] });
+  });
+
+  const LOGIC: Blocked = { id: 'lib', file: LIB, name: 'lib', line: 1, reason: 'runs only at component; its logic needs a unit test', clears: 'a unit test that runs it, what it calls faked in the same process' };
+  const LATE: Blocked = { id: 'lone', file: LONE, name: 'lone', line: 1, reason: 'no test runs it', clears: 'a test at any layer that runs it' };
+  const reaching = () => planReached(asked({ change: { ...none, lines: lines(LIB) } }));
+
+  it('says before anything runs that the coupler will judge the changed functions, and where the run then stops', () => {
+    expect(said(reaching())).toContain('the coupler judges the changed functions before the first layer and after each one, by the rules ship\'s coupling step refuses by, and the run stops at the first refusal no test still to run could clear');
+  });
+
+  it('asks the coupler before the first layer and after each one, naming what is still to run, and passes when nothing is refused at the end', async () => {
+    const toRun: string[][] = [];
+    const judge: ReachedWorld['judge'] = (tests) => { toRun.push([...tests]); return { judged: 2, blocking: tests.length > 0 ? [LATE] : [], certain: [] }; };
+    const { code, told } = await ran(reaching(), undefined, [], judge);
+    expect(code).toBe(0);
+    expect(toRun).toEqual([[UNIT, UNHELD, COMPONENT, INTEGRATION], [COMPONENT, INTEGRATION], [INTEGRATION], []]);
+    expect(told).toContain('the coupler: 1 of 2 changed functions passes, 1 waits on a test still to run');
+    expect(told).toContain('the coupler: 2 of 2 changed functions pass');
+  });
+
+  it('stops at the end of the layer that made a refusal certain, says it in the coupler\'s words with what clears it, and starts nothing more', async () => {
+    const judge: ReachedWorld['judge'] = (tests) => ({ judged: 2, blocking: [LOGIC, LATE], certain: tests.includes(UNIT) ? [] : [LOGIC] });
+    const { code, began, told } = await ran(reaching(), undefined, [], judge);
+    expect(code).toBe(1);
+    expect(began).toEqual([`unit: ${UNIT} ${UNHELD}`]);
+    expect(told).toContain('the coupler refuses what no test still to run could clear, as ship\'s coupling step would, so component, integration did not run:');
+    expect(told).toContain(`  ${LIB}:1 lib: runs only at component; its logic needs a unit test`);
+    expect(told).toContain('cleared by a unit test that runs it, what it calls faked in the same process');
+    expect(told).toContain(`npm run coupling:fn -- ${LIB}#lib --no-run`);
+    expect(told).not.toContain(LONE);
+  });
+
+  it('refuses before any test runs what no planned test could clear, also where the change reaches no test at all', async () => {
+    const judge: ReachedWorld['judge'] = () => ({ judged: 1, blocking: [LATE], certain: [LATE] });
+    expect(await ran(reaching(), undefined, [], judge)).toMatchObject({ code: 1, began: [] });
+    expect(await ran(planReached(asked({ change: { ...none, lines: lines(LONE) } })), undefined, [], judge)).toMatchObject({ code: 1, began: [] });
+  });
+
+  it('does not refuse at the end what a test left out of the plan could still clear, but names it as not settled here', async () => {
+    const plan = { ...reaching(), leftOut: [OTHER] };
+    const toRun: string[][] = [];
+    const judge: ReachedWorld['judge'] = (tests) => { toRun.push([...tests]); return { judged: 1, blocking: [LATE], certain: [] }; };
+    const { code, told } = await ran(plan, undefined, [], judge);
+    expect(code).toBe(0);
+    expect(toRun.at(-1)).toEqual([OTHER]);
+    expect(told).toContain('not settled here, since a test file left to ship could still clear it:');
+    expect(told).toContain(`  ${LONE}:1 lone: no test runs it`);
+  });
+
+  it('judges nothing after a layer that failed, and does not ask again when the coupler judges none of the change', async () => {
+    let asks = 0;
+    const counting = (judged: number): ReachedWorld['judge'] => () => { asks += 1; return { judged, blocking: [], certain: [] }; };
+    expect((await ran(reaching(), 'unit', [UNIT], counting(1))).code).toBe(1);
+    expect(asks).toBe(1);
+    asks = 0;
+    const { code, told } = await ran(reaching(), undefined, [], counting(0));
+    expect(code).toBe(0);
+    expect(asks).toBe(1);
+    expect(told).toContain('the coupler judges no function this change touches');
   });
 });
 

@@ -7,13 +7,10 @@ import { grants } from '../lib/baseline-growth.js';
 import { acceptedUntested } from './accepted.js';
 import { ROOT } from './artifacts.js';
 import { changeInCheckout } from './impact.js';
-import { judgeRepo } from './judging.js';
+import { changedIn, judgeRepo } from './judging.js';
 import { isService } from './v2.js';
 
-const { dependencyCalls, judged, learned, mutationRuns, tested } = judgeRepo(ROOT, () => {
-  const changedNow = changeInCheckout(ROOT);
-  return { lines: { changed: [...changedNow.whole], changedLines: changedNow.lines, removedAfter: changedNow.removedAfter } };
-}, (line) => console.log(line));
+const { dependencyCalls, judged, learned, mutationRuns, tested } = judgeRepo(ROOT, () => changedIn(changeInCheckout(ROOT)), (line) => console.log(line));
 const WEIGHTS = learned.weights;
 const args = process.argv.slice(2);
 const shown = Number(args.find((arg) => /^\d+$/.test(arg)) ?? 25);

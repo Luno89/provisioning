@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { judge } from '@koala/coupling';
 import { HELP, ran, SAVE, SAVE_CALLS_HELP, STORE, STORE_INSERTS, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
-import { blobHash, chosenProofs, foldRuns, linesAcross, runsFromProofs, type KeptProof, type StagedRun } from './proofs.js';
+import { blobHash, choosingProofs, chosenProofs, foldRuns, linesAcross, runsFromProofs, type KeptProof, type StagedRun } from './proofs.js';
 import { STARTUP } from './staged.js';
 import { codebaseOf } from './v2.js';
 
@@ -178,6 +178,25 @@ describe('a proof kept per edge, from any run of a test file', () => {
     delete startup.testHash;
 
     expect(chosenProofs([startup], NOW, IN_HISTORY, HASHED)).toEqual([startup]);
+  });
+
+  it('chooses the same from proofs read one at a time as from all at once, also when more come after it was asked, so a run just made is judged without reading the store again', () => {
+    const older = proof({ at: '2026-12-11T09:00:00.000Z', files: { [SAVE]: 'a8', [HELP]: 'b1' } });
+    const current = proof({ at: '2026-12-11T08:00:00.000Z' });
+    const ranNothing = proof({ at: '2026-12-11T10:00:00.000Z', passed: false, files: {}, ran: {}, links: [], units: [] });
+    const elsewhere = proof({ at: '2026-12-11T12:00:00.000Z', files: { [SAVE]: 'x7', [HELP]: 'b1' } });
+    const later = proof({ at: '2026-12-11T11:00:00.000Z', files: { [SAVE]: 'a9', [HELP]: 'b1' } });
+    const justRun = proof({ at: '2026-12-11T13:00:00.000Z' });
+    const choosing = choosingProofs(NOW, IN_HISTORY, HASHED);
+    const read: KeptProof[] = [];
+    for (const one of [older, current, ranNothing, elsewhere, later, justRun]) {
+      choosing.add(one);
+      read.push(one);
+      expect(choosing.chosen()).toEqual(chosenProofs(read, NOW, IN_HISTORY, HASHED));
+    }
+    expect(choosing.chosen()).toEqual([justRun]);
+    expect(choosing.of(SAVE_TEST)).toEqual(justRun);
+    expect(choosing.of(STORE_TEST)).toBeUndefined();
   });
 
   it('carries an expired proof\'s functions to where their first line moved in the file as it is now, so a function only a live suite ran is still known to have run', () => {
