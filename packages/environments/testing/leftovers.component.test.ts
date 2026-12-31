@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { localCommands, runSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
-import { RECORD, runFolderStep } from '../src/applied.js';
+import { APPLIED, appliedText, CHECKOUT_FILE, RECORD, runFolderStep } from '../src/applied.js';
 import { checkoutFolder, runFolder, runOf } from '../src/run.js';
 import { leftoversStep } from './leftovers.js';
 import { scratch } from './scratch.js';
 import { ended, makerGone, stillRunning, testRuns, type RunningRun } from './test-runs.js';
+import { fileRecord } from './world-test-steps.js';
 
 const ctx = { commands: localCommands(process.env) };
 const { folder } = scratch('koala-leftovers-', ctx);
@@ -121,6 +122,50 @@ describe('the sweep of what gone test runs left on this machine', () => {
     await sweep(root, ours);
     await runSteps([step], ctx, memoryReporter());
     expect(JSON.parse(await readFile(join(runFolder(us), RECORD), 'utf8'))).toEqual({ pid: us.pid, started: us.started });
+  });
+
+  it('takes the folder a power cut left with an empty record, saying why, whichever checkout runs next, and that checkout\'s own next run is then made', async () => {
+    const root = await folder();
+    const [ours, other] = [await folder(), await folder()];
+    const left = await makerGone(await runningIn(root, other));
+    await writeFile(join(runFolder(left.run), RECORD), '');
+    await writeFile(join(runFolder(left.run), APPLIED), '');
+    const why = 'its record was cut short, as by a power cut; its list of what it applied was cut short, as by a power cut, so only what it still names is known';
+    expect(await sweep(root, ours)).toContain(`removed the folder of gone test run ${left.run.pid} of ${other} (${why}): ${runFolder(left.run)}`);
+    expect(existsSync(runFolder(left.run))).toBe(false);
+    await runSteps([runFolderStep(await runOf(process.pid, root, other))], ctx, memoryReporter());
+  });
+
+  it('removes what a list with a cut last line still names, and a sweep that fails partway leaves a list the next one reads', async () => {
+    const root = await folder();
+    const ours = await folder();
+    const files = await folder();
+    const refuse = join(files, 'refuse');
+    await writeFile(refuse, 'not yet');
+    const [first, second] = [fileRecord(files, 'first', refuse), fileRecord(files, 'second')];
+    const left = await makerGone(await runningIn(root, ours));
+    for (const record of [first, second]) await writeFile(record.place.path ?? '', 'made by the gone run');
+    const list = join(runFolder(left.run), APPLIED);
+    await writeFile(list, `${appliedText([{ ...first, state: 'applied' }, { ...second, state: 'applied' }])}{"descr`);
+    await expect(sweep(root, ours)).rejects.toThrow('says not yet');
+    expect(existsSync(second.place.path ?? '')).toBe(false);
+    expect(await readFile(list, 'utf8')).not.toContain('{"descr{');
+    await rm(refuse);
+    await sweep(root, ours);
+    expect(existsSync(first.place.path ?? '')).toBe(false);
+    expect(existsSync(runFolder(left.run))).toBe(false);
+  });
+
+  it('never takes a checkout for gone because its name was cut short, and says the name was cut for the gone run it takes', async () => {
+    const root = await folder();
+    const [ours, other] = [await folder(), await folder()];
+    const left = await makerGone(await runningIn(root, other));
+    for (const cut of ['', other.slice(0, -4)]) {
+      await mkdir(runFolder(left.run), { recursive: true });
+      await writeFile(join(checkoutFolder(root, other), CHECKOUT_FILE), cut);
+      expect(await sweep(root, ours)).toContain(`removed the folder of gone test run ${left.run.pid} of a checkout whose name was cut short, as by a power cut: ${runFolder(left.run)}`);
+      expect(existsSync(checkoutFolder(root, other))).toBe(true);
+    }
   });
 
   it('takes a gone run whose checkout folder names no checkout, saying so', async () => {

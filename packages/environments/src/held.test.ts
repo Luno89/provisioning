@@ -56,6 +56,19 @@ describe('the test run whose folder holds a place', () => {
     expect(await runFolderHolding(join(run, 'inner', 'nested', 'db'))).toEqual({ pid: 32, started: 'later' });
   });
 
+  it('is a gone one, saying why, when its record was cut short and no process has the id its folder is named by', async () => {
+    const run = join(await folder(), '2000000000');
+    await mkdir(run);
+    await writeFile(join(run, RECORD), '');
+    expect(await runFolderHolding(join(run, 'mongo'))).toEqual({ pid: 2_000_000_000, gone: 'its record was cut short, as by a power cut' });
+  });
+
+  it('is refused when the record was cut short in a folder no run is named by, naming the folder and what to do', async () => {
+    const run = await folder();
+    await writeFile(join(run, RECORD), '{"pid":3');
+    await expect(runFolderHolding(join(run, 'mongo'))).rejects.toThrow(`the test run record in ${run} was cut short, as by a power cut, and the folder is not named by a run's process, so whose it is cannot be told: remove ${run} if no test run is using it`);
+  });
+
   it('is none when no folder above the place holds a run\'s record', async () => {
     expect(await runFolderHolding('/koala-held-in-no-run/mongo')).toBeUndefined();
   });
