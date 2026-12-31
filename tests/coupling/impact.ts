@@ -88,7 +88,7 @@ export function testsToRerun(graph: Graph, change: Change, tests: readonly strin
   return { full: false, tests: [...picked].sort(), unheld: tests.filter((test) => !byFile.has(test)).sort() };
 }
 
-export interface ShellReaders { referencing: (literal: string) => readonly string[]; read: (file: string) => string; importers: (helpers: readonly string[], change?: Change) => readonly string[]; using: (files: readonly string[], change?: Change) => Change; configured: () => readonly Configured[] }
+export interface ShellReaders { referencing: (literal: string) => readonly string[]; read: (file: string) => string; importers: (helpers: readonly string[], change?: Change) => readonly string[]; naming: (files: readonly string[]) => readonly string[]; using: (files: readonly string[], change?: Change) => Change; configured: () => readonly Configured[] }
 
 const BATS = /\.bats$/;
 const SHELL_FILE = /\.(sh|bats)$/;
@@ -162,7 +162,8 @@ function testsThrough(units: readonly string[], changed: Change | undefined, at:
   const reached: Change = { whole: [...whole], lines, removedAfter: changed?.removedAfter ?? {} };
   const held = new Set(reaching.map((unit) => unit.file));
   const importing = new Set(at.unheld.size > 0 ? at.shell.importers(pathsOf(reached), reached) : []);
-  return at.tests.filter((test) => (at.unheld.has(test) ? importing.has(test) : held.has(test)));
+  const naming = new Set(at.shell.naming(pathsOf(reached)));
+  return at.tests.filter((test) => naming.has(test) || (at.unheld.has(test) ? importing.has(test) : held.has(test)));
 }
 
 const unitsOf = (files: readonly string[], change: Change, at: Reading): string[] => files.flatMap((file) => changedUnitsIn(at.byFile.get(file) ?? [], file, change).map((unit) => unit.id));
@@ -367,7 +368,7 @@ export function rerunWithReaders(graph: Graph, change: Change, tests: readonly s
   return { full: false, tests: [...reached].sort(), unheld: [], ...(why.size > 0 ? { why: Object.fromEntries([...why].sort(([a], [b]) => a.localeCompare(b))) } : {}), ...(unreached.length > 0 ? { unreached } : {}) };
 }
 
-export type FilesToRerun = { full: true; because: string } | ({ full: false; files: string[]; of: number } & ReachedThrough);
+export type FilesToRerun = { full: true; because: string } | ({ full: false; files: string[]; of: number; wholeCheckout?: string[] } & ReachedThrough);
 
 export const filesToRerun = (plan: Rerun, of: number, failed: readonly string[]): FilesToRerun =>
   plan.full
@@ -376,7 +377,7 @@ export const filesToRerun = (plan: Rerun, of: number, failed: readonly string[])
 
 const SAID_BY = { itself: 'changed themselves', import: 'that import it', name: 'that name it' } as const;
 
-export function reachedSaid({ why = {}, unreached = [] }: ReachedThrough): string[] {
+export function reachedSaid({ why = {}, unreached = [], wholeCheckout = [] }: ReachedThrough & { wholeCheckout?: readonly string[] }): string[] {
   const counts = new Map<string, number>();
   for (const own of Object.values(why)) {
     for (const one of own) {
@@ -385,7 +386,11 @@ export function reachedSaid({ why = {}, unreached = [] }: ReachedThrough): strin
       counts.set(said, (counts.get(said) ?? 0) + 1);
     }
   }
-  return [...[...counts].map(([said, count]) => `  ${said}: ${count}`), ...unreached.map((file) => `  ${file}: no test file runs through it`)];
+  return [
+    ...[...counts].map(([said, count]) => `  ${said}: ${count}`),
+    ...unreached.map((file) => `  ${file}: no test file runs through it`),
+    ...(wholeCheckout.length > 0 ? [`  ${wholeCheckout.length} test files read the whole checkout, so any change runs them`] : []),
+  ];
 }
 
 const callersKnown = new WeakMap<Graph, Map<string, string[]>>();

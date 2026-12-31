@@ -18,6 +18,7 @@ export interface ReachedAsked {
   tierFiles: readonly string[];
   shell: ShellReaders;
   suites: readonly SuiteReached[];
+  wholeCheckout: readonly string[];
 }
 
 export interface LayerReached { layer: Tier; files: string[]; of: number }
@@ -27,6 +28,7 @@ export interface ReachedPlan {
   forcing: string[];
   layers: LayerReached[];
   suites: readonly SuiteReached[];
+  leftToShip: string[];
 }
 
 export function sinceAsked(args: readonly string[]): { ref: string } | { refused: string } {
@@ -83,7 +85,7 @@ export function planReached(asked: ReachedAsked): ReachedPlan {
     const mine = inLayer.filter((file) => running.has(file));
     return mine.length === 0 ? [] : [{ layer, files: mine, of: inLayer.length }];
   });
-  return { placed, forcing, layers, suites: asked.suites };
+  return { placed, forcing, layers, suites: asked.suites, leftToShip: asked.wholeCheckout.filter((test) => !running.has(test)) };
 }
 
 function suitesSaid(suites: readonly SuiteReached[]): string[] {
@@ -104,6 +106,7 @@ export function reachedSaid(plan: ReachedPlan, since: string): string[] {
     ...(full ? [`every layer runs in full, since the plan cannot narrow ${plan.forcing.join('; ')}`] : []),
     ...(plan.layers.length === 0 ? ['no tier test file runs'] : ['what runs, each layer once the one before it passed:']),
     ...plan.layers.map(({ layer, files: own, of }) => `  ${layer}: ${full ? `all ${of}` : `${own.length} of ${of}`} files`),
+    ...(plan.leftToShip.length === 0 ? [] : [plan.leftToShip.length === 1 ? '1 test file reads the whole checkout and is left to ship' : `${plan.leftToShip.length} test files read the whole checkout and are left to ship`]),
     ...suitesSaid(plan.suites),
   ];
 }

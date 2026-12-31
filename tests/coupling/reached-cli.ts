@@ -3,6 +3,7 @@ import { changeSince, everyPathOf } from './impact.js';
 import { planReached, reachedSaid, runReached, sinceAsked } from './reached.js';
 import { reachedWorld } from './reached-world.js';
 import { planningHere } from './rerun.js';
+import { wholeCheckoutIn } from './whole-checkout.js';
 import { suitesReaching } from '../lib/gate-since.js';
 import { binariesThere, startByHandHere } from '../tiers/failed-first.js';
 import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
@@ -17,7 +18,8 @@ async function reached(ref: string): Promise<number> {
     return 0;
   }
   say('placing the change on the code graph; a checkout without one builds it first, which takes minutes');
-  const plan = planReached({ ...planningHere(), change, suites: suitesReaching(ROOT, base, changed) });
+  const planning = planningHere();
+  const plan = planReached({ ...planning, change, suites: suitesReaching(ROOT, base, changed), wholeCheckout: wholeCheckoutIn(planning.planned) });
   for (const line of reachedSaid(plan, `${ref} (${base.slice(0, 12)})`)) say(line);
   if (plan.layers.length === 0) return 0;
   if (!binariesThere()) return 1;

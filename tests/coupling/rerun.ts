@@ -14,6 +14,7 @@ import { runsFrom } from '../lib/tdd-gate.js';
 import { builtGraph } from './repo-graph.js';
 import { STAGED } from './staged.js';
 import { providersIn, setupsFor } from './setups.js';
+import { changesCheckout, WHOLE_CHECKOUT, wholeCheckoutIn, type ReadsCheckout } from './whole-checkout.js';
 import { workspaceOf, WORKSPACES, type Workspace } from './workspaces.js';
 
 const TEST_FILE = /\.test\.(ts|tsx|mjs)$/;
@@ -51,12 +52,16 @@ export function planningHere(): Planning {
   };
 }
 
-export function plannedRerun(change: Change, failed: readonly string[]): FilesToRerun {
-  const { graph, planned, shell } = planningHere();
+export function rerunOver({ graph, planned, shell }: Planning, change: Change, failed: readonly string[], named: readonly ReadsCheckout[]): FilesToRerun {
+  const wholeCheckout = wholeCheckoutIn(planned, named);
   const gone = failed.filter((file) => !planned.includes(file));
   if (gone.length > 0) return { full: true, because: `${gone.join(', ')}, which failed where the gather last ran, is no tier test file now` };
-  return filesToRerun(rerunWithReaders(graph, gatherChange(change), planned, shell), planned.length, failed);
+  const plan = filesToRerun(rerunWithReaders(graph, gatherChange(change), planned, shell), planned.length, failed);
+  if (plan.full || !changesCheckout(change)) return plan;
+  return { ...plan, files: [...new Set([...plan.files, ...wholeCheckout])].sort(), wholeCheckout };
 }
+
+export const plannedRerun = (change: Change, failed: readonly string[]): FilesToRerun => rerunOver(planningHere(), change, failed, WHOLE_CHECKOUT);
 
 function byWorkspace(tests: readonly string[], workspaces: readonly Workspace[]): Map<Workspace, string[]> {
   const found = new Map<Workspace, string[]>(workspaces.map((workspace) => [workspace, []]));

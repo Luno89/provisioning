@@ -18,5 +18,5 @@ export function readersIn(root: string, files: readonly string[], tests: readonl
     const configs = configured().map(({ config }) => config);
     return testCodeOf({ files: files.filter((file) => TEST_CODE.test(file)), named: files.filter((file) => !TEST_CODE.test(file)), roots: [...new Set([...tests, ...known, ...configs])], known, read, resolve: resolverIn(root) });
   });
-  return { referencing: referencingIn(root), read, importers: (helpers, change) => code().reaching(helpers, change), using: (changed, change) => code().using(changed, change), configured };
+  return { referencing: referencingIn(root), read, importers: (helpers, change) => code().reaching(helpers, change), naming: (named) => code().naming(named), using: (changed, change) => code().using(changed, change), configured };
 }

@@ -14,10 +14,11 @@ export interface TestCodeWorld {
 
 export interface TestCode {
   reaching: (changed: readonly string[], change?: Change) => string[];
+  naming: (files: readonly string[]) => string[];
   using: (changed: readonly string[], change?: Change) => Change;
 }
 
-interface Piece { from: number; to: number; names: string[]; mentions: Set<string>; calledOnLoad: Set<string>; runsOnLoad: boolean; loads: string[] }
+interface Piece { from: number; to: number; names: string[]; mentions: Set<string>; calledOnLoad: Set<string>; runsOnLoad: boolean; loads: string[]; paths: string[] }
 interface Imported { from: number; to: number; file: string | undefined; names: Array<{ local: string; name: string }>; type: boolean }
 interface Again { from: number; to: number; file: string; names: Array<{ as: string; name: string }> | undefined }
 interface Shape { pieces: Piece[]; imports: Imported[]; again: Again[]; exports: Map<string, string[]>; loadsAny: boolean }
@@ -67,17 +68,18 @@ function pieceOf(statement: ts.Statement, file: string, named: NamedFiles, loade
   const mentions = new Set<string>();
   const calledOnLoad = new Set<string>();
   const loads = new Set<string>();
-  const visit = (node: ts.Node, hidden: ReadonlySet<string>, later: boolean): void => {
+  const paths = new Set<string>();
+  const visit =(node: ts.Node, hidden: ReadonlySet<string>, later: boolean): void => {
     if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
     if (ts.isIdentifier(node)) {
       if (!hidden.has(node.text) && !onlyNamed(node)) mentions.add(node.text);
       return;
     }
     const literal = textOf(node);
-    if (literal !== undefined) for (const target of named(file, literal)) loads.add(target);
+    if (literal !== undefined) for (const target of named(file, literal)) paths.add(target);
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const parts = (node.arguments ?? []).flatMap((one) => textOf(one) ?? []);
-      if (parts.length > 1) for (const target of named(file, parts.join('/'))) loads.add(target);
+      if (parts.length > 1) for (const target of named(file, parts.join('/'))) paths.add(target);
       let callee: ts.Expression = node.expression;
       const first = node.arguments?.[0];
       const imports = callee.kind === ts.SyntaxKind.ImportKeyword;
@@ -92,7 +94,7 @@ function pieceOf(statement: ts.Statement, file: string, named: NamedFiles, loade
     ts.forEachChild(node, (child) => visit(child, within, later || ts.isFunctionLike(node)));
   };
   visit(statement, new Set(), false);
-  return { names, mentions, calledOnLoad, loads: [...loads], runsOnLoad: names.length === 0 };
+  return { names, mentions, calledOnLoad, loads: [...new Set([...loads, ...paths])], paths: [...paths], runsOnLoad: names.length === 0 };
 }
 
 function shapeOf(file: string, world: TestCodeWorld, named: NamedFiles): Shape {
@@ -133,9 +135,15 @@ function shapeOf(file: string, world: TestCodeWorld, named: NamedFiles): Shape {
   return shape;
 }
 
+function foldersFrom(file: string): string[] {
+  const parts = dirname(file).split('/');
+  return [...parts.map((_, at) => parts.slice(0, parts.length - at).join('/')), '.'];
+}
+
 function filesNamedBy(world: TestCodeWorld): NamedFiles {
   const every = new Set(world.files);
   const byPath = new Set(world.named);
+  const held = (file: string): boolean => every.has(file) || byPath.has(file);
   const kept = new Set([...world.roots, ...world.known]);
   const byName = new Map<string, string[]>();
   const byFixture = new Map<string, string[]>();
@@ -147,9 +155,10 @@ function filesNamedBy(world: TestCodeWorld): NamedFiles {
   return (from, literal) => {
     const fixtures = literal.split('/').filter((part) => FIXTURE.test(part)).flatMap((part) => byFixture.get(part) ?? []);
     if (!CODE.test(literal)) return fixtures;
-    const beside = normalize(join(dirname(from), literal));
     const same = byName.get(literal) ?? [];
-    const found = every.has(beside) ? [beside] : TEST.test(from) && every.has(literal) ? [literal] : same.length === 1 ? same : byPath.has(literal) ? [literal] : [];
+    const folders = foldersFrom(from).slice(0, TEST.test(from) ? undefined : 1);
+    const nearest = folders.map((folder) => normalize(join(folder, literal))).find(TEST.test(from) || every.has(from) ? held : (file) => every.has(file));
+    const found = nearest !== undefined ? [nearest] : same.length === 1 ? same : byPath.has(literal) ? [literal] : [];
     return [...fixtures, ...found].filter((file) => file !== from && !kept.has(file));
   };
 }
@@ -189,7 +198,11 @@ export function testCodeOf(world: TestCodeWorld): TestCode {
   const byPath = new Set(world.named);
   const loadingAny = world.roots.filter((file) => TEST.test(file) && shapes.get(file)?.loadsAny);
 
-  const follow = (changed: readonly string[], change?: Change): { reached: Set<string>; used: Record<string, LineSpan[]> } => {
+  const namers = new Map<string, Array<{ file: string; piece: Piece }>>();
+  const testCode = new Set([...world.files, ...world.roots]);
+  for (const [file, shape] of shapes) if (testCode.has(file)) for (const piece of shape.pieces) for (const target of piece.paths) put(namers, target, { file, piece });
+
+  const follow = (changed: readonly string[], change?: Change, startingAt: ReadonlyArray<{ file: string; piece: Piece }> = []): { reached: Set<string>; used: Record<string, LineSpan[]> } => {
     const reached = new Set<string>();
     const used: Record<string, LineSpan[]> = {};
     const pieces = new Set<Piece>();
@@ -256,11 +269,13 @@ export function testCodeOf(world: TestCodeWorld): TestCode {
       }
       if (roots.has(file) || byPath.has(file)) touch(file);
     }
+    for (const { file, piece } of startingAt) takePiece(file, piece);
     for (let step = steps.pop(); step !== undefined; step = steps.pop()) step();
     return { reached, used };
   };
   return {
     reaching: (changed, change) => [...new Set([...[...follow(changed, change).reached].filter((file) => roots.has(file)), ...(changed.length > 0 ? loadingAny : [])])].sort(),
+    naming: (files) => [...follow([], undefined, files.flatMap((file) => namers.get(file) ?? [])).reached].filter((file) => roots.has(file)).sort(),
     using: (changed, change) => ({ whole: [], lines: follow(changed, change).used, removedAfter: {} }),
   };
 }

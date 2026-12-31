@@ -24,9 +24,9 @@ const graph: Graph = {
 };
 const none: Change = { whole: [], lines: {}, removedAfter: {} };
 const planned = [UNIT, COMPONENT, INTEGRATION, OTHER, UNHELD];
-const shell: ShellReaders = { referencing: () => [], read: () => '', importers: (files) => (files.includes(LIB) ? [UNHELD] : []), using: () => none, configured: () => [] };
+const shell: ShellReaders = { referencing: () => [], read: () => '', importers: (files) => (files.includes(LIB) ? [UNHELD] : []), naming: () => [], using: () => none, configured: () => [] };
 const asked = (more: Partial<ReachedAsked>): ReachedAsked => ({
-  graph, change: none, planned, tierFiles: [...planned, ROOT_STEP, BATS_RUNNER], suites: [], shell, ...more,
+  graph, change: none, planned, tierFiles: [...planned, ROOT_STEP, BATS_RUNNER], suites: [], shell, wholeCheckout: [], ...more,
 });
 const lines = (file: string): Change['lines'] => ({ [file]: [[2, 2]] });
 const layersOf = (plan: ReachedPlan) => plan.layers.map(({ layer, files, of }) => [layer, files, of]);
@@ -50,6 +50,17 @@ describe('what a worker\'s change reaches', () => {
     expect(told).toContain(`${LONE}: no test file reaches it`);
     expect(told).toContain('unit: 2 of 4 files');
     expect(told).toContain('component: 1 of 1 files');
+  });
+
+  it('does not hold the tests that read the whole checkout, and says in one line how many are left to ship, but for one the change reaches by itself', () => {
+    const wholeCheckout = [OTHER, INTEGRATION];
+    const elsewhere = planReached(asked({ wholeCheckout, change: { ...none, whole: ['docs/runbook.md'] } }));
+    expect(layersOf(elsewhere)).toEqual([]);
+    expect(said(elsewhere)).toContain('2 test files read the whole checkout and are left to ship');
+    const reaching = planReached(asked({ wholeCheckout, change: { ...none, lines: lines(LIB) } }));
+    expect(layersOf(reaching)).toEqual([['unit', [UNIT, UNHELD], 4], ['component', [COMPONENT], 1], ['integration', [INTEGRATION], 1]]);
+    expect(said(reaching)).toContain('1 test file reads the whole checkout and is left to ship');
+    expect(said(planReached(asked({ wholeCheckout, change: { ...none, lines: lines('package.json') } })))).not.toContain('left to ship');
   });
 
   it('always holds a changed test file, also one of a folder the plan leaves out, and the shell units for a script they run', () => {

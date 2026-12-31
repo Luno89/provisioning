@@ -49,7 +49,7 @@ const resolve = (from: string, specifier: string): string | undefined => {
 const known = [...new Set(CONFIGURED.flatMap(({ names }) => names))];
 const code = testCodeOf({ files: Object.keys(TEXTS), named: [], roots: [...new Set([...tests, ...known, ...CONFIGURED.map(({ config }) => config)])], known, read: (file) => TEXTS[file]!, resolve });
 const named: Record<string, string[]> = {};
-const shell: ShellReaders = { referencing: (literal) => named[literal] ?? [], read: (file) => TEXTS[file] ?? '', importers: code.reaching, using: code.using, configured: () => CONFIGURED };
+const shell: ShellReaders = { referencing: (literal) => named[literal] ?? [], read: (file) => TEXTS[file] ?? '', importers: code.reaching, naming: code.naming, using: code.using, configured: () => CONFIGURED };
 const SERVICE = 'apps/backend/src/Service.ts';
 const graph: Graph = {
   units: { service: unit('service', SERVICE, 'serve', { line: 1, ends: { line: 3, column: 1 } }), serves: unit('serves', 'apps/backend/src/Service.test.ts', '(anonymous)', { line: 1, ends: { line: 1, column: 9 }, inTest: true }) },

@@ -50,7 +50,7 @@ const resolve = (from: string, specifier: string): string | undefined => {
 const code = testCodeOf({ files: Object.keys(TEXTS).filter((file) => file.startsWith('tests/')), named: Object.keys(TEXTS), roots: tests, known: [], read, resolve });
 const shell: ShellReaders = {
   referencing: (literal) => Object.keys(TEXTS).filter((file) => TEXTS[file]!.includes(literal)),
-  read, importers: code.reaching, using: code.using, configured: () => [],
+  read, importers: code.reaching, naming: code.naming, using: code.using, configured: () => [],
 };
 const spans = (id: string, file: string, line: number, inTest = false) => unit(id, file, id, { line, ends: { line, column: 40 }, inTest });
 const calls = (from: string, file: string, to: string) => ({ from, site: site(file, 2), to: [to], through: 'call' as const });
@@ -78,6 +78,47 @@ describe('a test file the code graph does not hold', () => {
   it('runs for its own change, and for a document never', () => {
     expect(plan({ ...none, whole: [ALONE] })).toEqual(narrow([ALONE]));
     expect(plan({ ...none, whole: ['docs/plans/next.md', 'CLAUDE.md'] })).toEqual(narrow([]));
+  });
+});
+
+describe('a test that names a product file by its path', () => {
+  const ENTRY = 'apps/backend/src/entry.ts';
+  const DEEP = 'apps/backend/src/deep.ts';
+  const texts: Record<string, string> = {
+    [ENTRY]: "import { deep } from './deep.js';\nexport const start = () => deep();\n",
+    [DEEP]: 'export const deep = () => 1;\nexport const apart = () => 2;\n',
+    'apps/backend/testing/started.ts': "export const entry = join(import.meta.dirname, '../src/entry.ts');\nexport const other = 1;\n",
+    'apps/backend/src/beside.test.ts': "read(new URL('./entry.ts', import.meta.url));\n",
+    'apps/backend/src/area/up.test.ts': "read(join(here, '..', 'entry.ts'));\n",
+    'apps/backend/src/area/listed.test.ts': "for (const file of ['entry.ts']) read(join(here, '..', file));\n",
+    'apps/backend/src/area/started.integration.test.ts': "run(['--import', TSX, join(BACKEND, 'src/entry.ts')]);\n",
+    'apps/backend/src/helped.integration.test.ts': "import { entry } from '../testing/started.js';\nrun(entry);\n",
+    'apps/frontend/src/across.test.ts': "read('../../backend/src/entry.ts');\n",
+    'tests/lib/from-root.test.ts': "read('apps/backend/src/entry.ts');\n",
+    'apps/backend/src/mocks.test.ts': "vi.mock('./entry.js');\n",
+    'apps/backend/src/other-half.test.ts': "import { other } from '../testing/started.js';\nexpect(other);\n",
+    'apps/frontend/src/entry-name.test.ts': "expect(name).toBe('entry.ts');\n",
+  };
+  const all = Object.keys(texts).filter((file) => file.includes('.test.')).sort();
+  const naming = all.filter((file) => !/mocks|other-half|entry-name/.test(file));
+  const world = testCodeOf({
+    files: Object.keys(texts).filter((file) => file.includes('/testing/')), named: [ENTRY, DEEP], roots: all, known: [], read: (file) => texts[file]!,
+    resolve: (from, specifier) => { const at = normalize(join(dirname(from), specifier)).replace(/\.js$/, '.ts'); return at in texts ? at : undefined; },
+  });
+  const readers: ShellReaders = { referencing: () => [], read: (file) => texts[file]!, importers: world.reaching, naming: world.naming, using: world.using, configured: () => [] };
+  const product = { start: spans('start', ENTRY, 2), deep: spans('deep', DEEP, 1), apart: spans('apart', DEEP, 2) };
+  const inWorkspaces = Object.fromEntries(all.filter((file) => file.startsWith('apps/')).map((file) => [file, spans(file, file, 1, true)]));
+  const holding: Graph = { units: { ...product, ...inWorkspaces }, edges: [calls('start', ENTRY, 'deep')], unresolved: [], unmatched: [], records: [] };
+  const reached = (change: Change) => rerunWithReaders(holding, change, all, readers);
+
+  it('runs for that file\'s changes wherever the test lives and whichever folder above it the path is written from, itself or through a helper', () => {
+    expect(reached(line(ENTRY, 2))).toEqual(narrow(naming));
+    expect(reached({ ...none, whole: [ENTRY] })).toEqual(narrow(naming));
+  });
+
+  it('runs for what the named file runs through, and not for what it does not', () => {
+    expect(reached(line(DEEP, 1))).toEqual(narrow(naming));
+    expect(reached(line(DEEP, 2))).toEqual(narrow([]));
   });
 });
 
