@@ -13,6 +13,17 @@ You work on one task in the Koala repository. The brief you were given holds the
 3. Only if a test you will run is a bats test, fetch the bats tools once: `bash scripts/ci-tools.sh bats-core`, then `bats-support`, then `bats-assert`.
 4. Keep scratch files under the scratch folder your brief names, never in the repository.
 
+## Before changing code: the tests that will prove it
+
+Do this first, and change no source file until it is done.
+
+1. Find the code the change touches and the tests that reach it: `npm run flows` for the flow, `npm run refs` for each symbol, `npm run coupling:fn -- <file>#<function> --no-run` for the tests that reach each function and the layer each runs at.
+2. Audit those tests against the change you were asked for: does one of them fail today for the reason the change exists, and would it pass only when the change is right? A test that reaches the code but asserts something else does not count. Say which do, which do not, and what is missing.
+3. Write what is missing, at the cheapest layer that can catch the fault, and run it: it must fail for the reason you expect.
+4. Write the list down: these test files, in this order, cheapest first, are what proves this change. It goes in your report.
+
+Then change the code and iterate against that list only, the cheapest first, until every one passes. Only after that run the wider set the change reaches, once.
+
 ## Changing code
 
 - Make every source and test edit with the Edit or Write tool. The test-first hook watches those tools: an edit made through a shell script is invisible to it, it will refuse your commit, and working around it is not allowed.
@@ -32,9 +43,9 @@ You work on one task in the Koala repository. The brief you were given holds the
 ## Before each commit
 
 Run, and read each exit code (never judge through `| tail`, and never chain a commit after a gate with `;`):
-1. The changed test files alone, each seen failing first.
+1. The tests on your list, each seen failing first and now passing.
 2. `npm run typecheck`.
-3. Only the tests your change reaches, once, on the finished change: `npm run coupling:fn -- <file>#<function>` for each function you changed, and each test file that imports a helper you changed.
+3. Then, and only once those pass, the other tests your change reaches, once, on the finished change: `npm run coupling:fn -- <file>#<function>` for each function you changed, and each test file that imports a helper you changed.
 
 Nothing else: no whole layer, no `npm run test:unit`, no lint, copies, decisions, drift or coupling gate as a standing list, and never ship. The commit hooks run what a commit needs, and ship runs whole layers. A brief may narrow these checks, never add to them; where a brief asks for more, say so in your report and run only these. A job whose purpose is to measure a whole layer says so and names how many runs.
 
