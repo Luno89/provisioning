@@ -51,7 +51,7 @@ function changedUnitsIn(inFile: readonly Unit[], file: string, change: Change): 
   return outside ? [...inFile] : [...found];
 }
 
-const pathsOf = (change: Change): string[] => [...new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)])];
+export const pathsOf = (change: Change): string[] => [...new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)])];
 
 export function gatherChange(change: Change): Change {
   const read = new Set(readByGather(pathsOf(change)));
@@ -89,7 +89,7 @@ interface Reading { graph: Graph; tests: readonly string[]; byFile: ReadonlyMap<
 
 const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-const seenByEveryTest = (path: string): boolean => SEEN_BY_EVERY_TEST.some((pattern) => pattern.test(path));
+export const seenByEveryTest = (path: string): boolean => SEEN_BY_EVERY_TEST.some((pattern) => pattern.test(path));
 
 const VITEST_FILE = /(^|\/)vitest\.[^/]*\.ts$/;
 const TEST_WORLDS = /^packages\/environments\//;
@@ -270,10 +270,26 @@ export function reachedSaid({ why = {}, unreached = [] }: ReachedThrough): strin
   return [...[...counts].map(([said, count]) => `  ${said}: ${count}`), ...unreached.map((file) => `  ${file}: no test file runs through it`)];
 }
 
+const callersKnown = new WeakMap<Graph, Map<string, string[]>>();
+
+function callersIn(graph: Graph): Map<string, string[]> {
+  const known = callersKnown.get(graph);
+  if (known) return known;
+  const callers = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    for (const to of edge.to) {
+      const of = callers.get(to);
+      if (of) of.push(edge.from);
+      else callers.set(to, [edge.from]);
+    }
+  }
+  callersKnown.set(graph, callers);
+  return callers;
+}
+
 export function testsReaching(graph: Graph, from: readonly string[], tests: readonly string[]): string[] {
   const runnable = new Set(tests);
-  const callers = new Map<string, string[]>();
-  for (const edge of graph.edges) for (const to of edge.to) callers.set(to, [...(callers.get(to) ?? []), edge.from]);
+  const callers = callersIn(graph);
   const picked = new Set<string>();
   const seen = new Set<string>();
   const waiting = [...from];
@@ -337,12 +353,25 @@ export function linesNowIn(root: string): LinesNow {
 export const changeBetween = (root: string, base: string, head: string): Change =>
   changedLinesIn(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', base, head]));
 
+const lines = (text: string): string[] => text.split('\n').filter(Boolean);
+
+const notInGit = (root: string): string[] => lines(git(root, ['ls-files', '--others', '--exclude-standard']));
+
+export interface ChangeSince { base: string; change: Change; gone: string[] }
+
+export function changeSince(root: string, ref: string): ChangeSince {
+  const base = git(root, ['merge-base', 'HEAD', ref]).trim();
+  const named = (filter: string): string[] => lines(git(root, ['diff', '--name-only', '--no-renames', `--diff-filter=${filter}`, base]));
+  const diff = changedLinesIn(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', base]));
+  const withLines = new Set(pathsOf(diff));
+  const withoutLines = named('d').filter((path) => !withLines.has(path));
+  return { base, change: { ...diff, whole: [...new Set([...diff.whole, ...withoutLines, ...notInGit(root)])].sort() }, gone: named('D') };
+}
+
 export function changeInCheckout(root: string): Change {
-  const lines = (text: string): string[] => text.split('\n').filter(Boolean);
   const shipped = git(root, ['merge-base', 'HEAD', 'origin/main']).trim();
   const ancestry = spawnSync('git', ['merge-base', '--is-ancestor', JUDGED_FROM, shipped], { cwd: root, encoding: 'utf8' });
   if (ancestry.status !== 0 && ancestry.status !== 1) throw new Error(`git could not say whether ${JUDGED_FROM} is shipped: ${ancestry.stderr.trim()}`);
   const diff = changedLinesIn(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', changedBase({ shipped, startShipped: ancestry.status === 0 })]));
-  const untracked = lines(git(root, ['ls-files', '--others', '--exclude-standard']));
-  return { whole: [...new Set([...diff.whole, ...untracked])], lines: diff.lines, removedAfter: diff.removedAfter };
+  return { whole: [...new Set([...diff.whole, ...notInGit(root)])], lines: diff.lines, removedAfter: diff.removedAfter };
 }

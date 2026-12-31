@@ -5,7 +5,7 @@ import type { KeptProof } from '../coupling/proofs.js';
 import { changeBetween } from '../coupling/impact.js';
 import { plannedRerun } from '../coupling/rerun.js';
 import { codeCommitOf, git, readRecord } from './gate-runs.js';
-import { GATED_STEPS, isWhole, scopeOfStep, scriptReaders, SHELL_SCRIPT, SHIP_STEPS, stepBases, suiteFileOf, type Ancestor, type GateStep, type StepPlacing, type StepScope, type SuitePlacing } from './gates.js';
+import { GATED_STEPS, isWhole, scopeOfStep, scriptReaders, SHELL_SCRIPT, SHIP_STEPS, shortName, SOAK_STEPS, stepBases, suiteFileOf, type Ancestor, type GateStep, type StepPlacing, type StepScope, type SuitePlacing } from './gates.js';
 
 export type TierPlanner = (base: string, failed: readonly string[]) => NonNullable<StepPlacing['tiers']>;
 
@@ -35,23 +35,33 @@ function proofAt(suite: string, proofs: readonly KeptProof[], blobs: ReadonlyMap
 
 const GATHERING_SCRIPT = 'test:integration:coupled';
 
-function planned(repo: string, commit: string, steps: readonly GateStep[], tierPlan: TierPlanner | undefined): Record<string, StepScope> {
-  const bases = stepBases(steps, ancestorsOf(repo, codeCommitOf(repo, commit)));
+type Placer = (step: GateStep, base: string, changed: readonly string[]) => Pick<StepPlacing, 'changed' | 'shellReaders' | 'suite'>;
+
+function placerIn(repo: string, steps: readonly GateStep[]): Placer {
   const proofs = proofsIn(proofStore(repo), steps.flatMap((step) => suiteFileOf(step.script) ?? []));
-  const changedSince = new Map<string, string[]>();
   const blobsSince = new Map<string, Map<string, string>>();
-  const changed = (base: string): string[] => {
-    if (!changedSince.has(base)) changedSince.set(base, git(repo, ['diff', '--name-only', '--no-renames', base, commit]).split('\n').filter(Boolean));
-    return changedSince.get(base)!;
-  };
   const blobs = (base: string): Map<string, string> => {
     if (!blobsSince.has(base)) blobsSince.set(base, blobsAt(repo, base));
     return blobsSince.get(base)!;
   };
   const referencing = referencingIn(repo);
   const read = readIn(repo);
-  const readersOfScripts = (paths: readonly string[]): Record<string, readonly string[]> =>
-    Object.fromEntries(paths.filter((path) => SHELL_SCRIPT.test(path)).map((path) => [path, scriptReaders(path, referencing, read).readers]));
+  return (step, base, changed) => {
+    const file = suiteFileOf(step.script);
+    const suite: SuitePlacing | undefined = file === undefined ? undefined : { imports: importsOf(repo, file), proof: proofAt(file, proofs, blobs(base), base) };
+    const shellReaders = Object.fromEntries(changed.filter((path) => SHELL_SCRIPT.test(path)).map((path) => [path, scriptReaders(path, referencing, read).readers]));
+    return { changed, shellReaders, ...(suite ? { suite } : {}) };
+  };
+}
+
+function planned(repo: string, commit: string, steps: readonly GateStep[], tierPlan: TierPlanner | undefined): Record<string, StepScope> {
+  const bases = stepBases(steps, ancestorsOf(repo, codeCommitOf(repo, commit)));
+  const changedSince = new Map<string, string[]>();
+  const changed = (base: string): string[] => {
+    if (!changedSince.has(base)) changedSince.set(base, git(repo, ['diff', '--name-only', '--no-renames', base, commit]).split('\n').filter(Boolean));
+    return changedSince.get(base)!;
+  };
+  const placed = placerIn(repo, steps);
   const scopes: Record<string, StepScope> = {};
   for (const step of steps) {
     const found = bases[step.script]!;
@@ -60,13 +70,23 @@ function planned(repo: string, commit: string, steps: readonly GateStep[], tierP
       continue;
     }
     const base = found.base;
-    const file = suiteFileOf(step.script);
-    const suite: SuitePlacing | undefined = file === undefined ? undefined : { imports: importsOf(repo, file), proof: proofAt(file, proofs, blobs(base.commit), base.commit) };
     const tiers = tierPlan && step.script === GATHERING_SCRIPT ? tierPlan(base.commit, base.failedFiles ?? []) : undefined;
-    const paths = changed(base.commit);
-    scopes[step.script] = scopeOfStep(step, { base, changed: paths, shellReaders: readersOfScripts(paths), ...(tiers ? { tiers } : {}), ...(suite ? { suite } : {}) });
+    scopes[step.script] = scopeOfStep(step, { base, ...placed(step, base.commit, changed(base.commit)), ...(tiers ? { tiers } : {}) });
   }
   return scopes;
+}
+
+export interface SuiteReached { suite: string; because: string; noProof?: string }
+
+export function suitesReaching(repo: string, base: string, changed: readonly string[]): SuiteReached[] {
+  const placed = placerIn(repo, SOAK_STEPS);
+  return SOAK_STEPS.flatMap(({ neverCarried: _always, ...step }): SuiteReached[] => {
+    const placing = placed(step, base, changed);
+    const scope = scopeOfStep(step, { base: { commit: base, passedAt: undefined }, ...placing });
+    if (scope.ran !== 'full') return [];
+    const proof = placing.suite?.proof;
+    return [{ suite: shortName(step.script), because: scope.because, ...(proof && 'none' in proof && scope.because.endsWith(proof.none) ? { noProof: proof.none } : {}) }];
+  });
 }
 
 export const shipPlanSince = (repo: string, commit: string, tierPlan: TierPlanner): Record<string, StepScope> =>

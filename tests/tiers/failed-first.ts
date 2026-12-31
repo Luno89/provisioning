@@ -65,7 +65,7 @@ export const startLongRunHere = (what: string, asked: boolean, layers: readonly 
 export const startByHandHere = (what: string, layers?: readonly Tier[]): void =>
   startByHand({ what, asked: process.argv.includes(STOP_AT_FIRST_FLAG), layers, standing: () => standingIn(ROOT), rerun: rerunAlone(process.env), say: (line) => console.log(line) }, process.env);
 
-function binariesThere(): boolean {
+export function binariesThere(): boolean {
   const bin = join(ROOT, 'bin');
   if (existsSync(bin) && readdirSync(bin).length > 0) return true;
   return spawnSync('npm', ['run', 'setup:binaries', '--silent'], { cwd: ROOT, stdio: 'inherit' }).status === 0;
