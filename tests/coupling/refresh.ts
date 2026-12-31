@@ -1,5 +1,5 @@
 import { ROOT } from './artifacts.js';
-import { changeBetween, changeInCheckout } from './impact.js';
+import { changeBetween, changeInCheckout, reachedSaid } from './impact.js';
 import { plannedRerun, run, runKeepingProofs } from './rerun.js';
 import { startByHandHere } from '../tiers/failed-first.js';
 import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
@@ -25,6 +25,7 @@ if (planned.full) {
 } else {
   const changed = new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)]);
   console.log(`${changed.size} files changed since ${since ? since.slice(0, 12) : 'the last shipped commit'}; ${planned.files.length} of ${planned.of} test files run again: ${also.length > 0 ? `the ${also.length} that failed there, ` : ''}those its references reach, and those the code graph does not hold, which references cannot place`);
+  for (const line of reachedSaid(planned)) console.log(line);
   const passed = await runKeepingProofs(planned.files, changed);
   const judged = since ? true : judge();
   if (!judged || !passed) process.exitCode = 1;

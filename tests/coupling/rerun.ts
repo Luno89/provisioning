@@ -7,14 +7,14 @@ import { thisRun } from '../tiers/run-stamp.js';
 import { projectOfTest, type Setup } from '../tiers/projects.js';
 import { gatherEnv, HASHED_PATHS, ROOT } from './artifacts.js';
 import { fileHashes, filesToRerun, gatherChange, rerunWithReaders, type Change, type FilesToRerun } from './impact.js';
-import { importersAmong, readIn as textIn, referencingIn } from '../lib/imports.js';
+import { readersIn } from './plan-readers.js';
 import { builtGraph } from './repo-graph.js';
 import { STAGED } from './staged.js';
 import { providersIn, setupsFor } from './setups.js';
 import { workspaceOf, WORKSPACES, type Workspace } from './workspaces.js';
 
 const TEST_FILE = /\.test\.(ts|tsx|mjs)$/;
-const REPO_TESTS = /^tests\/(lib|coupling|alignment|tiers)\/[^/]+\.test\.ts$/;
+const REPO_TESTS = /^tests\/(lib|lint|coupling|copies|alignment|tiers|root-steps)\/[^/]+\.test\.ts$/;
 const BACKEND = WORKSPACES.find((workspace) => workspace.name === 'backend')!;
 
 export const run = (command: string, args: string[], cwd = ROOT, env: NodeJS.ProcessEnv = process.env): boolean =>
@@ -35,11 +35,11 @@ export const testFilesIn = (hashes: Readonly<Record<string, string>>): string[] 
   Object.keys(hashes).filter((file) => TEST_FILE.test(file) && workspaceOfTest(file) !== undefined);
 
 export function plannedRerun(change: Change, failed: readonly string[]): FilesToRerun {
-  const tests = testFilesIn(fileHashes(ROOT, HASHED_PATHS));
+  const hashes = fileHashes(ROOT, HASHED_PATHS);
+  const tests = testFilesIn(hashes);
   const gone = failed.filter((file) => !tests.includes(file));
   if (gone.length > 0) return { full: true, because: `${gone.join(', ')}, which failed where the gather last ran, is no tier test file now` };
-  const shell = { referencing: referencingIn(ROOT), read: textIn(ROOT), importers: (helpers: readonly string[]) => importersAmong(ROOT, tests, helpers) };
-  return filesToRerun(rerunWithReaders(builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph, gatherChange(change), tests, shell), tests.length, failed);
+  return filesToRerun(rerunWithReaders(builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph, gatherChange(change), tests, readersIn(ROOT, Object.keys(hashes), tests)), tests.length, failed);
 }
 
 export async function runKeepingProofs(tests: readonly string[], changed: ReadonlySet<string>): Promise<boolean> {
