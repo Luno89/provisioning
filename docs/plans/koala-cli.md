@@ -1,10 +1,10 @@
 # The Koala CLI: one download, the person's Koala in the terminal
 
-**Where it stands, 2026-12-30** (main at `2444fcdc8`): none of the CLI is on main, which has no `apps/cli`. Steps 1 to 3 are partly
-built on the branch `cli/1-fixes` (last commit `a63893380`, 2026-12-27), which no longer merges cleanly: the redesign and the sign-in
-work since touch the same files. Steps 4 to 7 are not started, and nothing of it has run on the dev stack. The owner has since settled
-where it lives, a program of its own, and asked for it to be audited and to take from the redesign what fits a terminal (register,
-`cli-is-its-own-program`, 2026-12-28); neither the audit nor that is done. Only the npm name is still open.
+**Where it stands, 2026-12-30**: none of the CLI is on main, which has no `apps/cli`. Steps 1 to 3 are partly built on the branch
+`cli/1-fixes`, which holds main as of `3640889f3`. Steps 4 to 7 are not started, and nothing of it has run on the dev stack. The owner
+settled where it lives, a program of its own, and asked for it to be audited and to take from the redesign what fits a terminal
+(register, `cli-is-its-own-program`, 2026-12-28). The sections below on what is built, what is left and the open questions hold the
+audit, the remaining work as pieces, and what waits on the owner.
 
 A plan for the owner's sign-off before code (CLAUDE.md rule 6). What is built, and where it departs from the design below, is
 under "Built so far"; the rest is not built. The register's entry is `koala-cli`
@@ -320,20 +320,30 @@ so it declares it and runs after the suite that provisions the shared model (CLA
 - Tests: the pipeline's own checks for the new artifacts; live, `release-live` proves a CLI from a published release signs in to
   a root from that release and completes `cli-live`'s core against it.
 
-## Built so far (2026-12-27)
+## Built so far (audited 2026-12-30, on `cli/1-fixes` with main merged in)
 
 What is built is on the branch `cli/1-fixes`, which is not merged: `main` holds this plan and none of the CLI's code.
 
 Steps 1 to 3 are built in part, and none is done: `cli-live` is not written and nothing here has run on the dev stack.
 
-- **Step 1**: `koala login` in a browser and with a code, `logout`, `whoami`. Both ways, root asks the person before the CLI gets
-  anything, naming the CLI, every time. The wait ends when they allow it, when they refuse it, or when they press Ctrl-C; a browser
-  that was only closed tells the terminal nothing, so the terminal shows the address again and how to stop. Left: `cli-live`.
-- **Step 2**: root answers the CLI's token, `koala use`, `koala machines`. Left: each machine's GPUs, cores and memory, which the
-  machine reports to its Koala and root does not hold; `cli-live`.
-- **Step 3**: the Koala token, the instance's bearer, `status`, `apps list`, `models list`. Left: sockets (`sessionOf` and
-  `SessionSockets` for a CLI), which no command before step 6 opens; the machines and the CLI's version beside the latest release
-  in `koala status`; `cli-live`.
+- **Step 1, partly built**: `koala login` in a browser and with a code, `logout`, `whoami` (`apps/cli/src/run.ts:37-42`; the public
+  client at `instances/lib/oidc.ts:150`, the code's pages at `RootProvider.ts:533`). Both ways, root asks the person before the CLI
+  gets anything, naming the CLI, every time. The wait ends when they allow it, when they refuse it, or when they press Ctrl-C; a
+  browser that was only closed tells the terminal nothing, so the terminal shows the address again and how to stop. Left: `cli-live`,
+  and the account's Security list, which main gained since: it is written only when a browser's sign-in is given a code
+  (`RootProvider.ts:685`), so a sign-in with a device code is not in it, and one through a browser is not named as the CLI's.
+- **Step 2, partly built**: root answers the CLI's token for the three routes its commands read (`RootProvider.ts:167`,
+  `instances/lib/cli-reaches.ts`), `koala use`, `koala machines`. Left: each machine's GPUs, cores and memory, which the machine
+  reports to its Koala and root does not hold; `cli-live`.
+- **Step 3, partly built**: the Koala token (`RootProvider.ts:273`), the instance's bearer (`instances/services/CliBearers.ts`,
+  `instances/wiring/sign-in.ts:98`), `status`, `apps list`, `models list`. Left: sockets, as `sessionOf` reads the cookie alone
+  (`platform/middleware/auth.ts:183`) and the bearer is a branch of its own in `requireAuth` (`:210`); the machines and the CLI's
+  version beside the latest release in `koala status`; `cli-live`.
+- **Steps 4, 5 and 6, not built**: the CLI only reads. `fromRoot` and `fromKoala` (`apps/cli/src/signed-in.ts:63`) send nothing.
+- **Step 7, partly built**: `apps/cli/scripts/bundle-cli.mjs` makes the one-file `koala`. Nothing publishes it, and there is no binary
+  per platform.
+- **Where it lives, settled**: a program of its own, `apps/cli`, as the register's `cli-is-its-own-program` says. The older entry
+  `koala-develops-itself` still says the machine agent's program, and is replaced on that point alone.
 
 Where it departs from the design above, for the owner to accept or turn down:
 
@@ -345,6 +355,61 @@ Where it departs from the design above, for the owner to accept or turn down:
 - At root the CLI reaches only the routes its commands read, and never as the operator, where section 1 adds no guard.
 - The settings file keeps no Koala token and no Koala address: the token is asked for each command and the address comes from root.
 - `koala logout` with root unreachable keeps the sign-in and says so, so it can be run again.
+
+## What is left
+
+Written 2026-12-30. The end it serves is the owner's, 2026-12-31: "I've wanted the cli so that we could setup a prodecure in koala to
+be able to do just that while calling you", where "that" is one agent finding the code and its tests and writing the failing test, then
+a second agent fixing the code against those tests.
+
+### What Koala already has for it
+
+- **Procedures**: listed and read (`GET /api/procedures`, `/api/procedures/:id`), saved with their versions (`PUT`), and started by the
+  owner with `POST /api/engine/runs { agent, message, procedure, modelId }` (`engine/routes/engine.ts:205`), which the Studio's Run
+  panel does. A collaborator's run takes no procedure: the field is dropped without a word (`:235`).
+- **Following a run**: `GET /api/turns/:id?after=` reads its log, the socket's `turn-log` pushes each entry, and
+  `features/engine/lib/turn-follower.ts` puts the two in order. `run.finished` is the end. What a run asks is answered with
+  `POST /api/engine/runs/:id/answer`, `/approve` and `/cancel`.
+- **A coding agent on a machine**: the External Agent step hands a task to Claude Code, Codex, Gemini, Antigravity or Goose on the
+  machine picked for the run (`machine:<machine>:<agent>` as its model). The step names its own agent and model, and what one step
+  said can be wired to the next as its task, so two agents in turn is one procedure with two of these steps.
+- **Work on a project**: `POST /api/trees/:id/epics`, `/api/branches/:id/stories` and `/api/trees/:id/run` add a story and have Koala
+  work it. Each story has its own worktree, checked out on the machine when an agent there does it, brought back merged and judged.
+
+### What is missing for it
+
+- The CLI can start nothing, open no socket and answer no question (pieces 1 to 4).
+- No procedure writes the failing test and then hands over: Koala ships none that does (piece 5).
+- A run started by itself cannot say which project or folder it works on. Sent to a machine, its agent gets that machine's whole
+  Koala folder, with no branch or worktree of its own. Only a project's stories have those, and a project's code is a repository in
+  Koala's own Gitea: nothing brings in a repository that is elsewhere, such as this one (questions 3 and 4).
+
+### The pieces
+
+Each is a branch from `cli/1-fixes`, once the pieces it depends on are in it. Piece 1 comes first so the rest do not meet: it gives each
+group of commands a file of its own, each with its list command. After it the files shared are `tests/coupling/flows.json`, where a
+piece adds its own entry, and nothing else but what a piece names. Paths are under `apps/cli/src` unless they say otherwise.
+
+| # | Piece | What a person can do afterwards | Files | Tests | Needs |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Every list, and commands that send | `koala procedures list`, `runs list`, `projects list`, `files list`, `chat list` beside the apps and models | `run.ts`, `signed-in.ts` (sending, and asking the person a question), `status.ts` split into new `commands/{apps,models,procedures,runs,projects,files,chat}.ts` | unit: `run.test.ts`, a test per group; integration: the lists as an owner and as a collaborator, against a real root and Koala (`instances/testing/cli-through-root.ts`) | none |
+| 2 | The CLI's live connection | Nothing by itself: a socket signed in with the CLI's token, ended by signing out | backend `platform/middleware/auth.ts` (one dispatch in `sessionOf`, the branch in `requireAuth` removed), `platform/middleware/socket-sign-in.ts`, `platform/lib/session-sockets.ts`; `features/engine/lib/turn-follower.ts` moved to `packages/engine-core` with its five users; new `live.ts` | unit: `auth.test.ts`, `socket-sign-in.test.ts`, the follower's; integration: `socket-sign-in.integration.test.ts`, a connection outliving its five-minute token by a fresh one, and cut when the person is signed out or taken off | none |
+| 3 | Follow a run | `koala runs follow <run>`: each step and what the agent says, to its end; answer or allow what it asks; `koala runs stop <run>` | `commands/runs.ts`, new `follow.ts` | unit: the lines and the exit code for each ending, and an ask left unanswered; integration: a real run asked, answered and finished | 1, 2 |
+| 4 | Start a procedure | `koala procedures show <id>` and `koala procedures run <id> "<what to do>" [--on <machine>/<agent>] [--model <model>]`, followed to its end; a collaborator is told it is the owner's to start | `commands/procedures.ts`; backend `engine/routes/engine.ts`, to refuse a collaborator's procedure instead of dropping it | unit: both, the refusal in `engine.test.ts`; integration: a run started by the CLI, its agent played by the scripted one | 1, 3 |
+| 5 | The two-agent procedure | Start "failing test, then fix" by its name | backend `extensions/grove/` if it works a project's stories (question 3), else a new `extensions/test-first/` listed in `extensions/installed.ts` | unit: the procedure checks clean, and goes to the second agent only once the new test was run and failed; integration: both agents scripted, in one workspace | questions 3 to 5; to be started from a terminal, 6 as a story, 4 as a run of its own |
+| 6 | Work a project | `koala projects create`, `koala projects ask <project> "<story>"`, `koala projects work <project>` and follow it, `koala invite <email> --project <name>` | `commands/projects.ts`, new `commands/invite.ts` | unit; component: the routes as a CLI principal, owner and collaborator | 1; to follow, 3 |
+| 7 | Apps | `koala apps deploy, stop, open, logs`; `koala models set-default` | `commands/apps.ts`, `commands/models.ts`, `status.ts` (the machines; piece 11 comes after) | unit; component: the routes as a CLI principal | 1; `logs`, 2 |
+| 8 | Files | `koala files get` and `put`, told the size and asked before it overwrites | `commands/files.ts` | unit; integration: a file there and back | 1 |
+| 9 | Chat | `koala chat "<words>"`, answered as it is written, and carried on by its id | `commands/chat.ts` | unit; component: a turn as a CLI principal | 1, 3 |
+| 10 | The CLI in the account's Security list | See in the browser that the CLI was signed in, whichever way | backend `instances/services/RootProvider.ts`, `accounts` sign-ins seen | unit: `RootProvider.test.ts`; integration: both ways of signing in | none |
+| 11 | Download it | `npm install -g`, or one checked file; `koala status` says its version beside the latest release | `apps/cli/scripts/`, `.github/workflows/release.yml`, `tests/release.ts`, `status.ts` | unit: the version line; the pipeline's own checks; live: `release-live` | 1, question 1 |
+| 12 | `cli-live` | Nothing new: the commands proven on the running dev stack | new `tests/cli-live.ts`, `tests/lib/gates.ts`, `package.json` | live | 4, then grows with 6 to 9 |
+
+**The order**: 1, 2 and 10 side by side; then 3, with 6, 7 (but `logs`) and 8 beside it; then 4 and 9 side by side; 5 once its questions are answered; 12 as
+soon as 4 is in; 11 last. The shortest way to the owner's purpose is 1 and 2, then 3, then 6 (a story) or 4 (a run of its own) as question 3
+is answered, with 5 beside it: 5 touches none of the CLI's files. The names of new commands and options are proposals.
+
+Machines with their GPUs, cores and memory in `koala status` (left of steps 2 and 3) belong to piece 7, read from the Koala.
 
 ## Leftovers to remove (named; removed in the step that replaces them)
 
@@ -366,6 +431,22 @@ off: "How this was made" says the owner had settled nothing about where the CLI 
    program (Recommended)" (register, `koala-develops-itself`). Section 6 here, signed off on 2026-12-23, makes it a program of its
    own, `apps/cli`. **Answered on 2026-12-28:** a program of its own (register, `cli-is-its-own-program`), which is this plan's
    design.
+3. **Is the two-agent work a story on a project, or a run of its own?** On 2026-11-19, asked "How should the loop be built in Koala's
+   procedures?", the owner answered "Grove, with a red-green-refactor task (Recommended)" (register, `koala-develops-itself`). On
+   2026-12-31 he asked for "a prodecure in koala". Our reading: both hold. It is a procedure that a project's stories are worked by, so
+   each piece of work keeps its worktree, its judge and its merge, and the CLI adds the story and follows it. A run of its own would
+   first need to be told which folder and branch it works in.
+4. **How does this repository get to Koala?** On 2026-11-19, asked "Which project should the red-green-refactor procedure work on first?",
+   the owner answered "This repo, through Koala (Recommended)" (same entry). Today a project's code is in Koala's own Gitea, and nothing
+   brings in a repository from outside. Our reading: push it once to a project's repository there, by hand, and work from that copy;
+   an import in the product is its own piece if it is wanted.
+5. **May the two steps run on different machines?** The register leaves it open (`work-goes-through-procedures`: "Not decided: whether a
+   procedure also switches the machine a step's commands run on"). Our reading: not needed for this. Both agents run on the one
+   machine picked for the run, each step naming its own agent and model.
+6. **What of the redesign belongs in a terminal?** The owner, 2026-12-28: "yeah the cli should be its own program, we should probably
+   audit it and try to replicate some of the ui redesign that fits". Our reading: the web's words and groups for things, and Home's list
+   of what waits for the person as `koala` with nothing after it (`GET /api/home` answers it). Rooms, designs and the board's drawing
+   stay in the browser.
 
 ## Later, pinned by the owner
 
