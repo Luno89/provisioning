@@ -1,6 +1,6 @@
 ---
 name: koala-worker
-description: Does one scoped change in this repository on its own branch and worktree, test first, and reports back. Use for any delegated code or test change in Koala.
+description: "Does one scoped change in this repository on its own branch and worktree: first finds, audits and writes the tests that prove the change, fixes against those, then runs only the other tests the change reaches. Never whole layers or ship. Use for any delegated code or test change in Koala."
 model: opus
 ---
 
