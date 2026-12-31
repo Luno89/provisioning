@@ -3,9 +3,8 @@ import { syncBuiltinESMExports } from 'node:module';
 import { basename } from 'node:path';
 import net from 'node:net';
 import { afterAll } from 'vitest';
+import { answeredByMsw, targetOf, where, type Target } from './connect-target.js';
 import { beforeEachCall } from './keep-real-properties.js';
-
-export interface Target { path?: string; host: string; port?: number }
 
 export interface Rules {
   layer: string;
@@ -14,18 +13,6 @@ export interface Rules {
   refusesConnection: (target: Target) => boolean;
   refusesListening: boolean;
 }
-
-export function targetOf(args: unknown[]): Target {
-  const [first, second] = Array.isArray(args[0]) ? args[0] : args;
-  if (typeof first === 'object' && first !== null) {
-    const options = first as { path?: string; host?: string; port?: number | string };
-    return { ...(options.path !== undefined ? { path: options.path } : {}), host: options.host ?? 'localhost', ...(options.port !== undefined ? { port: Number(options.port) } : {}) };
-  }
-  if (typeof first === 'string' && second === undefined) return { path: first, host: 'localhost' };
-  return { host: typeof second === 'string' ? second : 'localhost', port: Number(first) };
-}
-
-export const where = (target: Target): string => target.path ?? `${target.host}:${target.port ?? '?'}`;
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash']);
 
@@ -36,8 +23,6 @@ export function programOf(command: unknown, args: unknown): string {
   const script = args[args.indexOf('-c') + 1];
   return args.includes('-c') && typeof script === 'string' ? programOf(script, undefined) : name;
 }
-
-export const answeredByMsw = (socket: object): boolean => Object.getOwnPropertySymbols(socket).some((symbol) => symbol.description === 'kPatched');
 
 export function guardLayer(rules: Rules): void {
   const refused: string[] = [];

@@ -106,7 +106,7 @@ async function joinedAgain(world: Root, ctx: JoinContext) {
 }
 
 describe('the machine agent\'s own HTTP calls, against root\'s real routes in the same process', () => {
-  it('joins with the code from My Machines, keeping the token root gives and the key it registered at root with as a client of its owner, and tells root the join\'s stages with that code', async () => {
+  it('joins with the code from Machines, keeping the token root gives and the key it registered at root with as a client of its owner, and tells root the join\'s stages with that code', async () => {
     const { db, accounts, url } = await root();
     const { code } = await accounts.createJoinCode('bo');
     const ctx = await joinContext(url, code);
@@ -138,7 +138,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
   });
 
   describe('running the command again on the same machine', () => {
-    it('replaces the machine it joined as, proven with the key it registered, keeping its one entry on My Machines with the new key', async () => {
+    it('replaces the machine it joined as, proven with the key it registered, keeping its one entry on Machines with the new key', async () => {
       const world = await root();
       const first = await joinedMachine(world);
       const again = await joinedAgain(world, first.ctx);
@@ -172,7 +172,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
       expect(await first.token()).toBeUndefined();
     });
 
-    it('replaces the machine root made when it refused that machine\'s registration, keeping its one entry on My Machines with the key the later join registered', async () => {
+    it('replaces the machine root made when it refused that machine\'s registration, keeping its one entry on Machines with the key the later join registered', async () => {
       const world = await root();
       const ctx = await joinContext(world.url, (await world.accounts.createJoinCode('bo')).code);
       ctx.host = { ...ctx.host, fetch: refusingRegistration(world.provider) };
@@ -209,7 +209,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
       expect((await world.db.machines.getLocalAgentDevices()).map((device) => device.ownerId).sort()).toEqual(['bo', 'cy']);
     });
 
-    it('joins as a new machine once the person removed it on My Machines', async () => {
+    it('joins as a new machine once the person removed it on Machines', async () => {
       const world = await root();
       const first = await joinedMachine(world);
       expect(await world.accounts.remove('bo', first.saved.deviceId)).toBe(true);
@@ -300,7 +300,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
     if (!started.ok) throw new Error(started.error);
     const koala: Step<{ ready: boolean }> = { id: 'koala', title: 'Putting Koala on this machine', check: async (state) => (state.ready ? { done: true } : { done: false, why: 'not yet' }), apply: async (state, progress) => { progress.line('waiting for job/instance-seed-1 runs'); state.ready = true; } };
     const install = (installId: string, token: () => Promise<string> = keyTokenOf(ctx)) => rootReporter(rootProgress(rootUrlOf(url, koalaInstallProgressPath(installId)), token, fetch, { waiting: () => undefined, reopening: reopening(1) }), { lines: true, ending: { stage: 'koala', url: 'http://100.64.0.7:30320', revision: async () => 3 } });
-    await expect(runSteps([koala], { ready: false }, install(started.value.installId, async () => 'a-token-of-no-key'))).rejects.toThrow('root did not take this machine\'s progress (401): this machine is not one of Koala\'s: run the command from My Machines again');
+    await expect(runSteps([koala], { ready: false }, install(started.value.installId, async () => 'a-token-of-no-key'))).rejects.toThrow('root did not take this machine\'s progress (401): this machine is not one of Koala\'s: run the command from Machines again');
     await runSteps([koala], { ready: false }, install(started.value.installId));
     expect(heard).toEqual([
       [started.value.installId, { stage: 'koala', title: 'Putting Koala on this machine', state: 'started' }],
@@ -411,7 +411,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
     it('is refused a token that is not a machine\'s', async () => {
       const world = await root();
       await expect(followInstall({ rootUrl: world.url, token: async () => 'not-a-machine', fetch, say: () => undefined, section: () => undefined, interrupted: new AbortController().signal }))
-        .rejects.toThrow('root would not say how putting Koala on this machine goes (401): this machine is not one of Koala\'s: run the command from My Machines again');
+        .rejects.toThrow('root would not say how putting Koala on this machine goes (401): this machine is not one of Koala\'s: run the command from Machines again');
     });
   });
 });

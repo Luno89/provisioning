@@ -1,11 +1,13 @@
 import { Readable } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { Router } from 'express';
+import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
 import { containing } from '../../platform/lib/test-matchers.js';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
 import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
-import { projectReachIn } from '../../projects/index.js';
+import { projectsOnly } from '../../platform/middleware/projects-only.js';
+import { COLLABORATOR_REACHES, projectReachIn } from '../../projects/index.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
 import { equalTo } from '../../platform/testing/matchers.js';
 import { DROP_TYPE, dropBody } from '../lib/drops.js';
@@ -20,18 +22,22 @@ const inChat = equalTo({ kind: 'conversation' as const, conversationId: 'c1' });
 const inChannel = equalTo({ kind: 'conversation' as const, conversationId: 'channel-p1', projectId: 'p1' });
 
 const annsShop = { id: 'p-ann', name: 'Ann\'s shop', ownerId: 'ann', roles: [COLLABORATOR_ROLE] } as unknown as ProjectMetadata;
-const inAnnsShop = equalTo({ kind: 'project' as const, project: annsShop });
+const annsQuiet = { id: 'p-read', name: 'Read only', ownerId: 'ann', roles: [{ ...COLLABORATOR_ROLE, actions: ['see'] }] } as unknown as ProjectMetadata;
+const inAnnsShop =equalTo({ kind: 'project' as const, project: annsShop });
 
 async function setUp(user: HarnessUser = TEST_USER) {
   const files = mock<FileService>();
-  const deps = mock<FilesRouterDeps>({ files, projectReach: projectReachIn({ getProjects: async () => [project, annsShop] }) });
+  const picture = vi.fn<FilesRouterDeps['picture']>();
+  const deps = mock<FilesRouterDeps>({ files, picture, projectReach: projectReachIn({ getProjects: async () => [project, annsShop, annsQuiet] }) });
+  deps.getOwnedConversation.calledWith('ann', 'channel-read').mockResolvedValue({ id: 'channel-read', projectId: 'p-read' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'c1').mockResolvedValue({ id: 'c1' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'channel-p1').mockResolvedValue({ id: 'channel-p1', projectId: 'p1' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'theirs').mockResolvedValue(undefined);
   deps.getOwnedConversation.calledWith('ann', 'channel-ann').mockResolvedValue({ id: 'channel-ann', projectId: 'p-ann' });
   deps.getOwnedConversation.calledWith('ann', 'private-ann').mockResolvedValue({ id: 'private-ann' });
   const routes = await routesInProcess({ prefix: '/', router: () => filesRouter(deps), user });
-  return { files, routes };
+  const guarded = () => routesInProcess({ prefix: '/', router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann')).use('/files', filesRouter(deps)), user });
+  return { files, routes, picture, guarded };
 }
 
 describe('a project\'s files for someone the owner put on it', () => {
@@ -73,7 +79,101 @@ describe('a project\'s files for someone the owner put on it', () => {
   });
 });
 
+describe('a picture kept from a link', () => {
+  const GIF = Buffer.from('GIF89a......');
+  const bo = { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p-ann'] };
+  const LINK = 'https://pictures.example.test/party.gif';
+
+  it('goes into a room\'s folder for whoever may write there, fetched by Koala, and is answered with what was kept', async () => {
+    const { files, routes, picture } = await setUp(bo);
+    picture.mockResolvedValue({ ok: true, bytes: GIF, type: 'image/gif' });
+    files.keepPicture.calledWith('ann', inAnnsShop, 'chats/channel-ann/party.gif', equalTo({ bytes: GIF, type: 'image/gif' as const }))
+      .mockResolvedValue({ ok: true, value: { id: 'f1', path: 'chats/channel-ann/party (2).gif', size: 12, type: 'image/gif' } });
+    expect(await routes.post('/projects/p-ann/fetched', { path: 'chats/channel-ann/party.gif', url: LINK }))
+      .toMatchObject({ status: 201, data: { id: 'f1', path: 'chats/channel-ann/party (2).gif', size: 12, type: 'image/gif' } });
+    expect(picture.mock.calls.map(([url]) => url)).toEqual([LINK]);
+  });
+
+  it('is let through the guard of the owner\'s Koala for someone on the project, and nothing else that writes files is', async () => {
+    const { files, picture, guarded } = await setUp(bo);
+    picture.mockResolvedValue({ ok: true, bytes: GIF, type: 'image/gif' });
+    files.keepPicture.mockResolvedValue({ ok: true, value: { id: 'f1', path: 'chats/channel-ann/party.gif', size: 12, type: 'image/gif' } });
+    const koala = await guarded();
+    expect((await koala.post('/files/projects/p-ann/fetched', { path: 'chats/channel-ann/party.gif', url: LINK })).status).toBe(201);
+    expect((await koala.post('/files/mine/fetched', { path: 'party.gif', url: LINK })).status).toBe(403);
+    expect((await koala.post('/files/projects/p-ann/folder', { path: 'x' })).status).toBe(403);
+  });
+
+  it('is not fetched for someone who may not write there: outside the project, or with a role that does not write', async () => {
+    const outside = await setUp({ id: 'eve', email: 'eve@example.com', collaboratesOn: [] });
+    expect((await outside.routes.post('/projects/p-ann/fetched', { path: 'chats/channel-ann/party.gif', url: LINK })).status).toBe(404);
+    const reader = await setUp({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p-read'] });
+    expect((await reader.routes.post('/projects/p-read/fetched', { path: 'chats/channel-read/party.gif', url: LINK })).status).toBe(403);
+    const writer = await setUp(bo);
+    expect((await writer.routes.post('/projects/p-ann/fetched', { path: 'docs/party.gif', url: LINK })).status).toBe(403);
+    expect((await writer.routes.post('/projects/p-ann/fetched', { path: 'chats/private-ann/party.gif', url: LINK })).status).toBe(403);
+    expect((await writer.routes.post('/conversations/theirs/fetched', { path: 'party.gif', url: LINK })).status).toBe(404);
+    for (const tried of [outside, reader, writer]) expect(tried.picture).not.toHaveBeenCalled();
+  });
+
+  it('says why it was not kept, and asks for a link', async () => {
+    const { files, routes, picture } = await setUp();
+    picture.mockResolvedValue({ ok: false, status: 400, why: 'What is at that link is not a picture Koala can show.' });
+    expect(await routes.post('/conversations/c1/fetched', { path: 'party.gif', url: LINK })).toMatchObject({ status: 400, data: { error: 'What is at that link is not a picture Koala can show.' } });
+    expect(await routes.post('/conversations/c1/fetched', { path: 'party.gif' })).toMatchObject({ status: 400, data: { error: 'a link to a picture is needed' } });
+    expect(files.keepPicture).not.toHaveBeenCalled();
+  });
+});
+
 const refused = (status: 400 | 404 | 409 | 507, why: string) => ({ ok: false as const, status, why });
+
+describe('a gif a person posts, and their own gifs', () => {
+  const bo = { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p-ann'] };
+  const again = { path: 'chats/channel-ann/party.gif', gif: 'g1' };
+  const kept = { id: 'f1', path: 'chats/channel-ann/party.gif', size: 12, type: 'image/gif' as const };
+
+  it('is kept as posted by whoever sent it when it goes into a room, and by nobody when it goes anywhere else', async () => {
+    const theirs = await setUp(bo);
+    const mineToo = await setUp();
+    for (const { files } of [theirs, mineToo]) files.upload.mockResolvedValue({ ok: true, value: { path: 'x', id: 'f1' } });
+    const sent = (at: typeof theirs, path: string) => at.routes.put(path, undefined, { raw: Buffer.from('x') });
+    await sent(theirs, '/projects/p-ann/content?path=chats/channel-ann/a.gif');
+    await sent(mineToo, '/projects/p1/content?path=chats/channel-p1/a.gif');
+    await sent(mineToo, '/conversations/c1/content?path=a.gif');
+    await sent(mineToo, '/projects/p1/content?path=docs/a.gif');
+    await sent(mineToo, '/mine/content?path=a.gif');
+    expect([theirs, mineToo].flatMap(({ files }) => files.upload.mock.calls.map((call) => call[6].postedBy))).toEqual(['bo', TEST_USER.id, TEST_USER.id, undefined, undefined]);
+  });
+
+  it('are listed, shown, taken off the list and posted again by someone on the project, through the guard of the owner\'s Koala, as their own', async () => {
+    const { files, guarded } = await setUp(bo);
+    const koala = await guarded();
+    const own = { id: 'g1', name: 'party.gif', size: 12, addedAt: 'now' };
+    files.ownGifs.calledWith('bo').mockResolvedValue([own]);
+    files.downloadById.calledWith('bo', 'g1').mockResolvedValue({ ok: true, value: { stream: Readable.from([Buffer.from('gif')]), size: 3, contentType: 'image/gif', name: 'party.gif' } });
+    files.removeOwnGif.calledWith('bo', 'g1').mockResolvedValue({ ok: true, value: { id: 'g1' } });
+    files.removeOwnGif.calledWith('bo', 'g2').mockResolvedValue(refused(404, 'That gif is not among yours.'));
+    files.postOwnGif.calledWith('ann', inAnnsShop, 'chats/channel-ann/party.gif', 'bo', 'g1').mockResolvedValue({ ok: true, value: kept });
+    expect((await koala.get('/files/gifs')).data).toEqual([own]);
+    const shown = await koala.get('/files/stored/g1?inline=1');
+    expect([shown.headers['content-type'], shown.headers['x-content-type-options'], shown.headers['content-disposition']]).toEqual(['image/gif', 'nosniff', "inline; filename*=UTF-8''party.gif"]);
+    expect(await koala.delete('/files/gifs/g1')).toMatchObject({ status: 200, data: { id: 'g1' } });
+    expect(await koala.delete('/files/gifs/g2')).toMatchObject({ status: 404, data: { error: 'That gif is not among yours.' } });
+    expect(await koala.post('/files/projects/p-ann/gif', again)).toMatchObject({ status: 201, data: kept });
+  });
+
+  it('are posted again only where the person may write, and only when one is named', async () => {
+    const outside = await setUp({ id: 'eve', email: 'eve@example.com', collaboratesOn: [] });
+    expect((await outside.routes.post('/projects/p-ann/gif', again)).status).toBe(404);
+    const reader = await setUp({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p-read'] });
+    expect((await reader.routes.post('/projects/p-read/gif', { ...again, path: 'chats/channel-read/party.gif' })).status).toBe(403);
+    const writer = await setUp(bo);
+    expect((await writer.routes.post('/projects/p-ann/gif', { ...again, path: 'docs/party.gif' })).status).toBe(403);
+    expect((await writer.routes.post('/conversations/theirs/gif', { ...again, path: 'party.gif' })).status).toBe(404);
+    expect(await writer.routes.post('/projects/p-ann/gif', { path: again.path })).toMatchObject({ status: 400, data: { error: 'which of your gifs is needed' } });
+    for (const { files } of [outside, reader, writer]) expect(files.postOwnGif).not.toHaveBeenCalled();
+  });
+});
 
 describe('/api/files', () => {
   it('lists the person\'s share links and revokes one', async () => {

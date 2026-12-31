@@ -70,7 +70,7 @@ export const PROVISION_OPERATIONS: readonly HostOperation[] = [
     name: 'provision.mark',
     title: 'Mark Setup',
     group: 'Provision',
-    describe: 'Records how the setup ended, which the Koala card and My Machines show: up once every piece is, or failed with the reason it is handed.',
+    describe: 'Records how the setup ended, which the Koala card and Machines show: up once every piece is, or failed with the reason it is handed.',
     inputs: [{ name: 'reason', type: 'text', describe: 'Why, for a setup that failed.' }],
     outputs: [REASON_OUT],
     exits: [DONE, FAILED],

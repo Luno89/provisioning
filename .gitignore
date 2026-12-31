@@ -119,6 +119,7 @@ packages/cdktf-infra/lib/*.js
 /tests/.coupling/
 tests/.gate-checks.json
 /tests/.dev-stack.log
+/tests/.gate-logs/
 /tests/.dev/
 
 .stryker-tmp/

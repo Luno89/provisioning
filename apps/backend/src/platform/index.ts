@@ -1,6 +1,7 @@
 export { CLI_CEILING } from './lib/activity-liveness.js';
 export { arrivedOverHttps, cookieNamed, generateOTP, hashPassword, passwordMatches, removalProgressOf, removalProgressToken, signJWT, verifyJWT, verifyPassword } from './lib/auth.js';
 export type { TokenPurpose } from './lib/auth.js';
+export { contentNameOf } from './lib/canonical.js';
 export { watchingAll, watchWrites } from './lib/change-streams.js';
 export { REOPEN_FIRST_MS, REOPEN_MOST_MS, reopening, type Reopening } from '@koala/engine-core/reopening';
 export type { Watching } from './lib/change-streams.js';
@@ -40,7 +41,7 @@ export { identityKeyOf, missingKeyLines, reencrypt, sealedBeforeKeys } from './l
 export { generateKey, KEY_NAMES, loadKey, loadKeys } from './lib/keys.js';
 export type { PlatformKeys } from './lib/keys.js';
 export { labFrom, labName, plaintextProblem, staysPrivate } from './lib/lab.js';
-export { alertMail, DEFAULT_EMAIL, emailWanted, isEmailChoice, mailProblem, TEST_MAIL } from './lib/mail.js';
+export { alertMail, DEFAULT_EMAIL, emailWanted, isEmailChoice, mailProblem, rootAlertMail, TEST_MAIL } from './lib/mail.js';
 export type { EmailChoice, MailMessage, NotificationSettings } from './lib/mail.js';
 export { blocklistQuery, blocklistVerdict, forwardVerdict, isIpv4, MAIL_BLOCKLISTS, MAIL_CHECK_MARK, mailCheckFrom, mailDomainFrom, mailHostOf, mailLines, mailProblems, mailReport, mailUnknowns, port25Verdict, reverseDnsVerdict } from './lib/mail-reputation.js';
 export type { Blocklist, BlocklistResult, DnsAnswer, MailLine, MailReadiness, MailReport, ReverseDnsResult } from './lib/mail-reputation.js';
@@ -54,6 +55,8 @@ export {
 } from './lib/model-images.js';
 export { fenceRecordsDropped, runOnce } from './lib/migrations.js';
 export type { MigrationLedger } from './lib/migrations.js';
+export { namesUnderstood, whyNotBack } from './lib/going-back.js';
+export type { OneWayChange } from './lib/going-back.js';
 export { mongoTarget } from './lib/mongo-target.js';
 export type { MongoTarget } from './lib/mongo-target.js';
 export type { DatabaseSettings } from './lib/mongo-db.js';
@@ -64,7 +67,7 @@ export { advisoryFor, batches, DEPENDENCY_SOURCES, dependencySourcesAt, idsFromB
 export type { DependencySources, OsvAdvisory, OsvQuery, Severity } from './lib/osv.js';
 export { ownedBy, withBuiltIns } from './lib/ownership.js';
 export type { PayloadBlobs } from './lib/payload-storage.js';
-export { allowed, appRoleOf, asPerson, authorize, claimsOf, clusterResource, COLLABORATOR_ROLE, collaboratingOn, GRANTABLE_PROJECT_ACTIONS, holds, operatorsAmong, PERMISSIONS, principalOf, PROJECT_ACTIONS, projectActionsOf, projectResource, rolesOn, SESSION_PERMISSIONS, shareFrom, shareKept, sharedActions, narrows, sessionPermissions, sessionView } from './lib/permissions.js';
+export { allowed, appRoleOf, asPerson, authorize, claimsOf, clusterResource, COLLABORATOR_ROLE, collaboratingOn, GRANTABLE_PROJECT_ACTIONS, holds, operatorsAmong, PERMISSIONS, principalOf, PROJECT_ACTIONS, PROJECT_ASKS, projectActionsOf, projectResource, rolesOn, SESSION_PERMISSIONS, shareFrom, shareKept, sharedActions, narrows, sessionPermissions, sessionView } from './lib/permissions.js';
 export type { SessionProject } from './lib/permissions.js';
 export type { Actions, BearerSignIn, Claim, ClaimedUser, ClaimSettings, Decision, Principal, ProjectAction, ProjectResource, ProjectRole, ProjectShare, Resource, SessionPermission, SessionPlace, SessionView } from './lib/permissions.js';
 export { claimSettingsFrom, holdsAccounts, roleFromEnv, servesTenants, signsInThroughRoot } from './lib/platform-role.js';
@@ -94,6 +97,7 @@ export { carryingTrace, telemetrySettings } from './lib/telemetry.js';
 export { TEMPORAL_JWKS_PATH, temporalApiKey, temporalJwks } from '@koala/engine-core/temporal-auth';
 export { connectTemporalAs, getTemporalClient, givenDeletingMarks, refuseWorkWith, resolveOwnersWith } from './lib/temporal-client.js';
 export { buildDataConverter } from './lib/temporal-codec.js';
+export { openPayloads } from './lib/temporal-payloads.js';
 export { connectTemporalWorker } from './lib/temporal-connection.js';
 export { temporalDial } from '@koala/engine-core/temporal-dial';
 export { KOALA_SEARCH_ATTRIBUTES, setUpTemporal, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState, untilConnected, untilTemporalSetUp, type TemporalSetUp, type TemporalSetUpAsks } from '@koala/engine-core/temporal-setup';
@@ -101,7 +105,7 @@ export { temporalTls, temporalTlsProblem } from '@koala/engine-core/temporal-tls
 export { failureReason } from './lib/temporal-failure.js';
 export { innermostMessage } from './lib/innermost-message.js';
 export { isCloudProvider } from './lib/types.js';
-export type { AppInvite, AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, CollaboratorInvite, DeploymentMetadata, DownloadShown, LoadProgressShown, ModelStartup, StartupPhase, InviteMetadata, Share, ShareKey, SharedThing, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
+export type { AppInvite, AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, CollaboratorInvite, DeploymentMetadata, DownloadShown, LoadProgressShown, ModelStartup, StartupPhase, InviteMetadata, Share, ShareKey, SharedThing, LocalAgentDeviceMetadata, MeshRefusal, Mounts, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
 export { HOST_ACTIVITIES, placesOf, queueOf, QUEUES, roleRuns, WORKFLOWS } from './lib/work-places.js';
 export type { Place } from './lib/work-places.js';
 export { createWorkerLogger } from './lib/worker-logger.js';
@@ -109,7 +113,7 @@ export { closedAs, closedWith, endingOf, workflowResult } from './lib/workflow-c
 export { followThrough, type DependencyWaits, type FollowedThrough } from './lib/follow-through.js';
 export type { ClosedAs, WorkflowEnding } from './lib/workflow-close.js';
 export type { ConcludedWorkspace } from './lib/workflow-ids.js';
-export { runStamp } from './lib/workflow-ids.js';
+export { runStamp, treeOfGroveRun, workflowOfRun } from './lib/workflow-ids.js';
 export { mayTouch, ownedQuery, ownerIn, PLATFORM_OWNER, projectQuery, seesEverything, startedFor, withinQuery, workflowScope } from './lib/workflow-owner.js';
 export type { WorkflowRun, Workflows } from './lib/workflows.js';
 export { asyncRoute, errorResponder } from './middleware/async-route.js';

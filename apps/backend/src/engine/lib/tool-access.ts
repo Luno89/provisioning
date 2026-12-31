@@ -1,4 +1,4 @@
-import { authorize, allowed, type Actions, type Principal, type ProjectResource, type Resource } from '../../platform/lib/permissions.js';
+import { authorize, allowed, PROJECT_ASKS, type Actions, type Principal, type ProjectResource, type Resource } from '../../platform/lib/permissions.js';
 
 export const PROJECT_REFS = ['projectId', 'project', 'treeId', 'branchId', 'leafId', 'leafIds', 'taskId'] as const;
 export type ProjectRef = typeof PROJECT_REFS[number];
@@ -36,28 +36,30 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccess>> = {
   app_health: DEPLOYMENT,
   propose_alert: { on: 'deployment', action: 'change' },
 
-  list_files: project('see'),
-  read_stored_file: project('see'),
-  store_file: project('change'),
-  remove_stored_file: project('change'),
-  get_project_pipeline: project('see'),
-  get_project_url: project('see'),
-  project_releases: project('see'),
-  read_project_path: project('see'),
-  app_drift: project('see'),
-  read_tree: project('see'),
-  ready_leaves: project('see'),
-  next_leaf_task: project('see'),
-  list_tasks: project('see'),
-  task_status: project('see'),
-  list_dir: project('see'),
-  read_file: project('see'),
+  list_files: project(PROJECT_ASKS.readFiles),
+  read_stored_file: project(PROJECT_ASKS.readFiles),
+  store_file: project(PROJECT_ASKS.changeFiles),
+  remove_stored_file: project(PROJECT_ASKS.changeFiles),
+  get_project_pipeline: project(PROJECT_ASKS.readBuilds),
+  get_project_url: project(PROJECT_ASKS.readBuilds),
+  project_releases: project(PROJECT_ASKS.readBuilds),
+  read_project_path: project(PROJECT_ASKS.readFiles),
+  app_drift: project(PROJECT_ASKS.readLiveChanges),
+  read_tree: project(PROJECT_ASKS.readBoard),
+  ready_leaves: project(PROJECT_ASKS.readBoard),
+  next_leaf_task: project(PROJECT_ASKS.readBoard),
+  list_tasks: project(PROJECT_ASKS.readBoard),
+  task_status: project(PROJECT_ASKS.readBoard),
+  list_dir: project(PROJECT_ASKS.readFiles),
+  read_file: project(PROJECT_ASKS.readFiles),
   list_project_secrets: project('see-secrets'),
   get_project_env: project('see-env'),
   request_secret: project('propose'),
   propose_work: project('propose'),
   propose_leaf_plan: project('propose'),
   propose_plan: project('propose', ['tree']),
+  propose_points: project(PROJECT_ASKS.workBoard),
+  show_design: project('ask'),
   propose_stories: project('propose'),
   propose_story_cancel: project('propose'),
   propose_story_change: project('propose'),
@@ -65,20 +67,20 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccess>> = {
   propose_project_env: project('propose'),
   propose_project_dependency: project('propose'),
   propose_deploy_project: project('propose'),
-  propose_adopt_customizations: project('propose'),
+  propose_adopt_customizations: project(PROJECT_ASKS.adoptLiveChanges),
   propose_release_change: project('propose', ['treeType']),
-  start_task: project('work'),
-  mark_done: project('work'),
-  mark_failed: project('work'),
-  mark_waiting: project('work'),
-  claim_leaf: project('work'),
-  settle_leaf: project('work'),
-  run_tree: project('work'),
+  start_task: project(PROJECT_ASKS.workBoard),
+  mark_done: project(PROJECT_ASKS.workBoard),
+  mark_failed: project(PROJECT_ASKS.workBoard),
+  mark_waiting: project(PROJECT_ASKS.workBoard),
+  claim_leaf: project(PROJECT_ASKS.workBoard),
+  settle_leaf: project(PROJECT_ASKS.workBoard),
+  run_tree: project(PROJECT_ASKS.workBoard),
   change_workspace: project('change'),
   export_customizations: project('change'),
   run_command: project('change'),
-  write_file: project('change'),
-  delete_file: project('change'),
+  write_file: project(PROJECT_ASKS.changeFiles),
+  delete_file: project(PROJECT_ASKS.changeFiles),
 
   list_tree_types: self('see', 'tree type'),
   describe_tree_type: self('see', 'tree type'),
@@ -108,6 +110,21 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccess>> = {
   check_procedure: self('see', 'procedure'),
   save_procedure: self('change', 'procedure'),
 };
+
+const TELLS_WHAT_IS_LIVE: ReadonlySet<string> = new Set(['app_drift']);
+
+export const tellsOfBuilds = (tool: string): boolean => {
+  const access = TOOL_ACCESS[tool];
+  return TELLS_WHAT_IS_LIVE.has(tool) || (access?.on === 'project' && access.action === PROJECT_ASKS.readBuilds);
+};
+
+const THROUGH_KOALAS_SERVER = /^(?:mcp__koala__|koala[_./])(\w+)$/;
+
+export function callTellsOfBuilds({ name, args }: { name: string; args: string }): boolean {
+  if (tellsOfBuilds(name)) return true;
+  const served = name in TOOL_ACCESS ? undefined : THROUGH_KOALAS_SERVER.exec(args.trim().split(/\s/)[0] ?? '')?.[1];
+  return served !== undefined && tellsOfBuilds(served);
+}
 
 export const OWN_TOOL_ACCESS: ToolAccess = self('change', 'tool');
 
@@ -240,6 +257,8 @@ export const TOOL_SOURCES: Readonly<Record<string, SourceClass>> = {
   propose_work: NONE,
   propose_leaf_plan: NONE,
   propose_plan: NONE,
+  propose_points: NONE,
+  show_design: NONE,
   propose_stories: NONE,
   propose_story_cancel: NONE,
   propose_story_change: NONE,

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { HOME_PAGE, ROOT_HEALTH_PAGE } from '@koala/engine-core/web-pages';
 import { GONE_STATUSES } from '../../platform/lib/dependencies.js';
 
 export interface VapidKeys {
@@ -86,19 +87,22 @@ export const pushPayload = (message: PushMessage): string =>
 
 export const gone = (statusCode: unknown): boolean => typeof statusCode === 'number' && GONE_STATUSES.has(statusCode);
 
-export const TEST_PUSH: PushMessage = { title: 'Koala can reach this device', body: 'This is the test you asked for. Alerts and things waiting on you will arrive like this.', path: '/#/settings', tag: 'koala-test' };
+export const TEST_PUSH: PushMessage = { title: 'Koala can reach this device', body: 'This is the test you asked for. Alerts and things waiting on you will arrive like this.', path: '/#/', tag: 'koala-test' };
 
 export const alertPush = (episode: { name: string; summary: string }, change: 'fired' | 'resolved'): PushMessage => ({
   title: change === 'fired' ? `Alert: ${episode.name}` : `Resolved: ${episode.name}`,
   body: episode.summary || (change === 'fired' ? 'An alert you set is firing.' : 'An alert you set has resolved.'),
-  path: '/#/infrastructure',
+  path: `/#${HOME_PAGE}`,
   tag: `alert-${episode.name}`,
 });
+
+export const rootAlertPush = (episode: { name: string; summary: string }, change: 'fired' | 'resolved'): PushMessage =>
+  ({ ...alertPush(episode, change), path: `/#${ROOT_HEALTH_PAGE}` });
 
 export const askingPush = (tool: string): PushMessage => ({
   title: 'A run is waiting for you',
   body: `It asks to use ${tool}. Open Koala to allow it or not.`,
-  path: '/#/infrastructure',
+  path: `/#${HOME_PAGE}`,
   tag: 'koala-asking',
 });
 

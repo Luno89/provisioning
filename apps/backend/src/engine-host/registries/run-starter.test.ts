@@ -1,8 +1,15 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRunStarter, MachineUnavailableError } from './run-starter.js';
 import type { ProcedureRunInput } from '../temporal/contracts.js';
-import { createAgentRegistry } from './registry.js';
-import { grantsHeldInMemory, reachingNoMachineOrModel, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
+import { PROCEDURE_SCHEMA, type GroupDefinition, type Procedure } from '@koala/agent-engine/procedure';
+import { createAgentRegistry, createStoredAgentRegistry } from './registry.js';
+import { directoryFromDatabase } from './agent-directory.js';
+import { ENGINE_TOOL_SEEDS } from '../tools/engine-tool-seeds.js';
+import type { Database } from '../../platform/lib/db-interface.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { agentServiceOn, saveAgent } from '../../engine/testing/agent-service.js';
+import { byPerson, procedureServiceOn } from '../../engine/testing/procedure-service.js';
+import { copiesIn, grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { asPerson, type Principal } from '../../platform/lib/permissions.js';
 
 const turns = () => ({ open: vi.fn(async () => undefined), fail: vi.fn(async () => undefined) });
@@ -20,6 +27,90 @@ describe('the grant every run starts with', () => {
     const { ticket } = start.mock.calls[0]![1].args[0] as ProcedureRunInput;
     expect(ticket).not.toHaveProperty('principal');
     expect(await grants.grant(ticket.grantId)).toMatchObject({ runId: ticket.runId, principal: asPerson('u1'), startedBy: 'person', state: 'live' });
+  });
+});
+
+describe('the versions a run says it used', () => {
+  const started = async (db: Database, published: GroupDefinition[] = [], procedureId?: string) => {
+    const start = vi.fn(async (_type: string, _options: { args: unknown[] }) => ({ workflowId: 'x' }));
+    const registry = createStoredAgentRegistry({
+      agents: directoryFromDatabase(db),
+      procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
+      published: async () => published,
+    });
+    await createRunStarter({ ...runsActingAsTheirOwner(), copies: copiesIn(db.engine), registry, workflows: () => ({ start }) }).start({ ownerId: 'u1', agentSlug: 'research', message: 'look it up', startedBy: 'person', ...(procedureId ? { procedureId } : {}) });
+    return (start.mock.calls[0]![1].args[0] as ProcedureRunInput);
+  };
+
+  it('are the ones saved, by the names their contents have, so each opens as exactly that version', async () => {
+    const db = memoryDatabase();
+    const agents = agentServiceOn(db);
+    const saved = await saveAgent(agents, 'u1', { ...(await agents.get('u1', 'research'))!, prompt: 'Look twice.' });
+    const procedures = procedureServiceOn(db, { known: async () => ({ tools: new Set(ENGINE_TOOL_SEEDS.map((tool) => tool.name)), agents: new Set(['research']) }) });
+    const shown = (await procedures.get('u1', 'research'))!;
+    const kept = await procedures.save('u1', 'research', { ...shown.procedure, name: 'My research' }, { by: byPerson('u1'), from: shown.contentName });
+    expect(kept).toMatchObject({ saved: true });
+
+    const { contentNames } = await started(db);
+
+    expect(contentNames).toEqual({ procedure: kept.saved && kept.contentName, agent: saved.saved && saved.agent.contentName });
+    expect(await procedures.version('u1', 'research', contentNames!.procedure)).toMatchObject({ version: { by: byPerson('u1') }, contents: { name: 'My research' } });
+    expect(await agents.version('u1', 'research', contentNames!.agent)).toMatchObject({ contents: { prompt: 'Look twice.' } });
+  });
+
+  it('name a procedure as it was saved, though the run itself is given the published operations it steps through', async () => {
+    const db = memoryDatabase();
+    const published: GroupDefinition[] = [{
+      id: 'loud.call@1', title: 'Call', describe: 'Calls mark_done.', inputs: [], outputs: [],
+      exits: [{ name: 'done', describe: 'Called.', from: { node: 'call', exit: 'ok' } }],
+      start: 'call', wires: [], flow: [],
+      nodes: [{ id: 'call', kind: 'call-tool', settings: { tool: 'list_tasks', says: 'It lists the tasks.' }, position: { x: 0, y: 0 } }],
+    }];
+    const caller: Procedure = {
+      schema: PROCEDURE_SCHEMA, id: 'caller', version: '1', name: 'Caller', describe: 'calls', budget: {}, start: 'step', groups: [],
+      nodes: [
+        { id: 'step', kind: 'group', group: 'loud.call@1', settings: {}, position: { x: 0, y: 0 } },
+        { id: 'done', kind: 'finish', settings: { outcome: 'ok' }, position: { x: 260, y: 0 } },
+      ],
+      wires: [], flow: [{ from: 'step', exit: 'done', to: 'done' }],
+    };
+    const kept = await procedureServiceOn(db, { published: async () => published }).save('u1', 'caller', caller, { by: byPerson('u1') });
+    expect(kept).toMatchObject({ saved: true, problems: [] });
+
+    const input = await started(db, published, 'caller');
+
+    expect(input.procedure.groups.map((group) => group.id)).toEqual(['loud.call@1']);
+    expect(input.contentNames?.procedure).toBe(kept.saved && kept.contentName);
+  });
+
+  it('are in the copy the run takes with it, of which its ticket carries the name alone', async () => {
+    const db = memoryDatabase();
+    const { ticket, contentNames } = await started(db);
+
+    expect(ticket.copy).toMatch(/^[0-9a-f]{64}$/);
+    expect(await copiesIn(db.engine).used('u1', ticket.copy!, { agentSlug: 'research', procedureId: 'research' })).toMatchObject({
+      agent: { id: 'research', name: contentNames!.agent }, procedure: { id: 'research', name: contentNames!.procedure },
+    });
+  });
+
+  it('are known by the run from the moment it starts, before any of its steps ended', async () => {
+    const db = memoryDatabase();
+    const { ticket, procedure } = await started(db);
+    expect(await copiesIn(db.engine).procedureOfRun('u1', ticket.runId)).toEqual(procedure);
+  });
+
+  it('give the run the built-in operations its procedure steps through, so an updated Koala changes none of them', async () => {
+    const { procedure } = await started(memoryDatabase());
+    expect(procedure.groups.map((group) => group.id)).toContain('model-turn');
+  });
+
+  it('open too when the run used what came with Koala, which nobody ever saved', async () => {
+    const db = memoryDatabase();
+    const { contentNames } = await started(db);
+
+    expect(await db.engine.getDefinitionVersions('u1', 'procedure', 'research')).toEqual([]);
+    expect(await procedureServiceOn(db).version('u1', 'research', contentNames!.procedure)).toMatchObject({ contents: { id: 'research' } });
+    expect(await agentServiceOn(db).version('u1', 'research', contentNames!.agent)).toMatchObject({ contents: { slug: 'research' } });
   });
 });
 
@@ -107,6 +198,33 @@ describe('a run a collaborator asks for in a project\'s channel', () => {
     expect(await grants.grant(ticket.grantId)).toMatchObject({ ownerId: 'ann', principal: bo, startedBy: 'person', scope: { projectId: 'p1' } });
     expect(t.open).toHaveBeenCalledWith({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'run-1', message: 'what is left?', messageId: 'm-1', askedBy: 'bo' });
   });
+
+  it('is told of the conversation\'s subject as the one who asked may hear it, and as its owner when the owner asks', async () => {
+    const binding = vi.fn(async (_ownerId: string, _conversationId: string, _asker?: Principal) => ({ given: { projectId: 'p1', project: 'Project "shop" (p1).' }, aboutBuilds: false }));
+    const start = vi.fn(async (_type: string, _options: { args: unknown[] }) => ({ workflowId: 'x' }));
+    const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding });
+    const bo: Principal = { kind: 'person', id: 'bo', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'reviewer' }] };
+
+    await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'how did the build go?', startedBy: 'person', conversationId: 'channel-p1', asker: bo, projectId: 'p1' });
+    await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'how did the build go?', startedBy: 'person', conversationId: 'channel-p1' });
+
+    expect(binding.mock.calls.map((call) => call[2]?.id)).toEqual(['bo', 'ann']);
+    expect(binding.mock.calls[0]![2]).toBe(bo);
+    expect((start.mock.calls[0]![1].args[0] as ProcedureRunInput).inputs).toMatchObject({ project: 'Project "shop" (p1).' });
+  });
+});
+
+describe('a run told of a project\'s builds when it starts', () => {
+  it('is known as about builds from its first moment, and one told of none is not', async () => {
+    const { grants, start } = startingWithGrants();
+    const started = async (aboutBuilds: boolean) => {
+      const runs = createRunStarter({ ...runsActingAsTheirOwner(grants), registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding: async () => ({ given: { projectId: 'p1' }, aboutBuilds }) });
+      await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'hello', startedBy: 'person', conversationId: 'channel-p1' });
+      return grants.grant((start.mock.calls.at(-1)![1].args[0] as ProcedureRunInput).ticket.grantId);
+    };
+    expect(await started(true)).toMatchObject({ aboutBuilds: true });
+    expect(await started(false)).not.toHaveProperty('aboutBuilds');
+  });
 });
 
 describe('a memory keeper run over a conversation others talked in', () => {
@@ -119,12 +237,24 @@ describe('a memory keeper run over a conversation others talked in', () => {
     expect(ticket).toMatchObject({ keptTo: 'p1', projectId: 'p1' });
     expect(await grants.grant(ticket.grantId)).toMatchObject({ principal: asPerson('ann'), scope: { projectId: 'p1' } });
   });
+
+  it('holds on its grant which part of which conversation it was handed, and is not a turn of that conversation', async () => {
+    const { grants, start, runs } = startingWithGrants();
+    const remembers = { conversationId: 'c1', from: 2, through: 5, projectId: 'p1' };
+
+    await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'remember', startedBy: 'person', keptTo: 'p1', remembers });
+
+    const { ticket } = start.mock.calls[0]![1].args[0] as ProcedureRunInput;
+    expect(await grants.grant(ticket.grantId)).toMatchObject({ remembers, scope: { projectId: 'p1' } });
+    expect((await grants.grant(ticket.grantId))!.scope).not.toHaveProperty('conversationId');
+    expect(ticket).not.toHaveProperty('conversationId');
+  });
 });
 
 describe('a run that works for a project', () => {
   it('names the project it works for when it starts, so deleting the project refuses and stops what the run still does', async () => {
     const start = vi.fn(async (_type: string, _options: { project?: string | undefined }) => ({ workflowId: 'x' }));
-    const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), binding: async () => ({ projectId: 'p3', treeId: 't3' }) });
+    const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), binding: async () => ({ given: { projectId: 'p3', treeId: 't3' }, aboutBuilds: false }) });
 
     await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'grow', startedBy: 'person', projectId: 'p1', bound: { treeId: 't1' } });
     await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'release', startedBy: 'person', bound: { projectId: 'p2' } });
@@ -213,8 +343,8 @@ describe('the grant a run starts with', () => {
     const start = async () => ({ workflowId: 'x' });
     const issued: { projectId?: string | undefined }[] = [];
     const grants = { issue: vi.fn(async (request: { projectId?: string | undefined }) => { issued.push(request); return { id: `g${issued.length}` }; }) };
-    const binding = vi.fn(async () => ({ projectId: 'p1', chat: 'the project channel' }));
-    const starter = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
+    const binding = vi.fn(async () => ({ given: { projectId: 'p1', chat: 'the project channel' }, aboutBuilds: false }));
+    const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'and the other project?', conversationId: 'channel-p1', startedBy: 'person' });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'Grow the tree.', projectId: 'p1', startedBy: 'person' });
     expect(issued.map((request) => request.projectId)).toEqual([undefined, 'p1']);
@@ -241,8 +371,8 @@ describe('two processes starting the same run at once', () => {
       tickets.push((options.args[0] as ProcedureRunInput).ticket.grantId);
       return { workflowId: 'run-same' };
     });
-    const first = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
-    const second = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
+    const first = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), grants });
+    const second = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), grants });
 
     const [won, lost] = await Promise.allSettled([
       first.start({ ownerId: 'ann', agentSlug: 'research', message: 'look it up', startedBy: 'person', runId: 'run-same' }),

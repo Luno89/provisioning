@@ -1,6 +1,9 @@
-import { Box, Trees as TreesIcon, ShieldCheck, ShieldAlert, Terminal } from 'lucide-react'
+import { Box, Folder, Trees as TreesIcon, ShieldCheck } from 'lucide-react'
 import type { ProjectRow } from '../shared.js'
 import { ProjectStatusBadge } from './StatusBadge.js'
+import type { TalkProject } from '../api/talk.js'
+import { ago } from '../lib/home-summary.js'
+import { UnreadCount } from './Talk/UnreadCount.js'
 import { ProjectPulse } from './Strip/ProjectPulse.js'
 import { useWorkSource } from '../lib/work-source.js'
 
@@ -11,9 +14,10 @@ export interface LocalAgentSummary {
   name: string
 }
 
-export function ProjectCard({ row, onOpen, localAgents = [] }: {
+export function ProjectCard({ row, onOpen, localAgents = [], talk }: {
   row: ProjectRow
   onOpen: () => void
+  talk?: Pick<TalkProject, 'unread' | 'named' | 'last'> | undefined
   localAgents?: readonly LocalAgentSummary[]
 }) {
   const localTarget = row.project?.executionTarget?.kind === 'local-device' ? row.project.executionTarget : undefined
@@ -44,19 +48,11 @@ export function ProjectCard({ row, onOpen, localAgents = [] }: {
           {localDeviceId && (
             <span
               className="text-[10px] font-mono text-blue-400 bg-blue-500/10 border border-blue-500/20 px-1.5 py-0.5 rounded flex items-center gap-1"
-              title="This project's work runs on a local machine, not a sandboxed cluster"
+              title="This project's files are kept in a folder on this machine"
             >
-              <Terminal size={10} />
-              Local machine: {localAgents.find((d) => d.id === localDeviceId)?.name ?? 'unknown'}
+              <Folder size={10} />
+              Files on {localAgents.find((d) => d.id === localDeviceId)?.name ?? 'a machine'}
               {localTarget?.path ? ` · ${localTarget.path}` : ''}
-            </span>
-          )}
-          {localDeviceId && row.project?.executionApproval !== 'auto' && (
-            <span
-              className="text-[10px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded flex items-center gap-1"
-              title="Each command needs your approval before it runs"
-            >
-              <ShieldAlert size={10} /> approval required
             </span>
           )}
           {row.tree && !row.project && (
@@ -67,8 +63,10 @@ export function ProjectCard({ row, onOpen, localAgents = [] }: {
           )}
         </div>
         {owners && <ProjectPulse treeId={row.tree?.id} projectId={row.project?.id} />}
+        {talk?.last && <p className="mt-1 truncate text-xs text-slate-400" data-testid="last-said">{talk.last.by ? `${talk.last.by}: ` : ''}{talk.last.said} · {ago(talk.last.at)}</p>}
       </div>
-      {row.project && <ProjectStatusBadge status={row.project.status} reason={row.project.reason} />}
+      <UnreadCount counted={talk} />
+      {row.project?.status && <ProjectStatusBadge status={row.project.status} reason={row.project.reason} />}
     </button>
   )
 }

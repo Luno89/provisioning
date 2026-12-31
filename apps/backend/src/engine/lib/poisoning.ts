@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto';
+import { HOME_PAGE } from '@koala/engine-core/web-pages';
 import type { SourceClass } from './tool-access.js';
 
-import { KIND_TITLES, SIGNAL_KINDS, type SignalKind, type SignalSeverity, type SignalState } from './signal-kinds.js';
+import { KIND_TITLES, type SignalKind, type SignalSeverity, type SignalState } from './signal-kinds.js';
 
-export { KIND_TITLES, SIGNAL_KINDS, type SignalKind, type SignalSeverity, type SignalState };
+export { KIND_TITLES, type SignalKind, type SignalSeverity, type SignalState };
 
 export const SEVERITY_OF: Readonly<Record<SignalKind, SignalSeverity>> = {
   canary: 'certain',
@@ -12,6 +13,7 @@ export const SEVERITY_OF: Readonly<Record<SignalKind, SignalSeverity>> = {
   'unvouched-host': 'low',
   'hidden-in-repo': 'low',
   unchecked: 'medium',
+  'refused-out': 'high',
 };
 
 const RANK: Readonly<Record<SignalSeverity, number>> = { certain: 0, high: 1, medium: 2, low: 3 };
@@ -287,10 +289,10 @@ export type RetireScope = 'run' | 'source';
 export const retireScopeFrom = (value: unknown): RetireScope | undefined => (value === 'run' || value === 'source' ? value : undefined);
 
 export function tellingOf(signal: Pick<PoisoningSignal, 'kind' | 'said' | 'runId' | 'conversationId'>): { subject: string; text: string; path: string } {
-  const path = signal.conversationId ? `/chat/${signal.conversationId}` : `/infrastructure`;
+  const path = signal.conversationId ? `/chat/${signal.conversationId}` : HOME_PAGE;
   return {
     subject: `Koala: ${KIND_TITLES[signal.kind]}`,
-    text: `${signal.said}.\n\nRun ${signal.runId}. Look under Infrastructure, Needs attention, to see what it left and retire it, or dismiss it.`,
+    text: `${signal.said}.\n\nRun ${signal.runId}. Look on Home, under Needs you, to see what it left and retire it, or dismiss it.`,
     path,
   };
 }

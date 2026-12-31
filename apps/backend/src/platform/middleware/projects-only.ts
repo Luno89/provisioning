@@ -3,7 +3,7 @@ import { authorize, type Principal } from '../lib/permissions.js';
 
 export interface Reachable {
   path: string;
-  method?: 'GET' | 'POST' | 'PUT';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   under?: boolean;
 }
 

@@ -5,6 +5,7 @@ import {
   type NodeImplementation,
 } from '@koala/agent-engine/procedure';
 import { capabilitiesOf } from '@koala/engine-core';
+import { registryFor } from '../registries/run-registry.js';
 import { handleFor, ticketFor, type HostNodeServices } from './services.js';
 import { notesForRun, withLearned } from '../../engine/lib/tool-notes.js';
 import { accessOf, offerable, withheldWhy } from '../../engine/lib/tool-access.js';
@@ -29,11 +30,12 @@ export function createToolNodes(services: Pick<HostNodeServices, 'registry' | 's
         ? capabilitiesOf(environment.capabilities)
         : capabilitiesOf(environmentFor(persona));
 
+      const reads = await registryFor(services.registry, run.launch);
       const allowed = allowedFrom(node.settings);
       const resolved = resolveToolSet({
         agent: persona,
         callable: (inputs.delegates as AgentDefinition[] | undefined) ?? [],
-        catalogue: await services.registry.tools(run.launch.ownerId),
+        catalogue: await reads.tools(run.launch.ownerId),
         capabilities,
         allowed,
       });
@@ -43,7 +45,7 @@ export function createToolNodes(services: Pick<HostNodeServices, 'registry' | 's
       const { principal } = grant;
       const held = allowed === 'none' ? [] : persona.servers ?? [];
       const fromServers = services.serverTools && (held.length > 0 || run.launch.conversationId)
-        ? await services.serverTools.forRun({ principal, ticket: ticketFor(run), environment: handleFor(environment), held, ceiling: persona.maxEffect })
+        ? await services.serverTools.forRun({ principal, ticket: ticketFor(run), environment: handleFor(environment), held, ceiling: persona.maxEffect, copied: await reads.copied?.servers() })
         : { tools: [], withheld: [] };
       const chosen = Array.isArray(allowed) ? fromServers.tools.filter((tool) => allowed.includes(tool.name)) : allowed === 'none' ? [] : fromServers.tools;
       const model = (inputs.binding as { model?: unknown } | undefined)?.model;

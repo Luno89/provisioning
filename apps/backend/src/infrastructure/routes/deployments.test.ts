@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { matches, mock } from 'vitest-mock-extended';
-import type { Server as SocketServer } from 'socket.io';
 import type { ClusterMetadata, DeploymentMetadata, Principal } from '../../platform/index.js';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
@@ -40,7 +39,7 @@ function setup(withOAuth: boolean | OAuthClientsOfRoute = false) {
   const mockedClients = withOAuth === true ? mock<OAuthClientsOfRoute>() : undefined;
   const appOAuthClients = typeof withOAuth === 'object' ? withOAuth : mockedClients;
   const db = memoryDatabase();
-  const router = deploymentsRouter({ appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io: mock<SocketServer>(), appOAuthClients });
+  const router = deploymentsRouter({ appService, clusterService, appExposureService, temporalBridge, toolCalling, db, appOAuthClients });
   appService.getById.calledWith('d1', PERSON.id).mockResolvedValue(deployment());
   const call = (path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, user?: HarnessUser): Promise<RouteAnswer> =>
     routesInProcess({ prefix: '/api/deployments', router: () => router, user: PERSON }).then((routes) => routes.request(method, `/api/deployments${path}`, { ...(body !== undefined ? { body } : {}), ...(user ? { user } : {}) }));
@@ -58,13 +57,14 @@ describe('listing deployments', () => {
   });
 
   it('never rides a sealed field along in a listing or anything else it sends', async () => {
-    const { appService, call } = setup();
+    const { appService, appExposureService, call } = setup();
     const sealed = { nextcloudAdminPassword: 'nc-admin', minioRootPassword: 'minio-root', vllmHfToken: 'hf_x', hermesDashboardPassword: 'hermes-x' };
     appService.getAll.mockResolvedValue([{ ...deployment({ appType: 'nextcloud' }), ...sealed, listing: { checked: true, onCluster: true } }]);
-    appService.updateModules.mockResolvedValue({ deployment: { ...deployment(), ...sealed } } as never);
+    appExposureService.updateExposurePath.mockResolvedValue({ deployment: { ...deployment(), ...sealed } } as never);
     const listed = await call('');
-    const changed = await call('/d1/modules', 'PATCH', { modules: [] });
+    const changed = await call('/d1/exposure-path', 'PATCH', { path: '/shop' });
     expect(listed.data).toMatchObject([{ id: 'd1', appType: 'nextcloud' }]);
+    expect(changed.data).toMatchObject({ deployment: { id: 'd1' } });
     for (const body of [listed.data, changed.data]) for (const value of Object.values(sealed)) expect(JSON.stringify(body)).not.toContain(value);
   });
 
@@ -171,7 +171,7 @@ describe('deploying', () => {
     temporalBridge.deployApp.mockRejectedValue(new UnreadableCredential('huggingface', 'hfToken'));
     const answer = await call('', 'POST', asked);
     expect(answer.status).toBe(409);
-    expect(answer.data).toEqual({ error: 'your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Cloud providers' });
+    expect(answer.data).toEqual({ error: 'your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Settings › Connections' });
   });
 
   it('answers a failure it did not expect with 500 and its reason, never as Temporal being down', async () => {
@@ -362,13 +362,9 @@ describe('exposing an app', () => {
 });
 
 describe('changing a deployment', () => {
-  it('sets the modules of an app, answering 202, only from a list of names', async () => {
-    const { appService, call } = setup();
-    appService.updateModules.mockResolvedValue({ ok: true } as never);
-    const answer = await call('/d1/modules', 'PATCH', { modules: ['sale', 'crm'] });
-    expect(answer.status).toBe(202);
-    expect(appService.updateModules).toHaveBeenCalledWith('d1', ['sale', 'crm'], PERSON.id, expect.anything());
-    expect((await call('/d1/modules', 'PATCH', { modules: [1] })).status).toBe(400);
+  it('has no way to set the modules of a running app', async () => {
+    const { call } = setup();
+    expect((await call('/d1/modules', 'PATCH', { modules: ['sale'] })).status).toBe(404);
   });
 
   it('resizes disks from sizes given as text', async () => {
@@ -520,15 +516,13 @@ describe('changing a deployment', () => {
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).status).toBe(409);
   });
 
-  it('changes an app\'s modules or exposure only for whoever may run its jobs, even when they may see it', async () => {
+  it('changes an app\'s exposure only for whoever may run its jobs, even when they may see it', async () => {
     const { appService, appExposureService, call } = setup();
     appService.getById.calledWith('d2', PERSON.id).mockResolvedValue(deployment({ id: 'd2', ownerId: 'someone-else' }));
     const refused = { status: 403, data: { error: 'Only the owner can deploy, resize, change or remove this app.' } };
-    expect(await call('/d2/modules', 'PATCH', { modules: ['sale'] })).toMatchObject(refused);
     expect(await call('/d2/expose', 'POST', { mode: 'public' })).toMatchObject(refused);
     expect(await call('/d2/unexpose', 'POST', { mode: 'public' })).toMatchObject(refused);
     expect(await call('/d2/exposure-path', 'PATCH', { path: '/shop' })).toMatchObject(refused);
-    expect(appService.updateModules).not.toHaveBeenCalled();
     expect(appExposureService.exposePublic).not.toHaveBeenCalled();
     expect(appExposureService.unexposePublic).not.toHaveBeenCalled();
     expect(appExposureService.updateExposurePath).not.toHaveBeenCalled();

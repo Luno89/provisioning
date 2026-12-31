@@ -1,3 +1,4 @@
+import { canonicalJson } from '@koala/engine-core/canonical'
 import type { Agent, GrantableTool } from '../../api/agents'
 import type { RequiredGrant } from '../../api/procedures'
 
@@ -51,12 +52,19 @@ export function withRequired(agent: Agent, requires: readonly RequiredGrant[]): 
   }
 }
 
-const DERIVED: readonly string[] = ['tools', 'servers', 'mine', 'usedBy', 'image', 'toolSources', 'serverSources', 'recallsMemories']
+const DERIVED: ReadonlySet<string> = new Set(['mine', 'usedBy', 'image', 'toolSources', 'serverSources', 'handOffSources', 'recallsMemories', 'ownerId', 'version', 'contentName'])
+const GRANTED: ReadonlySet<string> = new Set(['tools', 'servers'])
 
-const settingsOf = (agent: Agent): string => JSON.stringify(
-  Object.entries(agent).filter(([key, value]) => !DERIVED.includes(key) && value !== undefined).sort(([a], [b]) => a.localeCompare(b)),
-)
+export function agentContents(agent: Agent): Record<string, unknown> {
+  const sorted = (held: readonly string[] | undefined): string[] => [...(held ?? [])].sort()
+  return {
+    ...Object.fromEntries(Object.entries(agent).filter(([key]) => !DERIVED.has(key))),
+    tools: sorted(agent.tools),
+    servers: sorted(agent.servers),
+    agents: sorted(agent.agents),
+  }
+}
 
 export function onlyToolsChanged(before: Agent, after: Agent): boolean {
-  return settingsOf(before) === settingsOf(after)
+  return canonicalJson(agentContents(before), { leftOut: GRANTED }) === canonicalJson(agentContents(after), { leftOut: GRANTED })
 }

@@ -21,11 +21,15 @@ export function dependsOn(project: Pick<ProjectMetadata, 'needs'>, type: Pick<Tr
   return missing.length ? [...have, ...missing.map((service) => ({ service }))] : undefined;
 }
 
-export class TreeHomeService {
+export class TreeHome {
   constructor(private readonly deps: TreeHomeDeps) {}
 
+  protected typeOf(tree: Tree): Promise<TreeTypeSpec | undefined> {
+    return resolveTreeType({ getTreeTypes: () => this.deps.treeTypes(tree.ownerId) }, tree.ownerId, tree.type);
+  }
+
   async home(tree: Tree, options: { starter?: boolean } = {}): Promise<Tree> {
-    const type = await resolveTreeType({ getTreeTypes: () => this.deps.treeTypes(tree.ownerId) }, tree.ownerId, tree.type);
+    const type = await this.typeOf(tree);
     if (!type || !needsProject(type, tree)) return tree;
 
     const id = projectIdForTree(tree.id);
@@ -46,6 +50,29 @@ export class TreeHomeService {
     if (needs) await this.deps.saveNeeds?.(project, needs);
     await this.deps.secrets?.ensure(project, { type });
     await this.deps.channel?.(project);
+    return homed;
+  }
+}
+
+export interface ProjectHomeDeps extends TreeHomeDeps {
+  registerProject: (ownerId: string, name: string, id: string) => Promise<ProjectMetadata>;
+}
+
+export class TreeHomeService extends TreeHome {
+  constructor(private readonly homes: ProjectHomeDeps) { super(homes); }
+
+  override async home(tree: Tree, options: { starter?: boolean; project?: boolean } = {}): Promise<Tree> {
+    if (options.project && !tree.projectIds?.length && (await this.typeOf(tree))?.produces !== 'service') return this.withoutRepository(tree);
+    return super.home(tree, options);
+  }
+
+  private async withoutRepository(tree: Tree): Promise<Tree> {
+    const id = projectIdForTree(tree.id);
+    const started = (await this.homes.projects()).find((project) => project.id === id && project.ownerId === tree.ownerId);
+    const project = started ?? await this.homes.registerProject(tree.ownerId, tree.name, id);
+    const homed: Tree = { ...tree, projectIds: [project.id], updatedAt: new Date().toISOString() };
+    await this.homes.saveTree(homed);
+    await this.homes.channel?.(project);
     return homed;
   }
 }

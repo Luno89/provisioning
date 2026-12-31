@@ -1,4 +1,4 @@
-import type { Conversation, ConversationMessage } from '../../engine/index.js';
+import type { Conversation, ConversationMessage, TalkRemembered } from '../../engine/index.js';
 import type { Leaf } from '../../projects/index.js';
 
 export const DEFAULT_CONCLUDE_AFTER_MINUTES = 10;
@@ -14,6 +14,7 @@ export interface Conclusion {
   projectId?: string | undefined;
   treeId?: string | undefined;
   heardOthers?: boolean | undefined;
+  remembers?: TalkRemembered | undefined;
 }
 
 export interface KeeperSettings {
@@ -77,9 +78,12 @@ export function conversationConclusion(
       '',
       `Conversation "${conversation.title}" between the person and the agent "${agent}", the part not yet remembered (messages ${rememberedThrough + 1} to ${through}):`,
       '',
-      fresh.map((message) => line(message, agent)).join('\n\n'),
+      fresh.flatMap((message, index) => (message.deletedAt ? [] : [`[${rememberedThrough + index + 1}] ${line(message, agent)}`])).join('\n\n'),
       ...turnRuns(fresh),
+      '',
+      'Each message starts with its number. With each memory you save from this conversation, give the numbers of the messages it came from in messages.',
     ].join('\n'),
+    remembers: { conversationId: conversation.id, from: rememberedThrough, through },
   };
 }
 

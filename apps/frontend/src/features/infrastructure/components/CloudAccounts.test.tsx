@@ -89,6 +89,13 @@ describe('CloudAccounts', () => {
     expect((await screen.findAllByText('Configure')).length).toBeGreaterThan(0);
   });
 
+  it('says what OVHcloud\'s keys let Koala do, and where that is done today', async () => {
+    listProviders.mockResolvedValue(providers({ provider: 'ovh', label: 'OVHcloud', configured: false }));
+    renderScreen();
+    expect(await screen.findByText(/Lets Koala buy a server for its root from Machines, under Rent a server\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Infrastructure/)).toBeNull();
+  });
+
   it('says nothing of clusters or mock cloud mode, and offers no cloud a cluster was once made on', async () => {
     listProviders.mockResolvedValue(providers({ configured: false }));
     renderScreen();

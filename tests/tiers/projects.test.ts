@@ -1,6 +1,8 @@
 import { matchesGlob } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { projectOfTest, tiers } from './projects.js';
+import type { Vitest } from 'vitest/node';
+import { projectOfTest, REPORTERS, tiers } from './projects.js';
+import StuckReporter from './stuck-reporter.js';
 
 const names = ['unit', 'component', 'contract', 'dependency', 'container', 'integration'];
 const pattern = (kind: string): string => `src/a/b.${kind}.test.ts`;
@@ -36,12 +38,28 @@ describe('the projects a workspace gets', () => {
     expect(names(test?.globalSetup)[1]).toBe('own-dependencies-setup.ts');
   });
 
-  it.each([['unit', 10_000], ['component', 60_000], ['contract', 60_000], ['dependency', 300_000], ['container', 300_000], ['integration', 300_000]] as const)('stop a %s test or hook only at its hang limit, whatever run it is in', (name, limit) => {
-    const test = projects.find((one) => one.test?.name === name)?.test;
-    expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, limit]);
+  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('keep the %s layer\'s tests from running what can ask for the password of the person at this computer', (name) => {
+    const setup = projects.find((one) => one.test?.name === name)?.test?.setupFiles;
+    expect((Array.isArray(setup) ? setup : []).map((file) => file.split('/').pop())).toContain('own-computer.ts');
   });
 
-  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('hold the %s layer\'s whole global setup, its optional setups included, to the setup hang limit', (name) => {
+  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('never let vitest stop a %s test or hook by its own clock, whatever run it is in', (name) => {
+    const test = projects.find((one) => one.test?.name === name)?.test;
+    expect([test?.testTimeout, test?.hookTimeout]).toEqual([0, 0]);
+  });
+
+  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('end a %s file that was still starting when the run was ended at its first failure', (name) => {
+    expect(projects.find((one) => one.test?.name === name)?.test?.runner?.split('/').pop()).toBe('cut-runner.ts');
+  });
+
+  it('watch every run\'s tests for one that is stuck, and never let vitest cut a slow close by its own clock', () => {
+    expect(REPORTERS.map((file) => file.split('/').pop())).toContain('stuck-reporter.ts');
+    const config = { teardownTimeout: 10_000, root: '/a/workspace' };
+    new StuckReporter().onInit({ config } as unknown as Vitest);
+    expect(config.teardownTimeout).toBe(2 ** 31 - 1);
+  });
+
+  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('watch the %s layer\'s whole global setup, its optional setups included, for one that is stuck', (name) => {
     vi.stubEnv('KOALA_SETUPS', 'mail');
     const mail = { optional: { mail: { globalSetup: './mail-setup.ts' } } };
     const setups = tiers({ include: ['src/**/*.test.ts'], component: mail, contract: mail, dependency: mail, container: mail, integration: mail }).find((one) => one.test?.name === name)?.test?.globalSetup;

@@ -44,6 +44,12 @@ const homeFor = (db: Database) => new TreeHomeService({
     if (homeFails) throw new Error('Gitea is down');
     return db.projects.saveProjectInfo({ id: project.id!, name: project.name, ownerId, giteaOwner: 'koala-u', giteaRepo: project.repo, appType: 'gitapp', createdAt: 'now' } as ProjectMetadata);
   },
+  registerProject: async (ownerId, name, id) => {
+    if (homeFails) throw new Error('You already have 50 projects (limit 50).');
+    const made: ProjectMetadata = { id, name, ownerId, appType: 'local', roles: [], createdAt: 'now' };
+    await db.projects.saveProject(made);
+    return made;
+  },
   starter: async () => [],
   saveTree: (made) => db.projects.saveTree(made),
 });
@@ -265,6 +271,21 @@ describe('making a tree', () => {
     expect(await harness.db.projects.getTrees()).toEqual([]);
     expect(changed).toEqual([]);
     homeFails = false;
+  });
+
+  it('gives a plan that produces an answer a project with no repository when it starts as one, or when its owner makes it one later', async () => {
+    const harness = await mount();
+    await seedTreeTypes(harness.db.projects);
+    const started = await axios.post<Tree>(harness.url('/api/trees'), { name: 'Which queue', type: 'research-paper', asProject: true });
+    expect([started.status, started.data.projectIds]).toEqual([201, [`project-${started.data.id}`]]);
+    const alone = await axios.post<Tree>(harness.url('/api/trees'), { name: 'Which cache', type: 'research-paper' });
+    expect(alone.data.projectIds).toEqual([]);
+    const later = await axios.post<Tree>(harness.url(`/api/trees/${alone.data.id}/project`), {});
+    expect([later.status, later.data.projectIds]).toEqual([200, [`project-${alone.data.id}`]]);
+    expect((await harness.db.projects.getProjects()).map((project) => [project.name, project.giteaRepo || undefined, project.ownerId]).sort()).toEqual([['Which cache', undefined, TEST_USER.id], ['Which queue', undefined, TEST_USER.id]]);
+    expect((await harness.db.projects.getTrees()).find((entry) => entry.id === alone.data.id)?.projectIds).toEqual([`project-${alone.data.id}`]);
+    const again = await axios.post<{ error: string }>(harness.url(`/api/trees/${alone.data.id}/project`), {}, { validateStatus: () => true });
+    expect([again.status, again.data.error]).toEqual([409, 'Which cache is already a project.']);
   });
 });
 

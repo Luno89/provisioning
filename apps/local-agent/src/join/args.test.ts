@@ -26,7 +26,7 @@ describe('the join\'s arguments, as machine.sh hands them over', () => {
   });
 
   it('says how to run it without a code, and refuses what it does not know', () => {
-    expect(() => joinArgsOf(['--url', 'https://root.test'])).toThrow('usage: curl -fsSL https://root.test/machine.sh | sh -s -- <code from My Machines>');
+    expect(() => joinArgsOf(['--url', 'https://root.test'])).toThrow('usage: curl -fsSL https://root.test/machine.sh | sh -s -- <code from Machines>');
     expect(() => joinArgsOf(['--url', 'https://root.test', '--fast', 'c'])).toThrow('unknown option --fast');
     expect(() => joinArgsOf(['--url', 'https://root.test', '--adapters', 'some', 'c'])).toThrow('--adapters takes ask, all, none');
     expect(() => joinArgsOf(['--url', 'https://root.test', 'c', '--folder'])).toThrow('--folder needs a value');

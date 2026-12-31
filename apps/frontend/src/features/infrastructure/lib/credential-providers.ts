@@ -51,5 +51,5 @@ export const PROVIDERS: ProviderMeta[] = [
 ];
 
 export const PROVIDER_CAPABILITY: Record<string, string> = {
-  ovh: 'Lets Koala buy a server for its root from Infrastructure → Clusters → Host Koala on a server. Your OVHcloud account needs a default payment method; nothing is bought until you confirm the price.',
+  ovh: 'Lets Koala buy a server for its root from Machines, under Rent a server. Your OVHcloud account needs a default payment method; nothing is bought until you confirm the price.',
 };

@@ -2,7 +2,7 @@ import * as client from 'openid-client';
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import {
   decryptValue, encryptValue, refusedByServer, revocationShaped, sessionsRevokedBy, type Reopening,
-  type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type Freshened, type PersonThroughRoot, type SecretKey, type SignInStarted,
+  type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type Freshened, type PersonThroughRoot, type SecretKey, type SignInStarted, type UserMetadata,
 } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
@@ -197,11 +197,21 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       return { ok: true, person, confirming: true, ...(next ? { next } : {}) };
     }
     if (this.settings.kind === 'instance') {
-      await this.store.accounts.savePersonFromRoot({ id: person.sub, email: person.email }, new Date(person.sessionAt).toISOString());
+      await this.keepAsRootSays(person);
     }
     const next = safeNextPath(started.next);
     const onlyApps = this.settings.kind === 'instance' && holdsOnlyApps(this.settings.owner, person.sub, person.claims);
     return { ok: true, person, ...(next ? { next } : {}), ...(onlyApps ? { onlyApps: true as const } : {}) };
+  }
+
+  private keepAsRootSays(person: BrowserPerson): Promise<void> {
+    return this.store.accounts.savePersonFromRoot({ id: person.sub, email: person.email }, new Date(person.sessionAt).toISOString());
+  }
+
+  private async keepNewEmail(person: BrowserPerson): Promise<void> {
+    if (this.settings.kind !== 'instance') return;
+    const known = await this.store.accounts.getUserById(person.sub);
+    if (known && known.email !== person.email) await this.keepAsRootSays(person);
   }
 
   due(person: BrowserPerson): boolean {
@@ -226,7 +236,9 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       return 'kept';
     }
     const renewed = this.personOf(tokens, person.sessionAt, person);
-    return typeof renewed === 'string' || renewed.sub !== person.sub ? 'ended' : renewed;
+    if (typeof renewed === 'string' || renewed.sub !== person.sub) return 'ended';
+    await this.keepNewEmail(renewed);
+    return renewed;
   }
 
   async end(person: BrowserPerson): Promise<string> {

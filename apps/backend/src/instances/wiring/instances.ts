@@ -83,7 +83,7 @@ import { QUEUES } from '../../platform/index.js';
 import { notifyPeopleChanged, peopleChangedAtRoot, userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
 import type { PeopleChange } from '../../platform/index.js';
-import { peopleRouter, People } from '../../accounts/index.js';
+import { peopleRouter, People, SecurityEvents } from '../../accounts/index.js';
 
 
 export function edgeOf(edge: EdgeSettings | Off, addresses: () => InstanceAddresses | undefined): InstanceEdge | undefined {
@@ -204,11 +204,11 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     const provider = deps.provider;
     if (!deps.interactions || !deps.signIn || !deps.browserSessions) throw new Error('root\'s provider is mounted with the forms that sign people in and root\'s own web app as its client');
     app.use(OIDC_PATH, oidcProviderRouter({ provider, auth: deps.auth, interactions: deps.interactions }));
-    app.use('/api/auth', rootClientRouter({ signIn: deps.signIn, sessions: deps.browserSessions, publicUrl, landing: '/' }));
+    app.use('/api/auth', rootClientRouter({ signIn: deps.signIn, sessions: deps.browserSessions, publicUrl }));
     provider.keepDelivering();
   }
   if (signsInThroughRoot(role.role) && deps.signIn && deps.browserSessions) {
-    app.use('/api/auth', signInRouter({ signIn: deps.signIn, sessions: deps.browserSessions, identity, publicUrl, landing: '/chat', confirmations: deps.confirmations }));
+    app.use('/api/auth', signInRouter({ signIn: deps.signIn, sessions: deps.browserSessions, identity, publicUrl, confirmations: deps.confirmations }));
   }
 
   tenant.use('/api/instance-addresses', instanceAddressesRouter({ addresses: () => deps.side.current() }));
@@ -319,7 +319,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
 
   const mailReputation = isOff(root.mailReputation) ? undefined : new MailReputation(root.mailReputation);
   if (mailReputation && role.role === 'root') void mailReputation.check().catch((err: Error) => console.warn(`[mail] the check of root's mail could not finish: ${err.message}`));
-  app.use('/api/instances', instancesRouter({ instances: instanceService, mailLimit: new InstanceMailLimit(), chart: instanceChart.path, chartOf: (imageTag) => releaseCatalogue.chartFile(imageTag), mail: deps.mail, operatorOnly: deps.auth.requireOperator('manage-accounts'), administers: deps.auth.requireOperator('administer'), dependencies: dependencyWatch, mailReputation, ownerRemoval: deps.ownerRemoval, appClients: provider, people }));
+  app.use('/api/instances', instancesRouter({ instances: instanceService, mailLimit: new InstanceMailLimit(), chart: instanceChart.path, chartOf: (imageTag) => releaseCatalogue.chartFile(imageTag), mail: deps.mail, operatorOnly: deps.auth.requireOperator('manage-accounts'), administers: deps.auth.requireOperator('administer'), dependencies: dependencyWatch, mailReputation, ownerRemoval: deps.ownerRemoval, appClients: provider, people, security: new SecurityEvents({ db }) }));
   return { instanceService, tellInstance, peopleChanged };
 }
 

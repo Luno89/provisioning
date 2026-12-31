@@ -3,6 +3,7 @@ import { CircleDot, Loader2 } from 'lucide-react'
 import { listReleases, releaseKeys } from '../../../releases'
 import { getTreeRun, groveKeys, listBranches, listLeaves } from '../../api/grove'
 import type { Leaf } from '../../lib/leaf-types'
+import { asksOf } from '../../lib/tree-run'
 import type { Branch } from '../../types/grove'
 import { projectStatus } from '../Board/board'
 import { useTreeCards } from '../Workspace/useTreeCards'
@@ -31,14 +32,13 @@ function Work({ treeId, previewWaiting }: { treeId: string; previewWaiting: bool
   const branches = useQuery<Branch[]>({ queryKey: groveKeys.branches(), queryFn: listBranches })
   const leaves = useQuery<Leaf[]>({ queryKey: groveKeys.leaves(), queryFn: listLeaves })
   const cards = useTreeCards(treeId)
-  const unread = unreadOf({ 'tree run': run, features: branches, stories: leaves })
+  const unread = unreadOf({ 'tree run': run, epics: branches, stories: leaves })
   const status = run.data
   const own = new Set((branches.data ?? []).filter((branch) => branch.treeId === treeId).map((branch) => branch.id))
   const mine = (leaves.data ?? []).filter((leaf) => own.has(leaf.branchId))
   const working = workingOn(mine)
   const ready = mine.filter((leaf) => leaf.status === 'pending').length
-  const asks = status?.state === 'running' ? status.asking?.length ?? 0 : 0
-  const waiting = cards.count + asks + (previewWaiting ? 1 : 0)
+  const waiting = cards.count + asksOf(status).length + (previewWaiting ? 1 : 0)
   return (
     <>
       {unread && <ReadFailed unread={unread} />}

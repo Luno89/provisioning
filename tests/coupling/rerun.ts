@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { STOP_AT_FIRST } from '../lib/at-once.js';
 import { thisRun } from '../tiers/run-stamp.js';
 import { projectOfTest, type Setup } from '../tiers/projects.js';
 import { gatherEnv, HASHED_PATHS, ROOT } from './artifacts.js';
@@ -53,6 +54,7 @@ export async function runKeepingProofs(tests: readonly string[], changed: Readon
     if (integration.length > 0) console.log(`${workspace.name}: ${mine.length} test files, starting ${setups.length > 0 ? setups.join(', ') : 'none'} of its optional setups`);
     const ok = run('npx', ['vitest', 'run', ...projects.flatMap((project) => ['--project', project]), ...mine.map((test) => relative(cwd, join(ROOT, test)))], cwd, { ...gatherEnv(process.env, STAGED, await thisRun(process.env)), KOALA_SETUPS: setups.join(',') });
     passed &&= ok;
+    if (!ok && process.env[STOP_AT_FIRST]) break;
   }
   return passed;
 }

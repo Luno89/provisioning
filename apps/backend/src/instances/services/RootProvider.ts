@@ -1,10 +1,11 @@
 import crypto from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
+import type { Request as Asked, Response as Answer } from 'express';
 import Provider, { errors, type Adapter, type AdapterPayload, type ClientMetadata, type Configuration, type InteractionResults, type KoaContextWithOIDC, type ResourceServer } from 'oidc-provider';
 import { machinesKoalaOf } from '../lib/instances.js';
 import { decodeProtectedHeader, SignJWT } from 'jose';
 import { BROWSER_ONLY_AT_ROOT, CLI_REACHES_AT_ROOT } from '../lib/cli-reaches.js';
-import { appRoleOf, asPerson, decryptValue, encryptValue, formActionAlso, reaches, reopening, shareKept, type AccessRevoked, type BearerSignIn, type Claim, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
+import { appRoleOf, asPerson, decryptValue, encryptValue, formActionAlso, reaches, reopening, sharedInviteOf, shareKept, type AccessRevoked, type BearerSignIn, type Claim, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
   ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLI_CLIENT, CLI_NAME,CLI_SIGN_IN_ENDED, CLI_TOKEN_SCOPE, CLI_TOKEN_SECONDS, CLAIMS_SECONDS, clientAt, cliMetadata, cliRefusal, clientMetadata, claimsFor, DEVICE_CODE_SECONDS, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, NO_KOALA_FOR_THE_CLI, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
@@ -14,7 +15,7 @@ import {
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
 import { deviceCodePage, deviceConfirmPage, deviceDonePage, programApprovalPage } from '../lib/device-pages.js';
 import type { LocalAgentDeviceMetadata, Share, UserMetadata } from '../../platform/index.js';
-import type { AppOnKoala, AppRoleChoice } from '../../accounts/index.js';
+import type { AppOnKoala, AppRoleChoice, SignedInKoala, SignInsSeen } from '../../accounts/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceReach } from './InstanceReach.js';
 import { appRoleClaimNames, appRoleClaims, appRolesOf, isBuiltInPkceExempt } from '../../infrastructure/index.js';
@@ -32,6 +33,7 @@ export interface RootProviderSettings {
   web: { publicUrl: string; key: PublicJwk };
   dataKey: SecretKey;
   machineTokens: MachineTokens;
+  signIns: SignInsSeen;
 }
 
 export interface MachineTokens {
@@ -142,6 +144,7 @@ export class RootProvider {
     this.provider.on('grant.error', (ctx: KoaContextWithOIDC, refusal: TokenRefusal) => {
       console.warn(tokenRefusalLine(refusedClientOf({ clientId: ctx.oidc?.client?.clientId, params: ctx.oidc?.params as Record<string, unknown> | undefined, authorization: ctx.get('authorization') }), refusal));
     });
+    this.provider.use((ctx: KoaContextWithOIDC, next) => next().then(() => this.codeIssued(ctx)));
     this.provider.registerGrantType(TOKEN_EXCHANGE, (ctx) => this.exchange(ctx), ['subject_token', 'subject_token_type', 'resource', 'koala_run', 'koala_space']);
   }
 
@@ -670,6 +673,23 @@ export class RootProvider {
     return { result: { consent: { grantId: await grant.save() } }, merge: true };
   }
 
+  private async signedInTo(client: KoalaClient): Promise<SignedInKoala | undefined> {
+    const kind = kindOf(client);
+    if (!kind.owner) return undefined;
+    if (kind.kind === 'instance') return { instanceId: client.clientId, ownerId: kind.owner };
+    if (kind.kind !== 'app-sso' || !kind.instanceId) return undefined;
+    const app = (await this.store.instances.getAppClient(client.clientId))?.name;
+    return { instanceId: kind.instanceId, ownerId: kind.owner, ...(app ? { app } : {}) };
+  }
+
+  private async codeIssued(ctx: KoaContextWithOIDC): Promise<void> {
+    if (ctx.oidc?.route !== 'authorization' && ctx.oidc?.route !== 'resume') return;
+    const code = ctx.oidc.entities.AuthorizationCode;
+    const client = ctx.oidc.client;
+    if (!code?.accountId || !client) return;
+    await this.settings.signIns.signedIn(ctx.req as Asked, ctx.res as Answer, { accountId: code.accountId, koala: await this.signedInTo(client) });
+  }
+
   async continueInteraction(req: IncomingMessage, res: ServerResponse, signedIn: { accountId: string; sessionAt: number } | undefined): Promise<{ resume: string; again: boolean } | undefined> {
     const details = await this.provider.interactionDetails(req, res);
     const resume = `${INTERACTION_PATH}/${details.uid}`;
@@ -881,8 +901,14 @@ export class RootProvider {
     const clientIds = await this.store.instances.oidcForgetAccount(event.personId, event.kept?.rootSid);
     const own = (await this.store.instances.getInstances(event.personId)).filter((instance) => instance.signIn).map((instance) => instance.id);
     const joined = (await this.store.accounts.shares({ personId: event.personId })).map((share) => share.instanceId);
-    for (const clientId of new Set([...clientIds, ...own, ...joined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
+    const everJoined = event.because === 'account-removed' ? await this.koalasEverJoined(event.personId) : [];
+    for (const clientId of new Set([...clientIds, ...own, ...joined, ...everJoined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
     void this.deliverAndSchedule();
+  }
+
+  private async koalasEverJoined(personId: string): Promise<string[]> {
+    const used = (await this.store.accounts.getInvites()).filter((invite) => invite.usedBy === personId);
+    return used.flatMap((invite) => sharedInviteOf(invite)?.instanceId ?? []);
   }
 
   async removedFrom(share: Share, at: string): Promise<void> {

@@ -66,6 +66,14 @@ describe('the layers a workspace gather runs', () => {
     expect(gathered.failed).toEqual({ unit: { named: 'a.test.ts > one: boom\n', log: 'unit.log' } });
   });
 
+  it('starts no later layer once one failed when it stops at the first failure', async () => {
+    const ran: string[] = [];
+    const run = async (script: string): Promise<LayerRun> => { ran.push(script); return { seconds: 1, passed: script !== 'test:component', failed: '', over: '', log: 'x.log' }; };
+    const gathered = await gatherWorkspace(['test:unit', 'test:component', 'test:container'], run, false, true);
+    expect(ran).toEqual(['test:unit', 'test:component']);
+    expect(gathered.timing.passed).toBe(false);
+  });
+
   it('runs each layer again without coverage when its cost is asked, and keeps both times', async () => {
     const run = async (script: string, covered: boolean): Promise<LayerRun> => ({ seconds: covered ? 4 : 1, passed: covered || script !== 'test:unit', failed: covered ? '' : 'b.test.ts: slow\n', over: '', log: `${script}${covered ? '' : '-plain'}.log` });
     const gathered = await gatherWorkspace(['test:unit', 'test:integration'], run, true);
@@ -85,6 +93,11 @@ describe('what the gather says when it ends', () => {
       'backend component: passed in 4s with coverage',
       'backend component over budget, reported until each layer has a baseline:\n  a.component.test.ts > one: 12 s, past the 10 s budget',
     ].join('\n'));
+  });
+
+  it('names first what took much longer than usual, above every result', () => {
+    const summary = gatherSummary([{ workspace: 'backend', timing: { seconds: 6, passed: true, layers: { unit: { seconds: 2, passed: true } } }, failed: {}, plainFailed: {}, over: {} }], ['a.test.ts took 64.7 min, usually 66 s over its last 5 runs']);
+    expect(summary).toBe('‼ much slower than usual:\n  a.test.ts took 64.7 min, usually 66 s over its last 5 runs\nbackend unit: passed in 2s with coverage');
   });
 
   it('gives every layer of every workspace its result, then each failed layer\'s failures', () => {

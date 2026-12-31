@@ -38,7 +38,7 @@ type Decision = 'allow' | 'allow-for-run' | 'auto-agent' | 'auto-tree' | 'declin
 const DECIDED: Record<Decision, string> = {
   'allow': 'Allowed — it runs now.',
   'allow-for-run': 'Allowed for the rest of this run — it runs now.',
-  'auto-agent': 'Auto mode is on for this agent: it runs now, and no command or tool it runs asks again, in any run, until you switch it off in the Studio.',
+  'auto-agent': 'Auto mode is on for this agent: it runs now, and no command or tool it runs asks again, in any run, until you switch it off on Agents.',
   'auto-tree': 'Auto mode is on for this tree: it runs now, and nothing in its work asks again until you switch it off in its Settings.',
   'decline': 'Declined — the model is told it did not run.',
 }

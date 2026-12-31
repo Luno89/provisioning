@@ -13,6 +13,13 @@ export interface MemorySources {
   runs: string[];
 }
 
+export interface MemoryTalk {
+  conversationId: string;
+  by: string[];
+  at: string;
+  aboutBuilds?: true;
+}
+
 export interface MemoryItem {
   id: string;
   ownerId: string;
@@ -35,6 +42,7 @@ export interface MemoryItem {
     taskId?: string;
     toolId?: string;
     sources?: MemorySources;
+    talk?: MemoryTalk;
   };
   createdAt: string;
   updatedAt: string;

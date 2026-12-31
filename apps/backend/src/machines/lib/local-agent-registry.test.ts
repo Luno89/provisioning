@@ -79,6 +79,13 @@ describe('execOnDevice', () => {
     expect(sent).toEqual({ leafId: 'leaf-1', command: 'make', timeoutMs: 90_000 });
   });
 
+  it('tells the device which folder the command may reach, beside the one it starts in', async () => {
+    let sent: unknown;
+    registerDevice('dev-reach', 'owner-1', '/root', fakeSocket((_event, payload, ack) => { sent = payload; ack({ stdout: '', stderr: '', exitCode: 0, timedOut: false }); }));
+    await execOnDevice('dev-reach', 'owner-1', 'leaf-1', 'make', undefined, 'shop/src', 'shop');
+    expect(sent).toEqual({ leafId: 'leaf-1', command: 'make', cwd: 'shop/src', workspace: 'shop' });
+  });
+
   it('ends a command when the device disconnects before answering, rather than waiting forever', async () => {
     const socket = fakeSocket((_event, _payload, _ack, disconnect) => { setTimeout(disconnect, 10); });
     registerDevice('dev-gone', 'owner-1', '/root', socket);

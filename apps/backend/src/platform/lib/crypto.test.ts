@@ -42,6 +42,14 @@ describe('crypto', () => {
       expect(() => decryptValue(tampered, TEST_KEY)).toThrow();
     });
 
+    it('refuses a value whose authentication tag was cut short, even one that still matches', () => {
+      const [version, id, iv, tag, ciphertext] = encryptValue('secret', TEST_KEY).split(':') as [string, string, string, string, string];
+      for (const bytes of [4, 8, 12, 15]) {
+        const cut = [version, id, iv, tag.slice(0, bytes * 2), ciphertext].join(':');
+        expect(() => decryptValue(cut, TEST_KEY), `${bytes} bytes`).toThrow('Invalid authentication tag length');
+      }
+    });
+
     it('throws on malformed input', () => {
       expect(() => decryptValue('not:valid', TEST_KEY)).toThrow('Invalid encrypted value format');
       expect(() => decryptValue('single', TEST_KEY)).toThrow('Invalid encrypted value format');

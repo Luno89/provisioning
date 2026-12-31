@@ -5,6 +5,7 @@ import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
 import { mergeRecord } from '../../platform/lib/merge-record.js';
 import type { Tx } from '../../platform/lib/transaction.js';
 import { copied, MemoryRecords, collectionIn, removeWhere, updateWhere, type Collections } from '../../platform/testing/memory-records.js';
+import type { Design, DesignApproval } from '../lib/designs.js';
 import type { Branch, Leaf } from '../lib/leaves.js';
 import type { PlanProposal } from '../lib/plan-proposals.js';
 import type { DeletionProgress } from '../lib/project-deletion.js';
@@ -14,6 +15,7 @@ import type { SecretRequest, SecretRequestFilter } from '../lib/secret-requests.
 import type { Task } from '../lib/tasks.js';
 import type { Tree } from '../lib/trees.js';
 import type { TreeTypeSpec } from '../lib/tree-types.js';
+import { visitId, type ProjectVisit, type VisitMark } from '../lib/visits.js';
 import type { ProjectsStore } from '../store.js';
 
 function stored<T extends { id: string }>(row: T): T {
@@ -36,14 +38,18 @@ export class MemoryProjectsStore implements ProjectsStore {
   private readonly leaves: MemoryRecords<Leaf>;
   private readonly tasks: MemoryRecords<Task>;
   private readonly planProposals: MemoryRecords<PlanProposal>;
+  private readonly designs: MemoryRecords<Design>;
   private readonly secretRequests: MemoryRecords<SecretRequest>;
+  private readonly projectVisits: MemoryRecords<ProjectVisit>;
 
   constructor(private readonly collections: Collections = new Map()) {
     this.projects = new MemoryRecords(collectionIn<ProjectMetadata>(collections, 'projects'));
     this.treeTypes = collectionIn<TreeTypeSpec>(collections, 'treeTypes');
     this.giteaAccounts = collectionIn<GiteaAccount>(collections, 'giteaAccounts');
     this.tokensToRevoke = collectionIn<TokenToRevoke>(collections, 'giteaTokensToRevoke');
+    this.designs = new MemoryRecords(collectionIn<Design>(collections, 'designs'));
     this.secretRequests = new MemoryRecords(collectionIn<SecretRequest>(collections, 'secretRequests'));
+    this.projectVisits = new MemoryRecords(collectionIn<ProjectVisit>(collections, 'projectVisits'));
     this.trees = new MemoryRecords(collectionIn<Tree>(collections, 'trees'));
     this.branches = new MemoryRecords(collectionIn<Branch>(collections, 'branches'));
     this.leaves = new MemoryRecords(collectionIn<Leaf>(collections, 'leaves'));
@@ -60,7 +66,7 @@ export class MemoryProjectsStore implements ProjectsStore {
 
   async removeProjectRecords(projectId: string): Promise<Record<string, number>> {
     const removed: Record<string, number> = {};
-    for (const name of ['pipelineRuns', 'odooReleases', 'corpus', 'secretRequests', 'pendingApprovals', 'tasks']) {
+    for (const name of ['pipelineRuns', 'odooReleases', 'corpus', 'designs','secretRequests', 'pendingApprovals', 'projectVisits', 'tasks']) {
       const deleted = removeWhere(this.collections, name, (row) => row.projectId === projectId);
       if (deleted) removed[name] = deleted;
     }
@@ -72,6 +78,17 @@ export class MemoryProjectsStore implements ProjectsStore {
     }
     if (this.projects.delete(projectId)) removed.projects = 1;
     return removed;
+  }
+
+  async markVisit(mark: VisitMark): Promise<void> {
+    const { projectId, personId, at } = mark;
+    const id = visitId(mark);
+    const before = this.projectVisits.get(id)?.lastAt;
+    this.projectVisits.put({ id, ownerId: personId, projectId, lastAt: before !== undefined && before > at ? before : at });
+  }
+
+  async getVisits(projectId: string): Promise<ProjectVisit[]> {
+    return this.projectVisits.all().filter((visit) => visit.projectId === projectId);
   }
 
   async getProjects(): Promise<ProjectMetadata[]> {
@@ -248,6 +265,13 @@ export class MemoryProjectsStore implements ProjectsStore {
     this.leaves.put(stored(leaf));
   }
 
+  async setLeafPoints(ownerId: string, id: string, points: number | undefined): Promise<boolean> {
+    const leaf = this.leaves.get(id);
+    if (leaf?.ownerId !== ownerId) return false;
+    this.leaves.put(stored({ ...leaf, points }));
+    return true;
+  }
+
   async deleteLeaf(id: string): Promise<void> {
     this.leaves.delete(id);
   }
@@ -283,6 +307,24 @@ export class MemoryProjectsStore implements ProjectsStore {
 
   async deletePlanProposal(ownerId: string, id: string): Promise<void> {
     if (this.planProposals.get(id)?.ownerId === ownerId) this.planProposals.delete(id);
+  }
+
+  async getDesigns(ownerId: string): Promise<Design[]> {
+    return this.designs.all().filter((design) => design.ownerId === ownerId).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+  }
+
+  async saveDesign(design: Design, over?: string): Promise<boolean> {
+    const held = this.designs.get(design.id);
+    if (over !== undefined && held?.updatedAt !== over) return false;
+    this.designs.put(stored({ ...design, approval: held?.approval }));
+    return true;
+  }
+
+  async setDesignApproval(ownerId: string, id: string, approval: DesignApproval | undefined): Promise<boolean> {
+    const design = this.designs.get(id);
+    if (design?.ownerId !== ownerId) return false;
+    this.designs.put(stored({ ...design, approval }));
+    return true;
   }
 
   async getSecretRequests(ownerId: string, filter: SecretRequestFilter = {}): Promise<SecretRequest[]> {

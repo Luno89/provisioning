@@ -24,7 +24,7 @@ paths:
 
 ## Outside dependencies
 
-- Each dependency is described once, with its state, shown under Needs attention and measured. One HTTP client and one backoff
+- Each dependency is described once, with its state, shown on Home under Needs you and measured. One HTTP client and one backoff
   serve every call.
 - A caller of a dependency that is down is answered with its state (503 with since and why). Nothing falls back to something else:
   web search is SearXNG, pages are Crawl4AI, recall fails with why.

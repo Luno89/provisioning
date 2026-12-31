@@ -2,6 +2,8 @@ import path from 'node:path';
 import type { Command } from '@koala/provision';
 import { fakeCommands, type Answer, type FakeCommands } from '@koala/provision/testing';
 import { KOALA_INSTALL_FOLLOW_PATH } from '@koala/engine-core/koala-install';
+import { BWRAP } from '../confinement.js';
+import { USERNS_FILES } from '../confinement-problem.js';
 import type { JoinHost } from '../join/host.js';
 import { rootRegistration, type RootRegistration } from './root-registration.js';
 
@@ -22,7 +24,10 @@ export interface WorldOptions {
   inotify?: { instances: number; watches: number };
   nvmDefault?: string | false;
   npmPrefix?: string;
+  bubblewrap?: { installed?: string | false; offered?: string };
 }
+
+const APPARMOR_PROFILE_KEPT = '/usr/share/apparmor/extra-profiles/bwrap-userns-restrict';
 
 export const INOTIFY_PROC = { instances: '/proc/sys/fs/inotify/max_user_instances', watches: '/proc/sys/fs/inotify/max_user_watches' } as const;
 
@@ -76,6 +81,9 @@ export function joinWorld(options: WorldOptions = {}): World {
   const service = { enabled: false, activeSince: undefined as number | undefined };
   let scratches = 0;
   let passwordKept = false;
+  let profileLoaded = false;
+  const bubblewrap = options.bubblewrap?.installed ?? '0.11.0';
+  if (bubblewrap) put(BWRAP, bubblewrap, true);
 
   const answer = (command: Command): Answer | undefined => {
     const refused = options.refuse?.(command);
@@ -101,6 +109,10 @@ export function joinWorld(options: WorldOptions = {}): World {
         const plain = args.filter((arg) => arg !== '-D');
         const mode = plain[1]!;
         const [from, to] = plain.slice(2) as [string, string];
+        if (from === '/dev/null') {
+          put(to, '');
+          return {};
+        }
         if (!files.has(from)) return { code: 1, stderr: `install: cannot stat '${from}': No such file or directory` };
         put(to, files.get(from)!, /[1357]/.test(mode[0] ?? ''));
         modes.set(to, Number.parseInt(mode, 8));
@@ -133,10 +145,21 @@ export function joinWorld(options: WorldOptions = {}): World {
       case 'visudo': return { stdout: `${at(1)}: parsed OK\n` };
       case 'apt-get':
       case 'dnf':
-        if (at(0) === 'install') {
+        if (at(0) === 'install' && args.some((arg) => arg.startsWith('nvidia-container-toolkit'))) {
           put('/usr/bin/nvidia-cdi-hook', '', true);
           put('/usr/bin/nvidia-container-runtime', '', true);
         }
+        if (at(0) === 'install' && args.includes('bubblewrap')) put(BWRAP, options.bubblewrap?.offered ?? '0.11.0', true);
+        if (at(0) === 'install' && args.includes('apparmor-profiles')) put(APPARMOR_PROFILE_KEPT, 'profile bwrap /usr/bin/bwrap {}');
+        return {};
+      case BWRAP: {
+        if (at(0) === '--version') return { stdout: `bubblewrap ${files.get(BWRAP)}\n` };
+        const kept = files.get(USERNS_FILES.appArmor)?.trim() === '1' && !profileLoaded;
+        return kept ? { code: 1, stderr: 'bwrap: setting up uid map: Permission denied' } : {};
+      }
+      case 'apparmor_parser':
+        if (at(0) !== '-r' || !files.has(at(1))) return { code: 1, stderr: `File ${at(1)} not found, skipping...` };
+        profileLoaded = true;
         return {};
       case 'loginctl': return {};
       case 'lspci': return options.pci === false || args.join(' ') !== '-vmmnnk' ? undefined : { stdout: options.pci ?? '' };

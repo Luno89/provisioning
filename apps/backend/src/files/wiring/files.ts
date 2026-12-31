@@ -1,4 +1,3 @@
-import type { HoldOpen } from '../store.js';
 import type { Database, DependencyRefusals, DependencyReporter, StopsNaming, Workflows } from '../../platform/index.js';
 import { keepPlatformWorkflowRunning, keepTrying, runOnce, type ClusterMetadata } from '../../platform/index.js';
 import type { ClusterAccess } from '../../infrastructure/index.js';
@@ -10,7 +9,9 @@ import { writeFileOnDevice } from '../../machines/index.js';
 import type { MinioSettings } from '../lib/minio-settings.js';
 import { STORED_FILES_SWEEP_ID, STORED_FILES_SWEEP_WORKFLOW, type StoredFilesActivities } from '../lib/stored-files-work.js';
 import { ArtifactService } from '../services/ArtifactService.js';
+import { fetchPicture } from '../services/fetched-picture.js';
 import { FileService } from '../services/FileService.js';
+import { removeWhatTheyLeft, type LeftBehindDeps } from '../services/left-behind.js';
 import { minioBucketReader, minioClient, minioObjectStore } from '../services/ObjectStore.js';
 import { RepositoryDropService } from '../services/RepositoryDropService.js';
 import { roomOn } from '../services/room.js';
@@ -31,10 +32,9 @@ export interface InstanceFiles {
 }
 
 export interface InstanceFilesDeps {
-  db: Pick<Database, 'files'>;
-  holdOpen: HoldOpen;
+  db: Pick<Database, 'files' | 'projects'>;
   minio: MinioSettings;
-  workflows: () => Promise<Pick<Workflows, 'start'>>;
+  temporal: () => Promise<{ workflow: Pick<Workflows, 'start'> }>;
   engineTaskQueue: string;
   dataDir: string;
   dependencies: DependencyReporter;
@@ -43,10 +43,10 @@ export interface InstanceFilesDeps {
 export function storedFilesFor(deps: InstanceFilesDeps): InstanceFiles {
   const objects = minioObjectStore(deps.minio, undefined, deps.dependencies);
   const records = deps.db.files;
-  const storedFiles = new StoredFiles({ records, objects, commits: temporalStoredFileCommits(deps.workflows, deps.engineTaskQueue), room: roomOn(deps.dataDir) });
+  const storedFiles = new StoredFiles({ records, objects, commits: temporalStoredFileCommits(async () => (await deps.temporal()).workflow, deps.engineTaskQueue), room: roomOn(deps.dataDir) });
   return {
     storedFiles,
-    activities: createStoredFilesActivities({ records, objects, holdOpen: deps.holdOpen }),
+    activities: createStoredFilesActivities({ records, objects, holdOpen: (tx, projectId) => deps.db.projects.holdOpenIn(tx, projectId) }),
     fileService: new FileService({ files: storedFiles, shares: records }),
     artifacts: new ArtifactService({ files: storedFiles }),
   };
@@ -81,9 +81,9 @@ export function archiveOldFilesOnce(deps: ArchiveDeps): void {
   }, (message) => console.warn(message), (reason) => deps.refusals.refused('minio', `putting what people kept on their own MinIO apps in their Archive, which is tried again at the next start: ${reason}`));
 }
 
-export function keepStoredFilesSwept(deps: Pick<InstanceFilesDeps, 'workflows' | 'engineTaskQueue'> & { stopsNaming: StopsNaming }): void {
+export function keepStoredFilesSwept(deps: Pick<InstanceFilesDeps, 'temporal' | 'engineTaskQueue'> & { stopsNaming: StopsNaming }): void {
   keepPlatformWorkflowRunning({
-    start: async (options) => (await deps.workflows()).start(STORED_FILES_SWEEP_WORKFLOW, options),
+    start: async (options) => (await deps.temporal()).workflow.start(STORED_FILES_SWEEP_WORKFLOW, options),
     workflowId: STORED_FILES_SWEEP_ID,
     taskQueue: deps.engineTaskQueue,
     waiting: '[files] the daily sweep of stored files has not started yet',
@@ -99,6 +99,8 @@ export interface FilesWiringDeps {
   projectRepos: ProjectRepoService;
   gitea: GiteaService;
   projectReach: ProjectReach;
+  revocations: LeftBehindDeps['revocations'];
+  ownerId: string | undefined;
 }
 
 export interface FilesWiring {
@@ -110,6 +112,7 @@ export interface FilesWiring {
 export function wireFiles(deps: FilesWiringDeps): FilesWiring {
   const { db, tenant, gitea, projectRepos } = deps;
   const { fileService } = deps.files;
+  removeWhatTheyLeft({ files: deps.files.storedFiles, revocations: deps.revocations, ownerId: deps.ownerId, sessions: db.platform });
   const repositoryDrops = new RepositoryDropService({
     credential: (ownerId) => projectRepos.editorCredential(ownerId),
     commit: (credential, owner, repo, files, message, branch) => gitea.commitDropFromDisk(credential, owner, repo, files, message, branch),
@@ -133,6 +136,7 @@ export function wireFiles(deps: FilesWiringDeps): FilesWiring {
       const conversation = await db.engine.getConversation(ownerId, id);
       return conversation ? { id: conversation.id, ...(conversation.projectId ? { projectId: conversation.projectId } : {}) } : undefined;
     },
+    picture: fetchPicture,
   }));
   tenant.use('/api/share', shareRouter({ files: fileService }));
   tenant.use('/api/artifacts', artifactsRouter({ artifacts: deps.files.artifacts }));

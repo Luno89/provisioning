@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,7 @@ import { reopening } from '@koala/engine-core/reopening';
 import { Server as SocketServer } from 'socket.io';
 import { io as connect, type Socket } from 'socket.io-client';
 import { Worker } from '@temporalio/worker';
-import { PROVISIONING_CHANGED, type ProvisioningView } from '@koala/engine-core/koala-install';
+import { PROVISIONING_CHANGED, SETUP_AGAIN_ASKED, type ProvisioningView } from '@koala/engine-core/koala-install';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { harnessApp } from '../../platform/routes/test-harness.js';
@@ -27,7 +28,7 @@ import { ProvisionAsks, Provisioning, type ProvisionRoot, type ProvisionRuns } f
 import { InstanceReporter } from '../../instances/services/InstanceReporter.js';
 import { pieceHeard } from '../lib/provisioning.js';
 import { isOff } from '../../platform/index.js';
-import { wireProvisioning } from './provisioning.js';
+import { wireProvisioning, wireSetupAgain } from './provisioning.js';
 import { PROVISION_AGENT } from '../../extensions/provision/names.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
@@ -43,11 +44,17 @@ let working: Promise<void>;
 const taskQueue = `provision-${Math.random().toString(36).slice(2, 8)}`;
 const started: StartRunRequest[] = [];
 const closing: (() => Promise<void>)[] = [];
+const launched = new Set<string>();
+const launching: { runId: string; done: () => void }[] = [];
+const whenLaunched = (runId: string): Promise<void> =>
+  launched.has(runId) ? Promise.resolve() : new Promise<void>((done) => { launching.push({ runId, done }); });
 
 const runs: Pick<RunStarter, 'start'> = {
   start: async (request) => {
     started.push(request);
     await env.client.workflow.start('provisionStandIn', { taskQueue, workflowId: workflowOfRun(request.runId!), memo: { [RUN_ID_MEMO]: request.runId }, ...startedFor(request.ownerId) });
+    launched.add(request.runId!);
+    for (const wait of launching.filter((one) => one.runId === request.runId)) wait.done();
     return { runId: request.runId!, agentSlug: request.agentSlug, loopId: 'provision' };
   },
 };
@@ -96,8 +103,7 @@ async function koalaAt(clusterId: string, root: ProvisionRoot = { setup: async (
     db,
     io,
     runs,
-    client: () => env.client.workflow,
-    connected: async () => undefined,
+    temporal: { isReady: () => true, connected: async () => undefined, client: env.client },
     root,
     cpu: () => nothingRunsHere,
     koala: { ownerId: OWNER.id, clusterId, revision: 2 },
@@ -178,6 +184,32 @@ describe('Koala setting itself up after a new chart revision, on real Mongo and 
 
     await env.client.workflow.getHandle(`provision-${clusterId}`).signal('cancelRun');
     await owner.when((view) => view.id === again.data.id && view.state === 'failed');
+  });
+
+  it('sets itself up again for its owner asking at root, whether root says so while connected or it was asked while the two were apart', async () => {
+    const clusterId = `machine-again-${taskQueue}`;
+    const root = { asked: undefined as { at: string; revision: number } | undefined };
+    const { owner, provisioning } = await koalaAt(clusterId, { setup: async () => ({ ok: true }), setupAsked: async () => root.asked });
+    const ended = async (id: string) => {
+      await whenLaunched(id);
+      await env.client.workflow.getHandle(`provision-${clusterId}`).signal('cancelRun');
+      await owner.when((view) => view.id === id && view.state === 'failed');
+    };
+    const fromRoot = new EventEmitter();
+    wireSetupAgain({ hear: (event, handler) => { fromRoot.on(event, handler); } }, provisioning);
+    const first = await owner.when((view) => view.state === 'running');
+    await owner.when(() => owner.heard.filter((view) => view.id === first.id).length >= 3);
+    await ended(first.id);
+    const seen = [first.id];
+
+    for (const event of [SETUP_AGAIN_ASKED, 'connect']) {
+      root.asked = { at: new Date().toISOString(), revision: 2 };
+      expect(fromRoot.emit(event), `this Koala listens for ${event}`).toBe(true);
+      const again = await owner.when((view) => !seen.includes(view.id) && view.state === 'running' && view.share !== undefined);
+      expect(again.reason, `heard through ${event}`).toBe('asked');
+      seen.push(again.id);
+      await ended(again.id);
+    }
   });
 
   it('starts one run when two ask at once, the cluster holding one running run', async () => {

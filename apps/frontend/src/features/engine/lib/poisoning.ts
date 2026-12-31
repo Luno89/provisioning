@@ -7,6 +7,7 @@ export const SIGNAL_TITLES: Readonly<Record<SignalKind, string>> = {
   'unvouched-host': 'A call went to a host only outside text named',
   'hidden-in-repo': 'Hidden characters in repository text',
   unchecked: 'A call could not be checked for poisoning',
+  'refused-out': 'A sandbox kept asking for places it may not reach',
 }
 
 export const SEVERITY_WORDS: Readonly<Record<SignalSeverity, string>> = {

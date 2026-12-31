@@ -46,8 +46,8 @@ describe('a tree\'s workspace file', () => {
 
   it('saves a whole file the person edited, refusing one it cannot use', async () => {
     const { service, writes } = world('{}');
-    expect(await service.save('u1', 't1', { packages: { brew: ['jq'] } }, 'edited in the Studio')).toMatchObject({ ok: false, why: containing('"brew" is not a package manager') });
-    expect(await service.save('u1', 't1', { languages: ['python'] }, 'edited in the Studio')).toMatchObject({ ok: true, written: true });
-    expect(writes.map((write) => write.message)).toEqual(['Workspace: edited in the Studio']);
+    expect(await service.save('u1', 't1', { packages: { brew: ['jq'] } }, 'edited in the project\'s Settings')).toMatchObject({ ok: false, why: containing('"brew" is not a package manager') });
+    expect(await service.save('u1', 't1', { languages: ['python'] }, 'edited in the project\'s Settings')).toMatchObject({ ok: true, written: true });
+    expect(writes.map((write) => write.message)).toEqual(['Workspace: edited in the project\'s Settings']);
   });
 });

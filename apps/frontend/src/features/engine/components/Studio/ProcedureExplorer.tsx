@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { AlertTriangle, FlaskConical, Network, Workflow } from 'lucide-react'
+import { AlertTriangle, FlaskConical, History, Network, Workflow } from 'lucide-react'
+import DefinitionHistory from './DefinitionHistory'
+import DeletedDefinitions from './DeletedDefinitions'
+import type { DeletedDefinition } from '../../api/definition-versions'
 import ProcedureEditor from './ProcedureEditor'
 import Explorer, { FileHeader, type ExplorerGroup } from './Explorer'
 import { CheckList } from '../../../checks'
 import { useLevel2Runs, useScenarios } from '../../../checks'
-import { errorMessage, useAgents, useDeleteProcedure, useProcedureList, useSaveProcedure } from './shared'
+import { errorMessage, useAgents, useDefinitionSaves, useDeleteProcedure, useProcedure, useProcedureList, useSaveProcedure } from './shared'
 import type { ProcedureSummary } from '../../api/procedures'
 import { procedureIdFrom, starterProcedure } from '../../lib/procedure-drafts'
 import { groupProcedures, runnersOf } from '../../lib/studio-groups'
@@ -16,6 +19,7 @@ import ReadFailed from '../../../../shared/components/ReadFailed'
 const FILES = [
   { id: 'steps', title: 'Steps', icon: Network },
   { id: 'checks', title: 'Checks', icon: FlaskConical },
+  { id: 'history', title: 'History', icon: History },
 ] as const
 
 type ProcedureFile = 'overview' | typeof FILES[number]['id']
@@ -31,6 +35,7 @@ export default function ProcedureExplorer() {
   const runs = useLevel2Runs()
   const save = useSaveProcedure()
   const [failure, setFailure] = useState<string>()
+  useDefinitionSaves()
 
   const all = list.data?.procedures ?? []
   const procedure = all.find((one) => one.id === procedureId)
@@ -46,12 +51,12 @@ export default function ProcedureExplorer() {
         label: one.name,
         mine: one.mine,
         icon: Workflow,
-        link: { to: '/studio/procedures/$procedureId', params: { procedureId: one.id } },
+        link: { to: '/agents/procedures/$procedureId', params: { procedureId: one.id } },
         files: FILES.map((entry) => ({
           id: entry.id,
           title: entry.title,
           icon: entry.icon,
-          link: { to: '/studio/procedures/$procedureId/$part', params: { procedureId: one.id, part: entry.id } },
+          link: { to: '/agents/procedures/$procedureId/$part', params: { procedureId: one.id, part: entry.id } },
           badge: entry.id === 'checks' && checks.count > 0
             ? <span className={`ml-auto text-[10px] ${checks.failing > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>{checks.failing > 0 ? `${checks.failing} ✕` : `${checks.passing} ✓`}</span>
             : null,
@@ -66,9 +71,9 @@ export default function ProcedureExplorer() {
     if (!id) return setFailure('Give it a name made of letters or digits')
     if (all.some((one) => one.id === id)) return setFailure(`"${id}" is already taken`)
     try {
-      const outcome = await save.mutateAsync(starterProcedure(id, name.trim()))
-      if (!outcome.saved) return setFailure(outcome.problems.map((problem) => problem.message).join('; '))
-      void navigate({ to: '/studio/procedures/$procedureId/$part', params: { procedureId: outcome.procedure.id, part: 'steps' } })
+      const outcome = await save.mutateAsync({ procedure: starterProcedure(id, name.trim()) })
+      if (!outcome.saved) return setFailure(outcome.movedOn?.error ?? outcome.problems.map((problem) => problem.message).join('; '))
+      void navigate({ to: '/agents/procedures/$procedureId/$part', params: { procedureId: outcome.procedure.id, part: 'steps' } })
     } catch (err) {
       setFailure(errorMessage(err))
     }
@@ -76,8 +81,8 @@ export default function ProcedureExplorer() {
   }
 
   const path = [
-    { label: 'Procedures', link: { to: '/studio/procedures' } },
-    ...(procedure ? [{ label: procedure.name, link: { to: '/studio/procedures/$procedureId', params: { procedureId: procedure.id } } }] : []),
+    { label: 'Procedures', link: { to: '/agents/procedures' } },
+    ...(procedure ? [{ label: procedure.name, link: { to: '/agents/procedures/$procedureId', params: { procedureId: procedure.id } } }] : []),
     ...(procedure && file && file !== 'overview' ? [{ label: FILES.find((entry) => entry.id === file)?.title ?? file }] : []),
   ]
 
@@ -95,7 +100,7 @@ export default function ProcedureExplorer() {
     >
       {failure && <p role="alert" className="mb-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{failure}</p>}
       {!procedureId ? (
-        <Welcome unreadable={list.data?.unreadable ?? []} />
+        <Welcome unreadable={list.data?.unreadable ?? []} deleted={list.data?.deleted ?? []} />
       ) : !list.data ? null : !procedure ? (
         <p className="text-sm text-slate-400">There is no procedure called “{procedureId}”.</p>
       ) : !file ? (
@@ -107,10 +112,26 @@ export default function ProcedureExplorer() {
           <FileHeader title="Checks" says="Every check that runs it, or a step taken from it." />
           <CheckList scope={{ procedure: procedure.id }} agents={(agents.data ?? []).map((one) => one.slug)} procedures={all.map((one) => one.id)} />
         </div>
+      ) : file === 'history' ? (
+        <div>
+          <FileHeader title="History" says="Every version of it that was saved: by whom, when, and what changed." />
+          <ProcedureHistory id={procedure.id} />
+        </div>
       ) : (
         <Overview procedure={procedure} />
       )}
     </Explorer>
+  )
+}
+
+function ProcedureHistory({ id }: { id: string }) {
+  const opened = useProcedure(id)
+  const unread = unreadOf({ [`procedure ${id}`]: opened })
+  return (
+    <>
+      {unread && <ReadFailed unread={unread} />}
+      {opened.data && <DefinitionHistory kind="procedure" id={id} current={opened.data.contentName} />}
+    </>
   )
 }
 
@@ -136,7 +157,7 @@ function Overview({ procedure }: { procedure: ProcedureSummary }) {
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Run by</h2>
         {runners.length === 0
           ? <p className="text-sm text-slate-400">No agent runs it.</p>
-          : <p className="flex flex-wrap gap-2">{runners.map((slug) => <Link key={slug} to="/studio/agents/$slug" params={{ slug }} className="rounded bg-[var(--bark-800)] px-2 py-0.5 font-mono text-xs text-sky-300 hover:bg-[var(--bark-700)]">{slug}</Link>)}</p>}
+          : <p className="flex flex-wrap gap-2">{runners.map((slug) => <Link key={slug} to="/agents/agent/$slug" params={{ slug }} className="rounded bg-[var(--bark-800)] px-2 py-0.5 font-mono text-xs text-sky-300 hover:bg-[var(--bark-700)]">{slug}</Link>)}</p>}
       </section>
       {procedure.requires.length > 0 && (
         <section className="space-y-2">
@@ -157,9 +178,10 @@ function Overview({ procedure }: { procedure: ProcedureSummary }) {
           {[
             { id: 'steps', says: procedure.mine ? 'open the canvas to change it' : 'open the canvas to read it' },
             { id: 'checks', says: unreadOf({ scenarios, runs }) ? 'could not be read' : describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { procedure: procedure.id })) },
+            { id: 'history', says: `version ${procedure.version}, and every one saved before it` },
           ].map((fact) => (
             <li key={fact.id}>
-              <Link to="/studio/procedures/$procedureId/$part" params={{ procedureId: procedure.id, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
+              <Link to="/agents/procedures/$procedureId/$part" params={{ procedureId: procedure.id, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
                 <span className="w-36 shrink-0 text-xs text-slate-400">{FILES.find((one) => one.id === fact.id)?.title}</span>
                 <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{fact.says}</span>
               </Link>
@@ -171,11 +193,11 @@ function Overview({ procedure }: { procedure: ProcedureSummary }) {
   )
 }
 
-function Welcome({ unreadable }: { unreadable: readonly { id: string; report: string }[] }) {
+function Welcome({ unreadable, deleted }: { unreadable: readonly { id: string; report: string }[]; deleted: readonly DeletedDefinition[] }) {
   const discard = useDeleteProcedure()
   return (
     <div className="max-w-2xl space-y-4 pt-10 text-sm text-slate-400">
-      <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Workflow size={20} className="text-[var(--leaf)]" /> Procedures</h1>
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Workflow size={20} className="text-[var(--leaf)]" /> Procedures</h2>
       <p>A procedure is what an agent does, laid out as nodes: building its context, calling the model, running tools, checking itself. The ones on the left are grouped by the agents that run them.</p>
       <p>Built-in procedures open read-only; make your own copy to change one, and every agent that runs it runs your copy.</p>
       {unreadable.length > 0 && (
@@ -193,6 +215,7 @@ function Welcome({ unreadable }: { unreadable: readonly { id: string; report: st
           ))}
         </section>
       )}
+      <DeletedDefinitions kind="procedure" deleted={deleted} />
     </div>
   )
 }

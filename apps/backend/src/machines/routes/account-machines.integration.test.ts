@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mountRouter, type Harness } from '../../platform/routes/test-harness.js';
 import { machineClientsAt } from '../../instances/testing/registration-code.js';
 import { RootMachines } from '../../instances/services/RootMachines.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MachineAccounts, type AccountMachine } from '../services/MachineAccounts.js';
 import { accountMachinesRouter } from './account-machines.js';
 
@@ -20,6 +21,7 @@ async function root() {
     router: (db) => {
       accounts = new MachineAccounts({
         store: db.machines,
+        security: new SecurityEvents({ db }),
         clients: machineClientsAt(db),
         settings: { url: 'https://app.koala.example', meshLoginServer: 'https://mesh.koala.example' },
         mesh: { createPreAuthKey: async () => ({ key: 'preauth-key' }), removeNode: async () => undefined, meshAddresses: async () => [] },

@@ -4,9 +4,11 @@ import type { EnvironmentHandleRef, RunPlace, ToolCallArgs, ToolCallOutcome, Too
 import type { AgentRegistry } from '../registries/registry.js';
 import type { OfferedServerTools, ServerTools } from './server-tools.js';
 import { checkedCall, type Checked } from '../../engine/lib/checked-call.js';
-import { isMcpToolName } from '../../engine/lib/mcp-tools.js';
+import { isMcpToolName, slugify, unqualify } from '../../engine/lib/mcp-tools.js';
+import { registryFor } from '../registries/run-registry.js';
 import { placeArtifacts, treeOfWorkspace } from '../sandboxes/workspace-repos.js';
-import { accessOf, accessProblem, answersCollaborator, projectRefsIn, sourceOf, type ProjectResolution } from '../../engine/lib/tool-access.js';
+import { accessOf, accessProblem, answersCollaborator, projectRefsIn, sourceOf, tellsOfBuilds, type ProjectResolution } from '../../engine/lib/tool-access.js';
+import { turnOf } from '../temporal/contracts.js';
 import { keptToProblem } from '../../engine/lib/acting-for.js';
 import type { Principal } from '../../platform/index.js';
 import type { PoisoningWatch } from './poisoning-watch.js';
@@ -31,7 +33,7 @@ export interface ToolRuntimeOptions {
   digestChars?: number | undefined;
   serverTools?: ServerTools | undefined;
   resources?: ProjectResolver | undefined;
-  grants: { check(grantId: string, tool: string, projectId: string | undefined): Promise<GrantCheck>; grant(grantId: string): Promise<{ principal: Principal } | undefined> };
+  grants: { check(grantId: string, tool: string, projectId: string | undefined): Promise<GrantCheck>; grant(grantId: string): Promise<{ principal: Principal } | undefined>; tellsBuilds(turnId: string): Promise<void> };
   watch?: Pick<PoisoningWatch, 'beforeCall' | 'afterCall'> | undefined;
 }
 
@@ -52,6 +54,11 @@ const placed = (outcome: ToolOutcome, args: ToolCallArgs): ToolCallOutcome => {
   return { ...rest, ...(kept.length ? { artifacts: kept } : {}) };
 };
 
+const withheldFrom = (served: OfferedServerTools | undefined, tool: string) => {
+  const from = unqualify(tool)?.server;
+  return served?.withheld.find((one) => one.name === tool || slugify(one.name) === from);
+};
+
 interface Ready {
   agent: AgentDefinition;
   parsed: Readonly<Record<string, unknown>>;
@@ -63,7 +70,8 @@ interface Ready {
 
 export function createToolRuntime(options: ToolRuntimeOptions): ToolRuntime {
   const check = async (args: ToolCallArgs): Promise<Checked<Ready, ToolCallOutcome>> => {
-    const agent = await options.registry.agent(args.ticket.ownerId, args.ticket.agentSlug);
+    const reads = await registryFor(options.registry, args.ticket);
+    const agent = await reads.agent(args.ticket.ownerId, args.ticket.agentSlug);
     if (!agent) return { refused: placed(refuse(`There is no agent called "${args.ticket.agentSlug}".`), args) };
     const read = toolArgumentsOf(args.name, args.arguments);
     if ('problem' in read) return { refused: placed(refuse(read.problem), args) };
@@ -73,13 +81,15 @@ export function createToolRuntime(options: ToolRuntimeOptions): ToolRuntime {
       if (kept) return { refused: placed(refuse(kept), args) };
     }
     const mcp = isMcpToolName(args.name);
+    const sinceStart = mcp ? undefined : await reads.copied?.toolProblem(args.ticket.agentSlug, args.name);
+    if (sinceStart) return { refused: placed(refuse(sinceStart), args) };
     await options.watch?.beforeCall(args, parsed, mcp);
 
-    const registered = await options.registry.tools(args.ticket.ownerId);
+    const registered = await reads.tools(args.ticket.ownerId);
     const asker = options.serverTools && mcp ? (await options.grants.grant(args.ticket.grantId))?.principal : undefined;
     if (options.serverTools && mcp && !asker) return { refused: placed(refuse(noGrantProblem(args.name)), args) };
     const served = options.serverTools && mcp && asker
-      ? await options.serverTools.forRun({ principal: asker, ticket: args.ticket, environment: args.environment, held: agent.servers ?? [], ceiling: agent.maxEffect })
+      ? await options.serverTools.forRun({ principal: asker, ticket: args.ticket, environment: args.environment, held: agent.servers ?? [], ceiling: agent.maxEffect, copied: await reads.copied?.servers() })
       : undefined;
     const catalogue = [...registered, ...(served?.tools ?? [])];
     const scope = {
@@ -102,10 +112,13 @@ export function createToolRuntime(options: ToolRuntimeOptions): ToolRuntime {
       : resolved;
     const problem = accessProblem(args.name, access, checked.principal, args.ticket.ownerId, parsed, reached);
     if (problem) return { refused: placed(refuse(problem), args) };
+    const withheld = contract ? undefined : withheldFrom(served, args.name);
+    if (withheld) return { refused: placed(refuse(`${args.name} was not run: ${withheld.why}.`), args) };
     const where = args.environment ? { kind: args.environment.spec.kind } as Parameters<typeof callNeedsAsking>[1]['environment'] : undefined;
     if (!args.approved && callNeedsAsking(args.name, { offered: contract ? [contract] : [], environment: where })) {
       return { refused: { ok: false, digest: `${args.name} waits for a person to allow it`, asks: true } };
     }
+    if (tellsOfBuilds(args.name)) await options.grants.tellsBuilds(turnOf(args.ticket));
     return { ready: { agent, parsed, mcp, catalogue, contract, served } };
   };
 

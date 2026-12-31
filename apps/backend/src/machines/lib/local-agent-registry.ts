@@ -87,9 +87,10 @@ export async function execOnDevice(
   command: string,
   timeoutMs?: number,
   cwd?: string,
+  workspace?: string,
 ): Promise<LocalExecResult> {
   const conn = connectionFor(deviceId, ownerId);
-  return ask<LocalExecResult>(deviceId, conn, 'sandbox:exec', { leafId, command, ...(cwd ? { cwd } : {}), ...(timeoutMs ? { timeoutMs } : {}) })
+  return ask<LocalExecResult>(deviceId, conn, 'sandbox:exec', { leafId, command, ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(timeoutMs ? { timeoutMs } : {}) })
     .catch((err: Error) => ({ stdout: '', stderr: err.message, exitCode: -1, timedOut: false }));
 }
 

@@ -32,7 +32,7 @@ export function joinRefusal(invite: InviteMetadata | undefined, email: string, n
 
 export interface ProjectPeopleView {
   members: ({ personId: string; email: string; joinedAt: string } & ProjectShare)[];
-  invites: { id: string; email: string; createdAt: string; expiresAt: string }[];
+  invites: { id: string; email: string; createdAt: string; expiresAt: string; as?: string | undefined }[];
 }
 
 export function peopleView(members: readonly Share[], invites: readonly InviteMetadata[], instanceId: string, projectId: string, now: Date): ProjectPeopleView {
@@ -61,8 +61,10 @@ export const waitingOn = (invites: readonly InviteMetadata[], instanceId: string
     return shared?.instanceId === instanceId && shared.to.kind === to.kind && shared.to.id === to.id && invitationState(invite, now) === 'open';
   });
 
-const inviteView = (invite: InviteMetadata): ProjectPeopleView['invites'][number] =>
-  ({ id: invite.id, email: invite.email ?? '', createdAt: invite.createdAt, expiresAt: invite.expiresAt ?? '' });
+export const inviteView = (invite: InviteMetadata): ProjectPeopleView['invites'][number] => {
+  const as = collaboratorInviteOf(invite)?.as;
+  return { id: invite.id, email: invite.email ?? '', createdAt: invite.createdAt, expiresAt: invite.expiresAt ?? '', ...(as ? { as } : {}) };
+};
 
 export const memberView = (member: Share): ProjectPeopleView['members'][number] =>
   ({ personId: member.personId, email: member.email, joinedAt: member.joinedAt, ...shareKept(member) });

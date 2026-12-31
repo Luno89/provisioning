@@ -1,6 +1,6 @@
 import { ACCOUNT_DATA, type AccountIds, type AccountRelated } from './lib/account-removal.js';
 import { type AreaStore, fromDoc, toDoc } from '../platform/lib/collection.js';
-import type { Collection, Db, Document } from 'mongodb';
+import { MongoServerError, type Collection, type Db, type Document } from 'mongodb';
 import type { InviteMetadata, ProjectShare, Share, SharedThing, ShareKey, UserMetadata } from '../platform/index.js';
 import { shareFromMember, shareId, shareOf, type ProjectMemberBefore } from './lib/shares.js';
 import { SHARE_FIELDS, shareKept } from '../platform/lib/permissions.js';
@@ -10,6 +10,14 @@ import { inviteCodeHash } from '../platform/lib/invite-codes.js';
 import type { TwoFactorCode } from './lib/second-factor.js';
 import type { RememberedBrowser } from './lib/remembered-browsers.js';
 import { RESET_CODES_SENT, type PasswordReset } from './lib/password-reset.js';
+import { keptUntil, type SecurityEvent, type SecurityMail } from './lib/security-events.js';
+import { keepWrittenDocuments, watchWrites, type Watching } from '../platform/lib/change-streams.js';
+import { sessionOf, type Tx } from '../platform/lib/transaction.js';
+
+const INDEX_MADE_OTHERWISE = [85, 86];
+const INDEX_ALREADY_GONE = 27;
+const EACH_KNOWN_EMAIL_ONCE = 'each_known_email_once';
+const EVERY_EMAIL_ONCE = 'email_1';
 
 export const FIRST_ADMIN_INVITE = 'first-admin';
 
@@ -19,14 +27,14 @@ export interface AccountsStore extends AreaStore {
   accountIds(ownerId: string): Promise<AccountIds>;
   removeAccountRecords(ownerId: string, related: AccountRelated): Promise<Record<string, number>>;
   accountLeftovers(ownerId: string): Promise<Record<string, number>>;
-  saveUser(user: UserMetadata): Promise<void>;
+  saveUser(user: UserMetadata, tx?: Tx): Promise<void>;
   savePersonFromRoot(person: Pick<UserMetadata, 'id' | 'email'>, at: string): Promise<void>;
   saveUserList(users: UserMetadata[]): Promise<void>;
   getUserByEmail(email: string): Promise<UserMetadata | undefined>;
   getUserBySignInLink(issuer: string, subject: string): Promise<UserMetadata | undefined>;
   dropGitHubCredentials(): Promise<number>;
   forgetDefaultModels(modelIds: readonly string[]): Promise<void>;
-  getUserById(id: string): Promise<UserMetadata | undefined>;
+  getUserById(id: string, tx?: Tx): Promise<UserMetadata | undefined>;
   deleteUser(id: string): Promise<void>;
   getInvites(): Promise<InviteMetadata[]>;
   getInviteByCode(code: string): Promise<InviteMetadata | undefined>;
@@ -49,7 +57,7 @@ export interface AccountsStore extends AreaStore {
   getPasswordReset(id: string): Promise<PasswordReset | undefined>;
   wrongResetCode(id: string): Promise<number>;
   newResetCode(id: string, codeHash: string, expiresAt: Date): Promise<boolean>;
-  deletePasswordReset(id: string): Promise<boolean>;
+  deletePasswordReset(id: string, tx?: Tx): Promise<boolean>;
   hashInviteCodes(expiresAt: string): Promise<number>;
   claimFirstAdmin(userId: string, at: string): Promise<boolean>;
   saveInvite(invite: InviteMetadata): Promise<void>;
@@ -64,7 +72,33 @@ export interface AccountsStore extends AreaStore {
   removeSharesToKoala(instanceId: string): Promise<Record<string, number>>;
   removeSharesOf(instanceId: string, personId: string): Promise<Share[]>;
   moveProjectMembersToShares(): Promise<{ moved: number }>;
+  addSecurityEvent(event: SecurityEvent, tx?: Tx): Promise<void>;
+  hasSecurityEvent(id: string, tx?: Tx): Promise<boolean>;
+  securityEventsOf(ownerId: string, page: EventsPage): Promise<SecurityEvent[]>;
+  signInsTo(instanceId: string, page: EventsPage): Promise<SecurityEvent[]>;
+  queueSecurityMail(mail: SecurityMail, tx?: Tx): Promise<void>;
+  securityMails(): Promise<SecurityMail[]>;
+  securityMailTried(id: string, tried: MailTried): Promise<void>;
+  securityMailSent(id: string): Promise<void>;
+  watchNewSecurityMails(on: () => void): Watching;
+  browserSeen(ownerId: string, browser: string): Promise<BrowserSeen>;
+  rememberSeenBrowser(ownerId: string, browser: string, at: string): Promise<void>;
 }
+
+export interface EventsPage {
+  limit: number;
+  before?: { at: string; id: string } | undefined;
+}
+
+export interface MailTried {
+  at: string;
+  error: string;
+  refusedUntil?: Date | undefined;
+}
+
+export type BrowserSeen = 'first' | 'new' | 'known';
+
+export const seenBrowserId = (ownerId: string, browser: string): string => `${ownerId}:${browser}`;
 
 export type SharesOf = { instanceId: string; to?: SharedThing | undefined } | { personId: string };
 
@@ -121,12 +155,39 @@ export class MongoAccountsStore implements AccountsStore {
     return this.db().collection<KeyedDoc>('shares');
   }
 
+  private get securityEvents(): Collection<KeyedDoc> {
+    return this.db().collection<KeyedDoc>('securityEvents');
+  }
+
+  private get mailsWaiting(): Collection<KeyedDoc> {
+    return this.db().collection<KeyedDoc>('securityMails');
+  }
+
+  private get seenBrowsers(): Collection<KeyedDoc> {
+    return this.db().collection<KeyedDoc>('seenBrowsers');
+  }
+
   private get projectMembersBefore(): Collection<KeyedDoc> {
     return this.db().collection<KeyedDoc>('projectMembers');
   }
 
+  private async indexEmails(): Promise<void> {
+    const eachKnownEmailOnce = () => this.users.createIndex({ email: 1 }, { name: EACH_KNOWN_EMAIL_ONCE, unique: true, partialFilterExpression: { email: { $gt: '' } } });
+    const dropEveryEmailOnce = () => this.users.dropIndex(EVERY_EMAIL_ONCE).catch((dropping: unknown) => {
+      if (!(dropping instanceof MongoServerError) || dropping.code !== INDEX_ALREADY_GONE) throw dropping;
+    });
+    try {
+      await eachKnownEmailOnce();
+    } catch (err) {
+      if (!(err instanceof MongoServerError) || !INDEX_MADE_OTHERWISE.includes(Number(err.code))) throw err;
+      await dropEveryEmailOnce();
+      await eachKnownEmailOnce();
+    }
+    await dropEveryEmailOnce();
+  }
+
   async ensureIndexes(): Promise<void> {
-    await this.users.createIndex({ email: 1 }, { unique: true });
+    await this.indexEmails();
     await this.users.createIndex({ 'signInLinks.issuer': 1, 'signInLinks.subject': 1 });
     await this.invites.createIndex({ codeHash: 1 });
     await this.pendingSignUps.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
@@ -138,6 +199,70 @@ export class MongoAccountsStore implements AccountsStore {
     await this.sharesHeld.createIndex({ instanceId: 1, 'to.kind': 1, 'to.id': 1, personId: 1 });
     await this.sharesHeld.createIndex({ personId: 1 });
     await this.sharesHeld.createIndex({ ownerId: 1 });
+    await keepWrittenDocuments(this.db(), ['securityMails']);
+    await this.securityEvents.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    await this.securityEvents.createIndex({ ownerId: 1, at: -1, _id: -1 });
+    await this.securityEvents.createIndex({ 'koala.instanceId': 1, at: -1, _id: -1 });
+    await this.mailsWaiting.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    await this.mailsWaiting.createIndex({ ownerId: 1 });
+    await this.seenBrowsers.createIndex({ ownerId: 1 });
+  }
+
+  async addSecurityEvent(event: SecurityEvent, tx?: Tx): Promise<void> {
+    const { id, ...rest } = event;
+    await this.securityEvents.insertOne({ _id: id, ...rest, expiresAt: keptUntil(event.at) }, sessionOf(tx));
+  }
+
+  async hasSecurityEvent(id: string, tx?: Tx): Promise<boolean> {
+    return Boolean(await this.securityEvents.findOne({ _id: id }, { projection: { _id: 1 }, ...sessionOf(tx) }));
+  }
+
+  private async eventsWhere(filter: Record<string, unknown>, page: EventsPage): Promise<SecurityEvent[]> {
+    const older = page.before ? { $or: [{ at: { $lt: page.before.at } }, { at: page.before.at, _id: { $lt: page.before.id } }] } : {};
+    const found = await this.securityEvents.find({ ...filter, ...older }).sort({ at: -1, _id: -1 }).limit(page.limit).toArray();
+    return found.map(({ _id, expiresAt: _expiresAt, ...rest }) => ({ id: _id, ...rest }) as unknown as SecurityEvent);
+  }
+
+  securityEventsOf(ownerId: string, page: EventsPage): Promise<SecurityEvent[]> {
+    return this.eventsWhere({ ownerId }, page);
+  }
+
+  signInsTo(instanceId: string, page: EventsPage): Promise<SecurityEvent[]> {
+    return this.eventsWhere({ 'koala.instanceId': instanceId, kind: 'signed-in', $expr: { $ne: ['$ownerId', '$koala.ownerId'] } }, page);
+  }
+
+  async queueSecurityMail(mail: SecurityMail, tx?: Tx): Promise<void> {
+    const { id, ...rest } = mail;
+    await this.mailsWaiting.insertOne({ _id: id, ...rest }, sessionOf(tx));
+  }
+
+  async securityMails(): Promise<SecurityMail[]> {
+    const found = await this.mailsWaiting.find({}).sort({ 'event.at': 1, _id: 1 }).toArray();
+    return found.map(({ _id, ...rest }) => ({ id: _id, ...rest }) as unknown as SecurityMail);
+  }
+
+  async securityMailTried(id: string, tried: MailTried): Promise<void> {
+    await this.mailsWaiting.updateOne({ _id: id }, {
+      $inc: { attempts: 1 },
+      $set: { lastTriedAt: tried.at, lastError: tried.error, ...(tried.refusedUntil ? { refused: true, expiresAt: tried.refusedUntil } : {}) },
+    });
+  }
+
+  async securityMailSent(id: string): Promise<void> {
+    await this.mailsWaiting.deleteOne({ _id: id });
+  }
+
+  watchNewSecurityMails(on: () => void): Watching {
+    return watchWrites(() => this.mailsWaiting, { attempts: 0 }, () => on());
+  }
+
+  async browserSeen(ownerId: string, browser: string): Promise<BrowserSeen> {
+    if (await this.seenBrowsers.findOne({ _id: seenBrowserId(ownerId, browser) })) return 'known';
+    return await this.seenBrowsers.findOne({ ownerId }) ? 'new' : 'first';
+  }
+
+  async rememberSeenBrowser(ownerId: string, browser: string, at: string): Promise<void> {
+    await this.seenBrowsers.updateOne({ _id: seenBrowserId(ownerId, browser) }, { $set: { ownerId, browser, lastAt: at }, $setOnInsert: { firstAt: at } }, { upsert: true });
   }
 
   async getInvites(): Promise<InviteMetadata[]> {
@@ -317,8 +442,8 @@ export class MongoAccountsStore implements AccountsStore {
     return sent.modifiedCount === 1;
   }
 
-  async deletePasswordReset(id: string): Promise<boolean> {
-    return (await this.passwordResets.deleteOne({ _id: id as never })).deletedCount === 1;
+  async deletePasswordReset(id: string, tx?: Tx): Promise<boolean> {
+    return (await this.passwordResets.deleteOne({ _id: id as never }, sessionOf(tx))).deletedCount === 1;
   }
 
   async claimFirstAdmin(userId: string, at: string): Promise<boolean> {
@@ -416,16 +541,19 @@ export class MongoAccountsStore implements AccountsStore {
     return (await this.users.find({}).toArray()).map(doc => fromDoc<UserMetadata>(doc));
   }
 
-  async saveUser(user: UserMetadata): Promise<void> {
+  async saveUser(user: UserMetadata, tx?: Tx): Promise<void> {
     const { _id, ...filter } = toDoc(user);
-    await this.users.replaceOne({ _id: user.id }, filter, { upsert: true });
+    await this.users.replaceOne({ _id: user.id }, filter, { upsert: true, ...sessionOf(tx) });
   }
 
   async savePersonFromRoot(person: Pick<UserMetadata, 'id' | 'email'>, at: string): Promise<void> {
+    await this.users.updateMany({ email: person.email, _id: { $ne: person.id } }, [
+      { $set: { formerEmails: { $concatArrays: [['$email'], { $ifNull: ['$formerEmails', []] }] }, email: '' } },
+    ]);
     const email = { $literal: person.email };
     const heldEmail = { $ifNull: ['$email', null] };
     const asHeldOr = (field: string, first: unknown) => ({ $cond: [{ $eq: [heldEmail, null] }, first, `$${field}`] });
-    const emailsBefore = { $filter: { input: { $concatArrays: [['$email'], { $ifNull: ['$formerEmails', []] }] }, cond: { $ne: ['$$this', email] } } };
+    const emailsBefore = { $filter: { input: { $concatArrays: [['$email'], { $ifNull: ['$formerEmails', []] }] }, cond: { $not: [{ $in: ['$$this', ['', email]] }] } } };
     await this.users.updateOne({ _id: person.id }, [{
       $set: {
         email,
@@ -446,7 +574,8 @@ export class MongoAccountsStore implements AccountsStore {
   }
 
   async getUserByEmail(email: string): Promise<UserMetadata | undefined> {
-    const doc = await this.users.findOne({ email: email.trim().toLowerCase() });
+    const wanted = email.trim().toLowerCase();
+    const doc = wanted ? await this.users.findOne({ email: wanted }) : null;
     return doc ? fromDoc<UserMetadata>(doc) : undefined;
   }
 
@@ -463,8 +592,8 @@ export class MongoAccountsStore implements AccountsStore {
     if (modelIds.length) await this.users.updateMany({ defaultModelId: { $in: [...modelIds] } }, { $unset: { defaultModelId: '' } });
   }
 
-  async getUserById(id: string): Promise<UserMetadata | undefined> {
-    const doc = await this.users.findOne({ _id: id });
+  async getUserById(id: string, tx?: Tx): Promise<UserMetadata | undefined> {
+    const doc = await this.users.findOne({ _id: id }, sessionOf(tx));
     return doc ? fromDoc<UserMetadata>(doc) : undefined;
   }
 

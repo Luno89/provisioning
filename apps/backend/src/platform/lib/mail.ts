@@ -1,3 +1,4 @@
+import { healthPage, KOALA_PAGE, ROOT_HEALTH_PAGE } from '@koala/engine-core/web-pages';
 import type { AlertEpisode } from '../../monitoring/index.js';
 
 export interface MailMessage {
@@ -18,7 +19,7 @@ export const DEFAULT_EMAIL: EmailChoice = 'all';
 
 export const isEmailChoice = (value: unknown): value is EmailChoice => typeof value === 'string' && (EMAIL_CHOICES as readonly string[]).includes(value);
 
-const DOWN_ALERTS: ReadonlySet<string> = new Set(['AppProbeDown', 'Koala_down', 'Koala_koala_down', 'Root_process_down', 'Root_service_down', 'KubeNodeNotReady', 'KubeNodeUnreachable']);
+const DOWN_ALERTS: ReadonlySet<string> = new Set(['AppProbeDown', 'Koala_down', 'Koala_koala_down', 'Root_process_down', 'Root_service_down', 'Root_watch_silent', 'KubeNodeNotReady', 'KubeNodeUnreachable']);
 
 export function emailWanted(choice: EmailChoice, episode: Pick<AlertEpisode, 'name'>): boolean {
   if (choice === 'off') return false;
@@ -26,23 +27,35 @@ export function emailWanted(choice: EmailChoice, episode: Pick<AlertEpisode, 'na
   return DOWN_ALERTS.has(episode.name);
 }
 
-export function alertMail(episode: AlertEpisode, change: 'fired' | 'resolved', publicUrl: string | undefined): MailMessage {
-  const about = episode.about.kind === 'app' ? `/app/${episode.about.deploymentId}` : episode.about.kind === 'koala' ? '' : `/cluster/${episode.clusterId}`;
-  const link = publicUrl ? `${publicUrl.replace(/\/+$/, '')}/#/monitoring${about}` : undefined;
+const healthPageOf = ({ about, clusterId }: AlertEpisode): string => {
+  switch (about.kind) {
+    case 'app': return healthPage('app', about.deploymentId);
+    case 'cluster': return healthPage('cluster', clusterId);
+    case 'koala': return KOALA_PAGE;
+  }
+};
+
+function alertMailNaming(places: { health: string; choice: string }, episode: AlertEpisode, change: 'fired' | 'resolved', publicUrl: string | undefined): MailMessage {
+  const ending = [
+    `It started at ${episode.startedAt}.`,
+    ...(publicUrl ? ['', `See its health: ${publicUrl.replace(/\/+$/, '')}/#${places.health}`] : []),
+    '',
+    `You get these because email alerts are on ${places.choice}.`,
+  ];
   return change === 'fired'
-    ? {
-      subject: `Alert: ${episode.summary}`,
-      text: [`${episode.summary}.`, `It started at ${episode.startedAt}.`, ...(link ? ['', `See its health: ${link}`] : []), '', 'You get these because email alerts are on in Settings → Notifications.'].join('\n'),
-    }
-    : {
-      subject: `Resolved: ${episode.summary}`,
-      text: [`${episode.summary}: resolved at ${episode.resolvedAt ?? 'now'}.`, `It started at ${episode.startedAt}.`, ...(link ? ['', `See its health: ${link}`] : []), '', 'You get these because email alerts are on in Settings → Notifications.'].join('\n'),
-    };
+    ? { subject: `Alert: ${episode.summary}`, text: [`${episode.summary}.`, ...ending].join('\n') }
+    : { subject: `Resolved: ${episode.summary}`, text: [`${episode.summary}: resolved at ${episode.resolvedAt ?? 'now'}.`, ...ending].join('\n') };
 }
+
+export const alertMail = (episode: AlertEpisode, change: 'fired' | 'resolved', publicUrl: string | undefined): MailMessage =>
+  alertMailNaming({ health: healthPageOf(episode), choice: 'in Settings › Alerts' }, episode, change, publicUrl);
+
+export const rootAlertMail = (episode: AlertEpisode, change: 'fired' | 'resolved', publicUrl: string | undefined): MailMessage =>
+  alertMailNaming({ health: ROOT_HEALTH_PAGE, choice: 'under Notifications on root\'s admin page' }, episode, change, publicUrl);
 
 export const TEST_MAIL: MailMessage = {
   subject: 'Koala can email you',
-  text: 'This is the test email you asked for from Settings → Notifications. Alerts will arrive like this.',
+  text: 'This is the test email you asked for under Notifications. Alerts will arrive like this.',
 };
 
 export function mailProblem(body: { subject?: unknown; text?: unknown }): string | undefined {

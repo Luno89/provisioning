@@ -74,11 +74,23 @@ describe('links that outlived their view', () => {
   });
 });
 
-describe('the pages folded into Infrastructure', () => {
-  it('open Infrastructure', () => {
-    for (const gone of ['clusters', 'apps', 'services', 'running', 'monitoring']) {
-      expect(RETIRED_VIEWS[gone], gone).toBe('infrastructure')
-      expect(resolveView(gone, ['infrastructure'], 'chat'), gone).toBe('infrastructure')
+describe('Infrastructure and the pages folded into it', () => {
+  it('are views no longer, nor are the older names of Agents\' pages, and open where the person lands', () => {
+    for (const gone of ['infrastructure', 'temporal', 'running', 'monitoring', 'memories', 'tree-types', 'evals', 'engine']) {
+      expect(RETIRED_VIEWS[gone], gone).toBeUndefined()
+      expect(resolveView(gone, ['home', 'activity'], 'home'), gone).toBe('home')
     }
+  })
+
+  it('no longer count the clusters and their services among them, which are on each machine\'s page', () => {
+    for (const gone of ['clusters', 'services', 'mesh', 'host-koala', 'vps-catalog']) {
+      expect(RETIRED_VIEWS[gone], gone).toBeUndefined()
+      expect(resolveView(gone, ['home', 'machines'], 'home'), gone).toBe('home')
+    }
+  })
+
+  it('no longer count Apps among them, which has pages of its own', () => {
+    expect(RETIRED_VIEWS.apps).toBeUndefined()
+    expect(resolveView('apps', ['home', 'apps'], 'home')).toBe('apps')
   })
 })

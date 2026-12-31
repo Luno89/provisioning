@@ -13,7 +13,7 @@ import { useBuyServer, useCancelServerOrder, useDnsProviders, useKeyInstalled, u
 import { signInAsks, withValue, type SignInValues } from '../lib/root-sign-in'
 import { useDebounce } from '../../../shared/lib/use-debounce'
 import type { ZoneView } from '../api/server-orders'
-import { QuietButton } from './Parts'
+import { Button } from '../../../shared/components/Button'
 import { ServerOrderMail } from './ServerOrderMail'
 import { RecoveryKit, ServerOrderBackups } from './RecoveryKit'
 
@@ -70,7 +70,7 @@ export function QuoteCard({ order, onBought }: { order: ServerOrder; onBought: (
         >
           {buy.isPending ? 'Buying…' : `Buy for ${money(quote.withTax, quote.currency)}`}
         </button>
-        <QuietButton onClick={() => cancel.mutate(order.id)} disabled={cancel.isPending || buy.isPending}>Cancel</QuietButton>
+        <Button small onClick={() => cancel.mutate(order.id)} disabled={cancel.isPending || buy.isPending}>Cancel</Button>
         {buy.isError && <span className="text-[12px] text-rose-300">{errorMessage(buy.error)}</span>}
         {cancel.isError && <span className="text-[12px] text-rose-300">{errorMessage(cancel.error)}</span>}
       </div>
@@ -84,7 +84,7 @@ function Reveal({ label, load }: { label: string; load: () => Promise<string> })
   if (shown) return <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--bark-950)] p-2 text-[11px] text-emerald-200">{shown}</pre>
   return (
     <span className="inline-flex items-center gap-2">
-      <QuietButton onClick={() => { load().then(setShown, (error: unknown) => setProblem(errorMessage(error))) }}><KeyRound size={11} /> {label}</QuietButton>
+      <Button small onClick={() => { load().then(setShown, (error: unknown) => setProblem(errorMessage(error))) }}><KeyRound size={11} /> {label}</Button>
       {problem && <span className="text-[11px] text-rose-300">{problem}</span>}
     </span>
   )
@@ -140,7 +140,7 @@ export function OrderDetail({ id }: { id: string }) {
         )}
         {current.hasSetupCode && <Reveal label="Show the setup code (once)" load={() => revealSetupCode(current.id)} />}
         {current.hasSshKey && <Reveal label="Show the server's SSH key" load={() => revealSshKey(current.id).then((key) => `root@${key.host ?? current.ip ?? ''}\n\n${key.privateKey}`)} />}
-        {following && <QuietButton danger onClick={() => cancel.mutate(current.id)} disabled={cancel.isPending}>Stop following</QuietButton>}
+        {following && <Button small look="danger"onClick={() => cancel.mutate(current.id)} disabled={cancel.isPending}>Stop following</Button>}
       </div>
       {current.hasSetupCode && <p className="text-[11px] text-slate-500">Sign up at root with the setup code in the invite field; that account becomes root's operator.</p>}
       <ServerOrderBackups order={current} />
@@ -255,13 +255,13 @@ export function HostKoala() {
   if (!can('administer')) return <p className="p-6 text-[12px] text-slate-400">Only the operator of this server can buy one for Koala's root or take one over.</p>
 
   return (
-    <div className="h-full overflow-y-auto p-6" data-testid="host-koala">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-100"><Server size={17} className="text-[var(--leaf)]" /> Host Koala on a server</h1>
+    <section className="mt-8" data-testid="host-koala">
+      <div className="space-y-6">
+        <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-100"><Server size={17} className="text-[var(--leaf)]" /> Host Koala on a server</h2>
         <p className="text-[12px] text-slate-400">
           Make a server Koala's root: the server people sign in through, with its own domain and the domain people's instances live under.
           Buy an OVHcloud VPS, or take over a server you already have. You need credentials for the DNS provider of each domain (Koala finds which from their nameservers);
-          buying also needs your OVHcloud keys under Cloud providers and a payment method on your OVHcloud account, and nothing is bought until you confirm the price OVHcloud gives.
+          buying also needs your OVHcloud keys under Settings › Connections and a payment method on your OVHcloud account, and nothing is bought until you confirm the price OVHcloud gives.
         </p>
 
         {quoted ? <QuoteCard order={quoted} onBought={(order) => setOpened(order.id)} /> : (
@@ -372,7 +372,7 @@ export function HostKoala() {
 
         {opened && <OrderDetail id={opened} />}
       </div>
-    </div>
+    </section>
   )
 }
 

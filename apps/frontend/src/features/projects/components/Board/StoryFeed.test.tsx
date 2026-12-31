@@ -50,6 +50,14 @@ describe('watching a story being worked', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
+  it('is open from the start where the page is about that one story', async () => {
+    vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'running', startedAt: 't', turnId: 'grove-run-t1' })
+    vi.mocked(turnsApi.readRunsUnder).mockReset().mockResolvedValue({ entries: [], through: 1 })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><StoryFeed treeId="t1" startsOpen leaf={{ id: 'l1', status: 'running', runId: 'leaf-run', updatedAt: 't' }} /></QueryClientProvider>)
+    expect(await screen.findByRole('button', { name: 'Watch it work' })).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByText('Nothing from its run has come in yet.')).toBeInTheDocument()
+  })
+
   it('offers how a finished story was worked, and nothing for one never worked', async () => {
     vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'failed', startedAt: 't', reason: 'r', turnId: 'grove-run-t1' })
     renderFeed({ id: 'l1', status: 'succeeded', runId: 'leaf-run', updatedAt: 't' })

@@ -45,6 +45,97 @@
     ]
   },
   {
+    "name": "open-a-project",
+    "title": "Someone opens a project, leaves it or loses their connection, and Koala keeps when they were last there",
+    "entries": [
+      "apps/frontend/src/features/projects/hooks/useProjectPresence.ts#useProjectPresence",
+      "apps/backend/src/projects/services/ProjectPresence.ts#ProjectPresence.page"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Everyone on the project sees them here now, or when they were last here",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listProjectMembers"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "read-a-room",
+    "title": "Someone opens a room or comes back to it, and Koala keeps how far they have read",
+    "entries": [
+      "apps/frontend/src/features/engine/api/chat-pack.ts#markRoomRead"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The room says what they missed; the counts go down on every page they have open, and Home drops the messages that named them there",
+        "entries": [
+          "apps/frontend/src/features/projects/api/talk.ts#getTalk",
+          "apps/frontend/src/features/home/api/home.ts#getHome"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "save-procedure",
+    "title": "A procedure is saved in the Studio, by Koala's builder or by publishing an operation, or an old version of it is restored",
+    "entries": [
+      "apps/frontend/src/features/engine/api/procedures.ts#saveProcedure",
+      "apps/frontend/src/features/engine/api/procedures.ts#restoreProcedure",
+      "apps/frontend/src/features/engine/api/engine.ts#publishOperation"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "History lists the new version with who saved it and what changed, or the save is refused with what was saved since",
+        "entries": [
+          "apps/frontend/src/features/engine/api/definition-versions.ts#listVersions",
+          "apps/frontend/src/features/engine/api/definition-versions.ts#compareVersions",
+          "apps/frontend/src/features/engine/api/definition-versions.ts#openVersion"
+        ]
+      },
+      {
+        "title": "Every page the owner has open hears of it and reads the newest",
+        "entries": [
+          "apps/backend/src/engine/wiring/definition-changes.ts#followDefinitionSaves"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "save-agent",
+    "title": "An agent is saved in the Studio, or an old version of it is restored",
+    "entries": [
+      "apps/frontend/src/features/engine/api/agents.ts#saveAgent",
+      "apps/frontend/src/features/engine/api/agents.ts#restoreAgent"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "History lists the new version with who saved it and what changed, or the save is refused with what was saved since",
+        "entries": [
+          "apps/frontend/src/features/engine/api/definition-versions.ts#listVersions"
+        ]
+      },
+      {
+        "title": "Every page the owner has open hears of it and reads the newest",
+        "entries": [
+          "apps/backend/src/engine/wiring/definition-changes.ts#followDefinitionSaves"
+        ]
+      }
+    ]
+  },
+  {
     "name": "change-project-roles",
     "title": "A project's owner changes what its roles may do",
     "entries": [
@@ -124,6 +215,14 @@
         "entries": [
           "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
         ]
+      },
+      {
+        "title": "Everyone on the project sees what works it, and the steps of the copy its run was started with",
+        "entries": [
+          "apps/frontend/src/features/projects/api/story-reads.ts#getWorkedBy",
+          "apps/frontend/src/features/projects/api/story-reads.ts#getRunDrawing",
+          "apps/frontend/src/features/projects/api/story-reads.ts#listStoryEndings"
+        ]
       }
     ]
   },
@@ -145,13 +244,13 @@
     ],
     "endings": [
       {
-        "title": "My Machines lists the machine",
+        "title": "Machines lists the machine",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines"
         ]
       },
       {
-        "title": "My Machines shows the join's current stage, or the stage it failed at and why",
+        "title": "Machines shows the join's current stage, or the stage it failed at and why",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines",
           "apps/frontend/src/features/machines/api.ts#useMyMachinesLive"
@@ -170,7 +269,7 @@
     ],
     "endings": [
       {
-        "title": "My Machines no longer shows the join, and the command it was made with is refused",
+        "title": "Machines no longer shows the join, and the command it was made with is refused",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines"
         ]
@@ -189,7 +288,7 @@
     ],
     "endings": [
       {
-        "title": "My Machines shows the choice, and a run of the agent is no longer refused for want of one",
+        "title": "Machines shows the choice, and a run of the agent is no longer refused for want of one",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listLocalAgentDevices"
         ]
@@ -219,16 +318,51 @@
     ],
     "endings": [
       {
-        "title": "My Machines shows Koala on the machine, or why not",
+        "title": "Machines shows Koala on the machine, or why not",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines"
         ]
       },
       {
-        "title": "My Machines shows the install's current stage and what it waits on, live, or the stage it stopped at and why",
+        "title": "Machines shows the install's current stage and what it waits on, live, or the stage it stopped at and why",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines",
           "apps/frontend/src/features/machines/api.ts#useMyMachinesLive"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "security-told",
+    "title": "Something changes how an account is signed in to, or signs in to it from a new browser",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#changePassword",
+      "apps/frontend/src/features/accounts/api.ts#saveTwoFactor",
+      "apps/backend/src/accounts/routes/signed-from.ts#signInsSeenFor",
+      "apps/backend/src/accounts/services/SecurityHappenings.ts#SecurityHappenings.start",
+      "apps/backend/src/accounts/services/SecurityMailer.ts#SecurityMailer.start"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "The person's own Security list shows it, with when and from where",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#getSecurityEvents"
+        ]
+      },
+      {
+        "title": "An email that could not be sent, or an event that could not be written down yet, is listed to root's operator, with why and whether it is still tried",
+        "entries": [
+          "apps/frontend/src/features/instances/api/security-mail.ts#getUnsentSecurityMail"
+        ]
+      },
+      {
+        "title": "A Koala's owner sees the sign-ins of the people it is or was shared with",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listCollaboratorSignIns"
         ]
       }
     ]
@@ -262,7 +396,7 @@
     "name": "deploy-model",
     "title": "Deploy TabbyAPI or vLLM",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp"
+      "apps/frontend/src/features/apps/api/deployments.ts#deployApp"
     ],
     "concepts": [
       "work",
@@ -275,13 +409,13 @@
       {
         "title": "Apps shows it running, or failed with why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       },
       {
-        "title": "Needs attention shows failed work and dependencies that are down",
+        "title": "Home shows failed work and dependencies that are down, under Needs you",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+          "apps/frontend/src/features/home/api/home.ts#getHome"
         ]
       }
     ]
@@ -290,7 +424,7 @@
     "name": "change-app-settings",
     "title": "Change a deployed app's settings, vLLM's model and tool calling among them",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#patchDeploymentConfig"
+      "apps/frontend/src/features/apps/api/deployments.ts#patchDeploymentConfig"
     ],
     "concepts": [
       "work",
@@ -303,7 +437,7 @@
       {
         "title": "Apps shows it applied again, or failed with why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       }
     ]
@@ -324,7 +458,7 @@
     ],
     "endings": [
       {
-        "title": "Studio → Models shows the default",
+        "title": "Models shows the default under Koala thinks with",
         "entries": [
           "apps/frontend/src/features/models/api.ts#getDefaultModel"
         ]
@@ -353,15 +487,15 @@
         ]
       },
       {
-        "title": "Running lists the run while it works or waits on the person",
+        "title": "Home lists the run under Running now while it works or waits on the person",
         "entries": [
           "apps/frontend/src/features/infrastructure/api/running.ts#getRunning"
         ]
       },
       {
-        "title": "Needs attention shows a failed run",
+        "title": "Home shows a failed run under Needs you",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+          "apps/frontend/src/features/home/api/home.ts#getHome"
         ]
       }
     ]
@@ -448,7 +582,7 @@
       {
         "title": "The channel tells what happened",
         "entries": [
-          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectChannel"
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectRooms"
         ]
       }
     ]
@@ -567,7 +701,7 @@
     "name": "withdraw-app-ask",
     "title": "Withdraw a job asked of an app that has not started",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#withdrawAsk"
+      "apps/frontend/src/features/apps/api/deployments.ts#withdrawAsk"
     ],
     "concepts": [
       "work",
@@ -578,7 +712,7 @@
       {
         "title": "Apps shows the app as it was, or gone if it never started",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       }
     ]
@@ -587,7 +721,7 @@
     "name": "ask-app-again",
     "title": "Ask again for a job Temporal refused for an app",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#askAgain"
+      "apps/frontend/src/features/apps/api/deployments.ts#askAgain"
     ],
     "concepts": [
       "work",
@@ -597,7 +731,7 @@
       {
         "title": "Apps shows the job under way, waiting with why, or refused again with why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       }
     ]
@@ -626,8 +760,8 @@
     "name": "expose-app",
     "title": "Expose an app on this computer or at its public address, or take that away",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#exposeDeployment",
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#unexposeDeployment"
+      "apps/frontend/src/features/apps/api/deployments.ts#exposeDeployment",
+      "apps/frontend/src/features/apps/api/deployments.ts#unexposeDeployment"
     ],
     "concepts": [
       "work",
@@ -641,7 +775,7 @@
       {
         "title": "Apps shows the app's address, or why it was refused",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       },
       {
@@ -656,7 +790,7 @@
     "name": "remove-app",
     "title": "Remove a deployed app",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#destroyResource"
+      "apps/frontend/src/features/apps/api/deployments.ts#destroyResource"
     ],
     "concepts": [
       "work",
@@ -671,7 +805,7 @@
       {
         "title": "Apps no longer lists it, or shows it still removing with why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       }
     ]
@@ -707,7 +841,7 @@
     "name": "app-sign-in",
     "title": "Deploy an app that signs its person in through root",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp"
+      "apps/frontend/src/features/apps/api/deployments.ts#deployApp"
     ],
     "concepts": [
       "work",
@@ -722,7 +856,7 @@
       {
         "title": "Apps shows the app running with its sign-in applied, or the sign-in step that failed and why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       },
       {
@@ -824,6 +958,107 @@
         "title": "The owner's People list them",
         "entries": [
           "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
+        ]
+      },
+      {
+        "title": "Everyone on the project reads who is on it and each one's role",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listProjectMembers"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "start-project-chat",
+    "title": "Someone whose role may ask Koala starts another chat in a project",
+    "entries": [
+      "apps/frontend/src/features/projects/api/project-channel.ts#startProjectChat"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Talk lists the chat among the project's rooms for everyone on it",
+        "entries": [
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectRooms"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "new-project",
+    "title": "The owner makes a project of any kind on the New project page",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#createTree",
+      "apps/frontend/src/features/projects/api/projects.ts#createProject"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Each person named is invited to the project with its default role",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#inviteToProject"
+        ]
+      },
+      {
+        "title": "Koala is asked the first message in the project's room for everyone",
+        "entries": [
+          "apps/frontend/src/features/engine/api/engine.ts#askKoalaIn"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "asked-without-a-project",
+    "title": "The owner asks Koala for work without a project; it begins at once and they follow it to its result",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#askAlone"
+    ],
+    "concepts": [
+      "store",
+      "work",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Its page shows Koala beginning, or why it could not",
+        "entries": [
+          "apps/frontend/src/features/projects/api/plans.ts#listTreePlans"
+        ]
+      },
+      {
+        "title": "Its page shows the story being worked",
+        "entries": [
+          "apps/frontend/src/features/projects/api/grove.ts#getTreeRun"
+        ]
+      },
+      {
+        "title": "The document it wrote is on the page, and it is kept in the list",
+        "entries": [
+          "apps/frontend/src/features/engine/api/documents.ts#readDocument",
+          "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "plan-made-a-project",
+    "title": "The owner makes a plan that has no project into one, to bring people in",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#makeTreeProject"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Talk shows the project's room for everyone and its People",
+        "entries": [
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectRooms"
         ]
       }
     ]
@@ -930,9 +1165,9 @@
         ]
       },
       {
-        "title": "An app that has not taken root's logout of them shows under Needs attention, with since when and why, until it does",
+        "title": "An app that has not taken root's logout of them shows on Home, under Needs you, with since when and why, until it does",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+          "apps/frontend/src/features/home/api/home.ts#getHome"
         ]
       }
     ]
@@ -978,13 +1213,237 @@
       {
         "title": "Everyone on the project sees the message, its files and who wrote it",
         "entries": [
-          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectChannel"
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectRooms"
         ]
       },
       {
         "title": "Everyone on the project sees Koala's run live, and the one who asked answers what it asks",
         "entries": [
           "apps/frontend/src/features/engine/api/turns.ts#readTurn"
+        ]
+      },
+      {
+        "title": "What will still matter later is kept, and everyone who may read the room sees it under Kept from the talk, with whose words it came from",
+        "entries": [
+          "apps/frontend/src/features/projects/api/talk.ts#getKept"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search-project-talk",
+    "title": "Someone on a project looks for words said in its rooms and opens the message, which reads its room",
+    "entries": [
+      "apps/frontend/src/features/projects/api/talk.ts#searchTalk",
+      "apps/frontend/src/features/engine/api/chat-pack.ts#markRoomRead"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The room opens at the message, marked as the one they looked for, and no longer counts as unread",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation",
+          "apps/frontend/src/features/projects/api/talk.ts#getTalk"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "show-a-design",
+    "title": "Someone on a project asks Koala how something could look, and Koala shows a design in the room",
+    "entries": [
+      "apps/frontend/src/features/engine/api/engine.ts#startRun",
+      "apps/backend/src/projects/services/DesignBook.ts#DesignBook.show"
+    ],
+    "concepts": [
+      "store",
+      "work",
+      "files"
+    ],
+    "endings": [
+      {
+        "title": "The design is on a card in the room and among the project's files, and each option opens page by page in a locked frame",
+        "entries": [
+          "apps/frontend/src/features/projects/api/designs.ts#getDesigns",
+          "apps/frontend/src/features/projects/api/designs.ts#getDesignPages"
+        ]
+      },
+      {
+        "title": "Home says to the owner that a design waits for a yes",
+        "entries": [
+          "apps/frontend/src/features/home/api/home.ts#getHome"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "change-a-design",
+    "title": "Someone who may write in a project changes a page of a design by hand and saves it as a new version",
+    "entries": [
+      "apps/frontend/src/features/projects/api/designs.ts#changeDesign"
+    ],
+    "concepts": [
+      "store",
+      "files"
+    ],
+    "endings": [
+      {
+        "title": "The card and the project's files hold the new version by that person beside every earlier one, and it opens page by page",
+        "entries": [
+          "apps/frontend/src/features/projects/api/designs.ts#getDesigns",
+          "apps/frontend/src/features/projects/api/designs.ts#getDesignPages"
+        ]
+      },
+      {
+        "title": "The room is told who changed which pages",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "approve-a-design",
+    "title": "Someone whose role allows it approves one version of a design, or takes the approval back",
+    "entries": [
+      "apps/frontend/src/features/projects/api/designs.ts#approveDesign",
+      "apps/frontend/src/features/projects/api/designs.ts#takeDesignBack"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The card, the room's head, the story's card and the project's files say who approved which option, or that it waits again",
+        "entries": [
+          "apps/frontend/src/features/projects/api/designs.ts#getDesigns"
+        ]
+      },
+      {
+        "title": "The room is told who did it",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "add-a-story",
+    "title": "Someone who works a project's board makes an epic and adds a story to it by hand",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#addEpic",
+      "apps/frontend/src/features/projects/api/grove.ts#addStory"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The epic and the story are on everyone's open board and backlog, waiting to be worked",
+        "entries": [
+          "apps/frontend/src/features/projects/api/grove.ts#listBranches",
+          "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "set-points",
+    "title": "Someone who works a project's board turns points on and sets a story's points, or takes them off",
+    "entries": [
+      "apps/frontend/src/features/projects/api/projects.ts#turnPoints",
+      "apps/frontend/src/features/projects/api/grove.ts#setStoryPoints"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The cards, the backlog, the epics and their totals show the points, or nothing speaks of points",
+        "entries": [
+          "apps/frontend/src/features/projects/api/projects.ts#listProjects",
+          "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "paste-gif-link",
+    "title": "Someone pastes a link to a gif into a room's message, and Koala fetches it, judges it and keeps it with the room's files",
+    "entries": [
+      "apps/frontend/src/features/files/api/files.ts#fetchStoredPicture"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The gif plays in the message for everyone in the room, from Koala's own files",
+        "entries": [
+          "apps/frontend/src/features/files/api/files.ts#storedFileUrl",
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "post-own-gif",
+    "title": "Someone uploads a gif into a room's message, posts one of their own again, or takes one off their list; Koala judges it and keeps it",
+    "entries": [
+      "apps/frontend/src/features/files/api/files.ts#uploadStoredFile",
+      "apps/frontend/src/features/files/api/files.ts#postOwnGif",
+      "apps/frontend/src/features/files/api/files.ts#removeOwnGif"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The gif plays in the message for everyone in the room, and is offered again to the person whose it is",
+        "entries": [
+          "apps/frontend/src/features/files/api/files.ts#storedFileUrl",
+          "apps/frontend/src/features/files/api/files.ts#listOwnGifs",
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "react-to-message",
+    "title": "Someone who may write in a room adds a reaction to a message, or takes theirs away",
+    "entries": [
+      "apps/frontend/src/features/engine/api/chat-pack.ts#reactToMessage",
+      "apps/frontend/src/features/engine/api/chat-pack.ts#unreactToMessage"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Everyone in the room sees the count under the message, their own marked, and who added it",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "change-own-message",
+    "title": "Someone changes the words of a message they wrote, or deletes it",
+    "entries": [
+      "apps/frontend/src/features/engine/api/chat-pack.ts#editMessage",
+      "apps/frontend/src/features/engine/api/chat-pack.ts#deleteMessage"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Everyone in the room sees the new words marked as edited, or a line saying the message was deleted",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
         ]
       }
     ]

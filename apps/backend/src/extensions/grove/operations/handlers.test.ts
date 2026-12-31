@@ -198,6 +198,48 @@ describe('Prepare Worktrees', () => {
   });
 });
 
+describe('a story with an approved design', () => {
+  const PORTAL = { title: 'Portal colours', option: 'White header', pages: [{ name: 'Sign in', html: '<h1>White</h1>' }, { name: 'Orders', html: '<h1>Orders</h1>' }] };
+  const withDesign = (approved: Record<string, typeof PORTAL>) => async (name: string, inputs: Record<string, unknown>) =>
+    createGroveOperations({ ...deps(), designs: { approvedFor: async (ownerId, leafId) => (ownerId === 'user-1' ? approved[leafId] : undefined) } })[name]!(request({ operation: name }, inputs)) as Promise<{ outputs?: Record<string, unknown> }>;
+  const itemsOf = (outcome: { outputs?: Record<string, unknown> }) => outcome.outputs!.items as Record<string, unknown>[];
+
+  it('has the pages in its worktree before Koala works it, in place of any earlier design, and each task is told where they are', async () => {
+    leaves = [leaf('a')];
+    const operation = withDesign({ a: PORTAL });
+
+    const [item] = itemsOf(await operation('grove.prepare-worktrees', { tree: TREE, environment: SANDBOX, leaves: [{ id: 'a', title: 'leaf a' }] }));
+
+    expect(written).toEqual([
+      { worktree: 'trees/a', path: 'leaves/a.design/1.html', content: '<h1>White</h1>' },
+      { worktree: 'trees/a', path: 'leaves/a.design/2.html', content: '<h1>Orders</h1>' },
+    ]);
+    const inWorktree = commands.filter((entry) => entry.worktree === 'trees/a').map((entry) => entry.command);
+    expect(inWorktree[0]).toBe('rm -rf leaves/a.design');
+    expect(inWorktree[1]).toMatch(/^git add -A leaves\/a\.design && .*commit/);
+    expect(item!.design).toBe('The people of this project approved a design for this story: “Portal colours”, White header. Its pages are leaves/a.design/1.html (Sign in), leaves/a.design/2.html (Orders). Build what a person sees to match them.');
+
+    tasks = [task('t', 'a')];
+    expect(await operation('grove.next-task', { leaf: item! })).toMatchObject({ outputs: { task: { id: 't', design: item!.design } } });
+  });
+
+  it('leaves no earlier design behind once none is approved', async () => {
+    leaves = [leaf('a')];
+    const [item] = itemsOf(await withDesign({})('grove.prepare-worktrees', { tree: TREE, environment: SANDBOX, leaves: [{ id: 'a', title: 'leaf a' }] }));
+    expect(written).toEqual([]);
+    expect(commands.filter((entry) => entry.worktree === 'trees/a')[0]?.command).toBe('rm -rf leaves/a.design');
+    expect(item).not.toHaveProperty('design');
+  });
+
+  it('is judged against the pages as they were approved, not as the work may have changed them', async () => {
+    leaves = [leaf('a', { status: 'claimed', claim: { evidence: 'x', at: 'then', commit: 'c0ffee' } } as never), leaf('b', { status: 'claimed', claim: { evidence: 'x', at: 'then', commit: 'c0ffee' } } as never)];
+    const items = itemsOf(await withDesign({ a: PORTAL })('grove.judge-checkouts', { tree: TREE, environment: SANDBOX, claims: [{ id: 'a' }, { id: 'b' }] }));
+    expect(written.map((entry) => [entry.worktree, entry.path])).toEqual([['judge/a', 'leaves/a.design/1.html'], ['judge/a', 'leaves/a.design/2.html']]);
+    expect(items[0]!.design).toBe('The people of this project approved a design for this story: “Portal colours”, White header. Its pages are leaves/a.design/1.html (Sign in), leaves/a.design/2.html (Orders). What a person sees has to match them: a story that reaches its goal but does not is not verified.');
+    expect(items[1]).not.toHaveProperty('design');
+  });
+});
+
 describe('Start Leaf, Return Leaf', () => {
   it('starts a waiting leaf once, and puts back only a running one', async () => {
     leaves = [leaf('a')];

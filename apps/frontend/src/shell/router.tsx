@@ -7,25 +7,15 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { LandingRoute, ProjectsRoute, VpsCatalogRoute } from './ShellRoutes';
+import { ActivityRoute, AgentsExtensionsRoute, AgentsRoute, AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, HomeRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ModelRunRoute, ProjectNewRoute, ProjectRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
-import { TemporalPanel } from '../features/infrastructure';
-import { InfrastructureView } from '../features/infrastructure';
-import { HostKoala } from '../features/infrastructure';
-import { MonitoringDetailRedirect } from '../features/infrastructure';
-import { CloudAccounts } from '../features/infrastructure';
-import { MyMachines } from '../features/machines';
-import { Cpu, Puzzle } from 'lucide-react';
 import { ProcedureExplorer } from '../features/engine';
 import { AgentExplorer } from '../features/engine';
 import { ToolExplorer } from '../features/engine';
 import { McpServerExplorer } from '../features/engine';
 import { DependencyExplorer } from '../features/engine';
-import { ExtensionsView } from '../features/engine';
-import { ModelsView } from '../features/models';
-import { StudioFrame } from '../features/engine';
+import { ModelsPage } from '../features/models';
 import { TreeTypes } from '../features/projects';
-import SettingsView from './SettingsView';
 
 export const rootRoute = createRootRoute({
   component: RootLayout,
@@ -41,24 +31,33 @@ export const indexRoute = createRoute({
 export const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin',
-  component: () => <Navigate to="/chat" replace />,
+  component: LandingRoute,
 });
 
 export const joinRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/join',
-  component: () => <Navigate to="/chat" replace />,
+  component: LandingRoute,
 });
 
 export const projectsOnRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects-on',
-  component: () => <Navigate to="/chat" replace />,
+  component: LandingRoute,
 });
+
+export const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/home', component: HomeRoute });
+export const activityRoute = createRoute({ getParentRoute: () => rootRoute, path: '/activity', component: ActivityRoute });
 
 export const removeAccountRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/remove-account',
+  component: () => <Navigate to="/settings" replace />,
+});
+
+export const accountRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/account',
   component: () => <Navigate to="/settings" replace />,
 });
 
@@ -80,282 +79,144 @@ export const projectsRoute = createRoute({
   component: ProjectsRoute,
 });
 
-export const projectDetailRoute = createRoute({
+export const projectNewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/new', component: ProjectNewRoute });
+export const projectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId', component: ProjectRoute });
+export const projectTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/$tab', component: ProjectRoute });
+export const projectRoomRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/talk/$room', component: ProjectRoute });
+export const projectEpicRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/board/$branchId', component: ProjectRoute });
+export const projectStoryRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/board/$branchId/$leafId', component: ProjectRoute });
+
+export const appsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps', component: AppsRoute });
+export const appCatalogueRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/new', component: AppCatalogueRoute });
+export const appNewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/new/$appType', component: AppNewRoute });
+export const appRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/$id', component: AppRoute });
+export const appTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/$id/$tab', component: AppRoute });
+export const machinesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines', component: MachinesRoute });
+export const machineAddRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/add', component: MachineAddRoute });
+export const machineRentRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/rent', component: MachineRentRoute });
+export const machineRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/$id', component: MachineRoute });
+export const machineTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/$id/$tab', component: MachineRoute });
+export const modelsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/models', component: ModelsPage });
+export const modelRunRoute = createRoute({ getParentRoute: () => rootRoute, path: '/models/run', component: ModelRunRoute });
+export const modelRunOnRoute = createRoute({ getParentRoute: () => rootRoute, path: '/models/run/$machine', component: ModelRunRoute });
+export const rootHealthRoute = createRoute({ getParentRoute: () => rootRoute, path: '/monitoring', component: LandingRoute });
+
+export const agentsRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/projects/project/$projectId',
-  component: ProjectsRoute,
-});
-
-export const treeDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId',
-  component: ProjectsRoute,
-});
-
-export const treeBranchRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/$branchId',
-  component: ProjectsRoute,
-});
-
-export const treeLeafRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/$branchId/$leafId',
-  component: ProjectsRoute,
-});
-
-export const projectFilesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/project/$projectId/files',
-  component: ProjectsRoute,
-});
-
-export const treeFilesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/files',
-  component: ProjectsRoute,
-});
-
-export const projectReleasesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/project/$projectId/releases',
-  component: ProjectsRoute,
-});
-
-export const treeReleasesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/releases',
-  component: ProjectsRoute,
-});
-
-export const projectSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/project/$projectId/settings',
-  component: ProjectsRoute,
-});
-
-export const treeSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/settings',
-  component: ProjectsRoute,
-});
-
-export const infrastructureRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/infrastructure',
-  component: InfrastructureView,
-});
-
-export const infrastructureTabRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/infrastructure/$tab',
-  component: InfrastructureView,
-});
-
-export const infrastructureDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/infrastructure/$kind/$id',
-  component: InfrastructureView,
-});
-
-const toTab = (tab: string) => () => <Navigate to="/infrastructure/$tab" params={{ tab }} replace />;
-
-export const clustersRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/clusters', component: toTab('clusters') });
-export const appsRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/apps', component: toTab('apps') });
-export const servicesRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/services', component: toTab('clusters') });
-export const runningRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/running', component: toTab('running') });
-export const monitoringRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/monitoring', component: () => <Navigate to="/infrastructure" replace /> });
-
-export const monitoringDetailRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/monitoring/$kind/$id', component: MonitoringDetailRedirect });
-
-export const temporalRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/temporal',
-  component: TemporalPanel,
-});
-
-export const accountsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/accounts',
-  component: CloudAccounts,
-});
-
-export const meshRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/mesh',
-  component: MyMachines,
-});
-
-export const engineRedirect = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/engine',
-  component: () => <Navigate to="/studio/agents" replace />,
-});
-
-export const evalsRedirect = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/evals',
-  component: () => <Navigate to="/studio/agents" replace />,
-});
-
-export const memoriesRedirect = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/memories',
-  component: () => <Navigate to="/studio/agents/$slug/$part" params={{ slug: 'memory-keeper', part: 'memories' }} replace />,
-});
-
-export const treeTypesRedirect = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/tree-types',
-  component: () => <Navigate to="/studio/tree-types" replace />,
-});
-
-export const studioRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio',
-  component: () => <Navigate to="/studio/agents" replace />,
+  path: '/agents',
+  component: AgentsRoute,
 });
 
 export const studioAgentsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/agents',
+  getParentRoute: () => agentsRoute,
+  path: '/',
   component: AgentExplorer,
 });
 
 export const studioAgentRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/agents/$slug',
+  getParentRoute: () => agentsRoute,
+  path: 'agent/$slug',
   component: AgentExplorer,
 });
 
 export const studioAgentPartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/agents/$slug/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'agent/$slug/$part',
   component: AgentExplorer,
 });
 
 export const studioToolPartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tools/$name/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'tools/$name/$part',
   component: ToolExplorer,
 });
 
 export const studioToolsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tools',
+  getParentRoute: () => agentsRoute,
+  path: 'tools',
   component: ToolExplorer,
 });
 
 export const studioToolRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tools/$name',
+  getParentRoute: () => agentsRoute,
+  path: 'tools/$name',
   component: ToolExplorer,
 });
 
 export const studioMcpServersRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/mcp-servers',
+  getParentRoute: () => agentsRoute,
+  path: 'mcp-servers',
   component: McpServerExplorer,
 });
 
 export const studioMcpServerRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/mcp-servers/$id',
+  getParentRoute: () => agentsRoute,
+  path: 'mcp-servers/$id',
   component: McpServerExplorer,
 });
 
 export const studioMcpServerPartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/mcp-servers/$id/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'mcp-servers/$id/$part',
   component: McpServerExplorer,
 });
 
 export const studioDependenciesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/dependencies',
+  getParentRoute: () => agentsRoute,
+  path: 'dependencies',
   component: DependencyExplorer,
 });
 
 export const studioDependencyRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/dependencies/$name',
+  getParentRoute: () => agentsRoute,
+  path: 'dependencies/$name',
   component: DependencyExplorer,
 });
 
 export const studioProceduresRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/procedures',
+  getParentRoute: () => agentsRoute,
+  path: 'procedures',
   component: ProcedureExplorer,
 });
 
 export const studioProcedureRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/procedures/$procedureId',
+  getParentRoute: () => agentsRoute,
+  path: 'procedures/$procedureId',
   component: ProcedureExplorer,
 });
 
 export const studioTreeTypesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tree-types',
+  getParentRoute: () => agentsRoute,
+  path: 'project-types',
   component: TreeTypes,
 });
 
 export const studioTreeTypeRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tree-types/$typeId',
+  getParentRoute: () => agentsRoute,
+  path: 'project-types/$typeId',
   component: TreeTypes,
 });
 
 export const studioTreeTypePartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tree-types/$typeId/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'project-types/$typeId/$part',
   component: TreeTypes,
 });
 
 export const studioProcedurePartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/procedures/$procedureId/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'procedures/$procedureId/$part',
   component: ProcedureExplorer,
 });
 
 export const studioExtensionsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/extensions',
-  component: () => <StudioFrame title="Extensions" icon={Puzzle}><ExtensionsView /></StudioFrame>,
+  getParentRoute: () => agentsRoute,
+  path: 'extensions',
+  component: AgentsExtensionsRoute,
 });
 
-export const studioModelsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/models',
-  component: () => <StudioFrame title="Models" icon={Cpu}><ModelsView /></StudioFrame>,
-});
-
-export const oldProcedureRedirect = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/$procedureId',
-  component: function OldProcedure() {
-    const { procedureId } = oldProcedureRedirect.useParams();
-    return <Navigate to="/studio/procedures/$procedureId" params={{ procedureId }} replace />;
-  },
-});
-
-export const vpsCatalogRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/vps-catalog',
-  component: VpsCatalogRoute,
-});
-
-export const hostKoalaRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/host-koala',
-  component: HostKoala,
-});
-
-export const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings',
-  component: SettingsView,
-});
+export const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsRoute });
+export const settingsSectionRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/$section', component: SettingsRoute });
 
 export const groveRedirect = createRoute({
   getParentRoute: () => rootRoute,
@@ -378,62 +239,57 @@ export const boardRedirect = createRoute({
 export const routeTree = rootRoute.addChildren([
   adminRoute,
   removeAccountRoute,
+  accountRoute,
   joinRoute,
   projectsOnRoute,
   indexRoute,
   chatRoute,
   chatConvRoute,
   projectsRoute,
-  projectDetailRoute,
-  projectFilesRoute,
-  treeFilesRoute,
-  projectReleasesRoute,
-  treeReleasesRoute,
-  projectSettingsRoute,
-  treeSettingsRoute,
-  treeDetailRoute,
-  treeBranchRoute,
-  treeLeafRoute,
-  infrastructureRoute,
-  infrastructureTabRoute,
-  infrastructureDetailRoute,
-  clustersRedirect,
-  appsRedirect,
-  servicesRedirect,
-  runningRedirect,
-  monitoringRedirect,
-  monitoringDetailRedirect,
-  temporalRoute,
-  accountsRoute,
-  meshRoute,
-  engineRedirect,
-  evalsRedirect,
-  memoriesRedirect,
-  treeTypesRedirect,
-  studioRoute,
-  studioAgentsRoute,
-  studioAgentRoute,
-  studioAgentPartRoute,
-  studioToolsRoute,
-  studioToolRoute,
-  studioMcpServersRoute,
-  studioMcpServerRoute,
-  studioMcpServerPartRoute,
-  studioDependenciesRoute,
-  studioDependencyRoute,
-  studioToolPartRoute,
-  studioProceduresRoute,
-  studioProcedureRoute,
-  studioTreeTypesRoute,
-  studioTreeTypeRoute,
-  studioTreeTypePartRoute,
-  studioProcedurePartRoute,
-  studioExtensionsRoute,
-  studioModelsRoute,
-  oldProcedureRedirect,
-  vpsCatalogRoute,
-  hostKoalaRoute,
+  projectNewRoute,
+  projectRoute,
+  projectTabRoute,
+  projectRoomRoute,
+  projectEpicRoute,
+  projectStoryRoute,
+  homeRoute,
+  activityRoute,
+  appsRoute,
+  appCatalogueRoute,
+  appNewRoute,
+  appRoute,
+  appTabRoute,
+  machinesRoute,
+  machineAddRoute,
+  machineRentRoute,
+  machineRoute,
+  machineTabRoute,
+  modelsRoute,
+  modelRunRoute,
+  modelRunOnRoute,
+  rootHealthRoute,
+  agentsRoute.addChildren([
+    studioAgentsRoute,
+    studioAgentRoute,
+    studioAgentPartRoute,
+    studioToolsRoute,
+    studioToolRoute,
+    studioMcpServersRoute,
+    studioMcpServerRoute,
+    studioMcpServerPartRoute,
+    studioDependenciesRoute,
+    studioDependencyRoute,
+    studioToolPartRoute,
+    studioProceduresRoute,
+    studioProcedureRoute,
+    studioTreeTypesRoute,
+    studioTreeTypeRoute,
+    studioTreeTypePartRoute,
+    studioProcedurePartRoute,
+    studioExtensionsRoute,
+  ]),
   settingsRoute,
+  settingsSectionRoute,
   groveRedirect,
   treesRedirect,
   boardRedirect,

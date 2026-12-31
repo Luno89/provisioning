@@ -106,9 +106,7 @@ async function standardRun({ runId, conversationId, owner }: { runId: string; co
 
 const answerChat = async (owner: string, conversationId: string | undefined, runId: string, reply: string) => {
   if (!conversationId) return;
-  const conversation = await api.db.engine.getConversation(owner, conversationId);
-  if (!conversation) return;
-  await api.db.engine.saveConversation({ ...conversation, messages: [...conversation.messages, { role: 'assistant', content: reply, runId, at }] });
+  await api.db.engine.closeTurn({ ownerId: owner, conversationId, runId, reply: { content: reply, at }, now: at });
 };
 
 const traced = async (owner: string, runId: string, model: string) => {
@@ -632,8 +630,7 @@ describe('what a check observes of its run, through the real routes', () => {
         { type: 'content', runId, at, delta: 'Planned.' },
         finishing(runId),
       ]);
-      const conversation = (await api.db.engine.getConversation(owner, conversationId!))!;
-      await api.db.engine.saveConversation({ ...conversation, compaction: { summary: 'earlier', through: 4 }, messages: [{ role: 'assistant', content: 'Planned.', runId, at }] });
+      await api.db.engine.closeTurn({ ownerId: owner, conversationId: conversationId!, runId, reply: { content: 'Planned.', at }, now: at, compaction: { summary: 'earlier', through: 4 } });
       await api.db.engine.saveRunEnded({ runId, ownerId: owner, ended: { how: 'finished', at }, handover: { note: 'did it' } });
       await traced(owner, runId, 'qwen/q');
     };

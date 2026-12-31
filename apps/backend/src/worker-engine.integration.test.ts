@@ -15,12 +15,11 @@ import { asPerson } from './platform/lib/permissions.js';
 import { Readable } from 'node:stream';
 import { mkdir } from 'node:fs/promises';
 import { createModelService } from './models/wiring/model-wiring.js';
-import { InfrastructureService, terraformPlacesFor } from './infrastructure/index.js';
 import { createEndpointResolver, createRunStarter, createStoredAgentRegistry, directoryFromDatabase, startStreamWorker, workflowOfRun } from './engine-host/index.js';
 import { createModelNodes, hostNodesFor } from './engine-host/nodes/index.js';
 import { runCancelledVia } from './engine-host/temporal/run-cancellation.js';
 import { temporalWorkflowStarter } from './engine-host/temporal/workflow-starter.js';
-import { conversationBinding } from './engine-host/conversation-binding.js';
+import { conversationBound } from './engine-host/conversation-binding.js';
 import { storedFilesFor } from './files/wiring/files.js';
 import { ConversationTurnService } from './engine/services/ConversationTurnService.js';
 import { startModelStandIn } from './models/testing/model-stand-in.js';
@@ -57,12 +56,14 @@ const runningOnAnInstance = async (over: Record<string, string> = {}) => {
 };
 
 const streamingFor = async (settings: EngineWorkerSettings, dependencies: DependencyStates) => {
-  const models = createModelService({ db, dataKey: settings.keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'this test runs no Terraform' }, settings.dataDir)), endpointRules: { lab: settings.lab }, dependencies });
-  const registry = createStoredAgentRegistry({ agents: directoryFromDatabase(db.engine), procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) } });
-  const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: settings.tenant.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
+  const models = createModelService({ db, dataKey: settings.keys.data, role: settings.role, clusters: settings.clusters, endpointRules: { lab: settings.lab }, dependencies });
+  const registry = createStoredAgentRegistry({ agents: directoryFromDatabase(db), procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) }, tools: { list: (ownerId?: string) => db.engine.getEngineTools(ownerId) }, copies: { contents: db.engine } });
+  const files = storedFilesFor({ db, minio: settings.tenant.minio, temporal: getTemporalClient, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
   const worker = await startStreamWorker({
     io: { to: () => ({ emit: () => true }) },
     turnLogs: db.engine,
+    projects: () => db.projects.getProjects(),
+    tellWhoSeesBuilds: async () => undefined,
     deletions: { store: db.projects, titles: async () => (work) => work.type },
     connection: settings,
     services: {
@@ -80,7 +81,7 @@ const streamingFor = async (settings: EngineWorkerSettings, dependencies: Depend
     models,
     registry,
     workflows: () => temporalWorkflowStarter(temporal.workflow),
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     turns: new ConversationTurnService({ store: db.engine, log: db.engine, running: async (runId) => (await temporal.workflow.getHandle(workflowOfRun(runId)).describe()).status.name === 'RUNNING', posted: () => undefined }),
   });
   return { worker, temporal, files: files.storedFiles, fileService: files.fileService, registry, runs, ...watchedRun(worker) };
@@ -176,6 +177,21 @@ describe('the engine worker, started the way its entry starts it', () => {
     expect((reply?.toolCalls ?? []).map((call) => call.name), 'Koala read the file with the files tool').toContain('read_stored_file');
     expect(reply?.content, 'the reply names the file\'s code word').toContain('PANGOLIN-7');
     await model.close();
+    await stop();
+  });
+
+  it('on an instance keeps a file uploaded into a project, and refuses one into a project that is being deleted, saying so', async () => {
+    const { stream, stop } = await chattingOnAnInstance('owner-1');
+    const at = new Date().toISOString();
+    for (const id of ['open-shop', 'going-shop']) await db.projects.saveProject({ id, name: id, ownerId: 'owner-1', appType: 'gitapp', roles: [], createdAt: at });
+    await db.projects.markDeleting('going-shop', { startedAt: at, requestedBy: 'owner-1', mode: 'archive' });
+    const plan = Buffer.from('Open at nine.\n');
+    const uploadTo = (id: string) => stream.files.at('owner-1', { kind: 'project', id }).upload('plan.md', Readable.from([plan]), plan.length, 'text/markdown', { replace: false });
+
+    expect(await uploadTo('open-shop')).toMatchObject({ ok: true, value: { path: 'plan.md' } });
+    expect((await db.projects.getProjects()).find((project) => project.id === 'open-shop'), 'the project was held open while the file was kept').toMatchObject({ lastUploadKeptAt: anyOf(String) });
+    await expect(uploadTo('going-shop')).rejects.toThrow('this project is being deleted');
+    expect((await db.files.storedFilesIn('owner-1', { kind: 'project', id: 'going-shop' })).map((file) => file.path)).toEqual([]);
     await stop();
   });
 

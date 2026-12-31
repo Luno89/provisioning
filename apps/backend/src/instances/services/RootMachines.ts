@@ -1,4 +1,5 @@
 import { apiPath } from '@koala/engine-core/url-path';
+import type { SignedFrom } from '../../accounts/index.js';
 import { rootAnswer } from '../lib/root-answer.js';
 
 export interface RootMachinesSettings {
@@ -48,7 +49,7 @@ export class RootMachines {
     return { adopted: typeof (body as { adopted?: unknown }).adopted === 'number' ? (body as { adopted: number }).adopted : 0 };
   }
 
-  async remove(_ownerId: string, deviceId: string): Promise<boolean> {
-    return (await this.call('DELETE', apiPath`/${deviceId}`, 'remove the machine')).ok;
+  async remove(_ownerId: string, deviceId: string, from?: SignedFrom): Promise<boolean> {
+    return (await this.call('DELETE', apiPath`/${deviceId}`, 'remove the machine', from ? { from } : {})).ok;
   }
 }

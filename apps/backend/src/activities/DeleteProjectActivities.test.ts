@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
+import { defaultPayloadConverter, type PayloadCodec } from '@temporalio/common';
+import { COMPRESS_ABOVE_BYTES, CompressionCodec } from '@koala/engine-core/payloads';
 import { DependencyDownError } from '../platform/index.js';
 import { historyGrpcError } from '../platform/testing/grpc-errors.js';
 import { mock } from 'vitest-mock-extended';
@@ -91,5 +93,23 @@ describe('a worker that froze on a project\'s work', () => {
     const work = temporalProjectWork(async () => client);
     expect(await work.handle('wf-1').result()).toEqual({ done: true });
     expect(result).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads what a killed step said as Koala wrote it: sealed last, so opened first, however large', async () => {
+    const seal: PayloadCodec = {
+      encode: async (payloads) => payloads.map((payload) => ({ metadata: { sealed: new Uint8Array([1]) }, data: Buffer.from(JSON.stringify({ encoding: Buffer.from(payload.metadata!.encoding!).toString('base64'), data: Buffer.from(payload.data!).toString('base64') })) })),
+      decode: async (payloads) => payloads.map((payload) => {
+        if (!payload.metadata?.sealed) throw new Error('this payload is not sealed');
+        const held = JSON.parse(Buffer.from(payload.data!).toString()) as { encoding: string; data: string };
+        return { metadata: { encoding: Buffer.from(held.encoding, 'base64') }, data: Buffer.from(held.data, 'base64') };
+      }),
+    };
+    const codecs = [new CompressionCodec(), seal];
+    const said = ['x'.repeat(COMPRESS_ABOVE_BYTES * 2), { killed: 'host-worker@desk' }];
+    let written = said.map((value) => defaultPayloadConverter.toPayload(value));
+    for (const codec of codecs) written = await codec.encode(written);
+    const client = { options: { loadedDataConverter: { payloadCodecs: codecs, payloadConverter: defaultPayloadConverter } } } as unknown as Client;
+
+    expect(await temporalProjectWork(async () => client).decode(written)).toEqual(said);
   });
 });

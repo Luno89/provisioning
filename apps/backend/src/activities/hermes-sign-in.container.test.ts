@@ -7,6 +7,7 @@ import type { DeploymentMetadata } from '../platform/index.js';
 import { appServiceType, appStackName, buildAppEnv, envSettingsOf, StorageAdapter, startedMachine, type Reach } from '../infrastructure/index.js';
 import { resolveHermesDefaults } from '../infrastructure/lib/app-env.js';
 import { ClusterProxyService } from '../infrastructure/services/ClusterProxyService.js';
+import { keptCharts } from '../infrastructure/testing/kept-charts.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
 import { realClusterSteps } from './testing/real-cluster-steps.js';
 import { applyWatched, untilRolledOut } from './watched-apply.js';
@@ -15,7 +16,8 @@ import { applyChartCrds } from './chart-crds.js';
 import { MONITORING_CHARTS } from '../monitoring/index.js';
 
 const k3s = await privateCluster(import.meta.filename);
-const { access, steps } = realClusterSteps(k3s, 'Hermes');
+const charts = await keptCharts();
+const { access, steps } = realClusterSteps(k3s, 'Hermes', charts.url);
 const DESK: Reach = startedMachine('machine-desk', k3s.admin);
 const proxy = new ClusterProxyService(access, async () => false);
 const LOG = path.join(mkdtempSync(path.join(tmpdir(), 'koala-hermes-sign-in-log-')), 'hermes.log');
@@ -56,6 +58,7 @@ afterAll(async () => {
   try {
     await DestroyAppActivity(app, steps);
   } finally {
+    await charts.close();
     await k3s.stop();
   }
 });

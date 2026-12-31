@@ -3,6 +3,7 @@ import type { Procedure } from '@koala/agent-engine/procedure';
 import type { RunBudget } from '@koala/agent-engine';
 import type { RunEffort } from '@koala/agent-engine/procedure';
 import type { AgentRegistry } from './registry.js';
+import { registryFor } from './run-registry.js';
 import type { EndpointResolverOptions } from './endpoints.js';
 
 export interface RunLimitsArgs {
@@ -10,6 +11,7 @@ export interface RunLimitsArgs {
   agentSlug: string;
   procedure: Procedure;
   modelId?: string | undefined;
+  copy?: string | undefined;
 }
 
 export interface RunLimits {
@@ -22,7 +24,7 @@ export const UNRESOLVED_MODEL = 'unresolved';
 
 export interface EffortTrackerOptions {
   models: EndpointResolverOptions['models'];
-  registry: Pick<AgentRegistry, 'agent'>;
+  registry: Pick<AgentRegistry, 'agent' | 'ofRun'>;
   store: {
     save(effort: RunEffort): Promise<void>;
   };
@@ -31,9 +33,10 @@ export interface EffortTrackerOptions {
 export function createEffortTracker(options: EffortTrackerOptions) {
   return {
     async limits(args: RunLimitsArgs): Promise<RunLimits> {
-      const agent = await options.registry.agent(args.ownerId, args.agentSlug);
+      const reads = await registryFor(options.registry, args);
+      const agent = await reads.agent(args.ownerId, args.agentSlug);
       const resolved = await options.models
-        .resolveBaseUrl(args.ownerId, args.modelId, agent?.model?.endpointId ?? undefined)
+        .resolveBaseUrl(args.ownerId, args.modelId ?? reads.copied?.modelOf(args.agentSlug),agent?.model?.endpointId ?? undefined)
         .catch(ignore('a run whose model cannot be resolved is told why when it chooses one; until then its limits are those of its procedure'));
 
       if (!resolved) return { modelKey: UNRESOLVED_MODEL, modelLabel: 'no model', limits: { ...args.procedure.budget } };

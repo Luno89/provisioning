@@ -2,7 +2,7 @@ import { containing } from '../../platform/lib/test-matchers.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ActionProposal } from '../../engine/lib/action-proposals.js';
 import { createMonitoringTools, type MonitoringReading } from './handlers.js';
-import { APP_HEALTH, MONITORING_OVERVIEW, PROPOSE_ALERT } from './catalogue.js';
+import { APP_HEALTH, MONITORING_OVERVIEW, MONITORING_TOOLS, PROPOSE_ALERT } from './catalogue.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 
 const caller = { ownerId: 'me', conversationId: 'conv-1', runId: 'run-1' };
@@ -50,6 +50,12 @@ describe('the monitoring tools', () => {
     expect(saved[0]).toMatchObject({ kind: 'set_alert', params: { deploymentId: 'books', kind: 'down', threshold: '0', forMinutes: '5' }, conversationId: 'conv-1', status: 'proposed' });
     expect(await call(PROPOSE_ALERT, { app: 'Books', kind: 'down', why: 'again' })).toMatchObject({ ok: true, digest: containing('already proposed') });
     expect(saved).toHaveLength(1);
+  });
+
+  it('say on the card and to the agent that a firing alert shows on Home, under Needs you', async () => {
+    await call(PROPOSE_ALERT, { app: 'Books', kind: 'down', why: 'they asked' });
+    expect(saved[0]?.detail[1]).toBe('When it fires you get a notice in the project\'s channel (or this conversation) and it shows on Home, under Needs you.');
+    expect(MONITORING_TOOLS.find((tool) => tool.name === PROPOSE_ALERT)?.guidance).toContain('and on Home, under Needs you.');
   });
 
   it('take a threshold sent as text, and refuse one out of range before asking the cluster', async () => {

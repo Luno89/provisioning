@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { JoinProject } from './JoinProject'
 import * as accountsApi from '../api'
@@ -45,11 +45,28 @@ describe('joining a project at root, from the emailed link', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('tells whoever may join, signed in or not, that the one who invited them will see their sign-ins', async () => {
+    const said = 'ann@example.com will see when, and from which device and address, you sign in to their Koala. Each sign-in stays visible to them for a year, also after you leave.'
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue(ANN_INVITES_BO)
+    renderJoin()
+    expect(await screen.findByText(said)).toBeInTheDocument()
+    cleanup()
+    renderJoin({ user: BO })
+    expect(await screen.findByText(said)).toBeInTheDocument()
+    cleanup()
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue({ ...ANN_INVITES_BO, state: 'expired' })
+    renderJoin()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByText(said)).toBeNull()
+  })
+
   it('names the project and who invited them, and to someone signed out offers to sign in or make their account, keeping the invite for after', async () => {
     vi.mocked(accountsApi.getInvitation).mockResolvedValue(ANN_INVITES_BO)
     const { onSignIn } = renderJoin()
-    expect(await screen.findByText('Join Shop')).toBeDefined()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Join Shop' })).toBeDefined()
+    expect(screen.getByRole('img', { name: /^Koala/ })).toBeInTheDocument()
     expect(screen.getByText('ann@example.com invited bo@example.com to work on it with them.')).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Sign in or make your account' }).className).toContain('bg-[var(--leaf-stem)]')
     fireEvent.click(screen.getByRole('button', { name: 'Sign in or make your account' }))
     expect(onSignIn).toHaveBeenCalled()
     expect(pendingJoin()).toEqual({ code: 'abc', email: 'bo@example.com' })

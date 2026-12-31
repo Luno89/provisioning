@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
-import { clusterKeys, deployApp, deployPayloadOf, deploymentKeys, EMPTY_WIZARD_DATA, listClusters, listDeployments } from '../../infrastructure'
+import { deployApp, deployPayloadOf, deploymentKeys, EMPTY_WIZARD_DATA, listDeployments, openNewApp } from '../../apps'
+import { clusterKeys, listClusters } from '../../infrastructure'
 import { useShellStore } from '../../platform'
 import { errorMessage } from '../../../api/client'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
@@ -15,10 +16,10 @@ const quiet = 'rounded-md border border-[var(--bark-600)] px-2.5 py-1 text-[11px
 const gib = (bytes: number): string => `${(bytes / 2 ** 30).toFixed(1)} GB`
 const SERVING = ['deploying', 'running', 'unhealthy']
 
-export function RunModel() {
+export function RunModel({ machine = '' }: { machine?: string }) {
   const qc = useQueryClient()
   const openAppDeploy = useShellStore((s) => s.openAppDeploy)
-  const [clusterId, setClusterId] = useState('')
+  const [clusterId, setClusterId] = useState(machine)
   const [vendor, setVendor] = useState<LocalGpuVendor | undefined>(undefined)
   const [query, setQuery] = useState('')
 
@@ -50,7 +51,8 @@ export function RunModel() {
       const preset = presetForCandidate(candidate, cluster.id, chosenVendor, name)
       if (needsVariant(candidate.engine)) {
         openAppDeploy(preset)
-        return `Koala picked ${engineLabel(candidate.engine)} for ${localRunName(candidate.repo)} — finish it in the deploy wizard.`
+        openNewApp(preset.appType)
+        return `Koala picked ${engineLabel(candidate.engine)} for ${localRunName(candidate.repo)} — finish setting it up on the page that opened.`
       }
       const asked = await deployApp<{ state: 'running' | 'waiting'; message: string }>(deployPayloadOf({ ...EMPTY_WIZARD_DATA, ...preset } as never))
       return asked.state === 'waiting' ? `${name}: ${asked.message}` : `${name} is deploying on ${cluster.name}.`
@@ -62,14 +64,10 @@ export function RunModel() {
   })
 
   return (
-    <section className="space-y-3 rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/40 p-4">
-      <div>
-        <h3 className="text-[13px] font-semibold text-slate-100">Run a model</h3>
-        <p className="text-[11px] text-slate-400">Pick a machine and a model. Koala picks how to serve it for that machine&apos;s GPU — you only choose the variant when a format needs one.</p>
-      </div>
+    <section aria-label="Run a model" className="space-y-3">
       {clustersUnread && <ReadFailed unread={clustersUnread} />}
       {clusters.length === 0 && !nothingRead(clustersUnread) && (
-        <p className="text-[11px] text-amber-300/90">No machine reports a GPU yet. Join a machine under My Machines; once its agent reports a GPU, it appears here.</p>
+        <p className="text-[11px] text-amber-300/90">No machine reports a GPU yet. Join a machine under Machines; once its agent reports a GPU, it appears here.</p>
       )}
       {clusters.length > 0 && (
         <>

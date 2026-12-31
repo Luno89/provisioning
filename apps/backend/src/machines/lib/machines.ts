@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import path from 'path';
 import { machineAgentProblem, type MachineAgent, type MachineAgentState, type ManualMachineAgent } from '@koala/engine-core';
 import { JOIN_LAST_STAGE, type MachineJoinView } from '@koala/engine-core/machine-join';
 import type { MachineProgress } from '@koala/engine-core/machine-progress';
@@ -57,7 +58,7 @@ export const newMachineCode = (): string => commandSafeCode(24);
 
 export const machineCommand = (url: string, code: string): string => `curl -fsSL ${url}/machine.sh | sh -s -- ${code}`;
 
-const STATES: readonly MachineAgentState[] = ['checking', 'ready', 'needs-adapter', 'not-answering'];
+const STATES: readonly MachineAgentState[] = ['checking', 'ready', 'needs-adapter', 'not-answering', 'refused'];
 const AGENT_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const LIMIT = 300;
 
@@ -114,17 +115,66 @@ export function machineAgentsFrom(raw: unknown): MachineAgent[] {
   });
 }
 
+export interface HomeReach {
+  hidden: string[];
+  writable: string[];
+}
+
+const MOST_HIDDEN = 100;
+const LONGEST_FOLDER = 500;
+const MOST_PLACES_SAID = 500;
+const LONGEST_PLACE_SAID = 600;
+const PROGRAMS_NEED = ['/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64'];
+const PROGRAMS_NEED_ALL_OF = ['/dev', '/etc', '/proc'];
+const WHOLE_FOLDER = /^(~|~\/[^\0\r\n]*|\/[^\0\r\n]*)$/;
+
+const tidyFolder = (folder: string): string => path.posix.normalize(folder.trim()).replace(/(.)\/$/, '$1');
+
+const everyProgramNeeds = (folder: string): boolean =>
+  folder === '/' || folder === '/usr' || PROGRAMS_NEED.includes(folder) || PROGRAMS_NEED_ALL_OF.some((kept) => folder === kept || folder.startsWith(`${kept}/`));
+
+export function hiddenFoldersProblem(raw: unknown): string | null {
+  if (!Array.isArray(raw)) return 'send the hidden folders as a list';
+  if (raw.length > MOST_HIDDEN) return `at most ${MOST_HIDDEN} folders can be hidden`;
+  for (const folder of raw as unknown[]) {
+    if (typeof folder !== 'string' || !folder.trim()) return 'each hidden folder is a path, like ~/clients';
+    if (folder.trim().length > LONGEST_FOLDER) return `a hidden folder's path is at most ${LONGEST_FOLDER} characters`;
+    if (!WHOLE_FOLDER.test(tidyFolder(folder))) return `write ${JSON.stringify(folder.trim())} as a full path, like ~/clients or /data/clients`;
+    if (everyProgramNeeds(tidyFolder(folder))) return `${tidyFolder(folder)} cannot be hidden: every program on the machine needs it`;
+  }
+  return null;
+}
+
+export const hiddenFoldersOf = (folders: readonly string[]): string[] => [...new Set(folders.map(tidyFolder))];
+
+function homeReachFrom(raw: unknown): HomeReach | undefined {
+  const { hidden, writable } = (raw && typeof raw === 'object' ? raw : {}) as { hidden?: unknown; writable?: unknown };
+  if (!Array.isArray(hidden) || !Array.isArray(writable)) return undefined;
+  const places = (said: unknown[]): string[] => said.slice(0, MOST_PLACES_SAID).flatMap((place) => short(place, LONGEST_PLACE_SAID) ?? []);
+  return { hidden: places(hidden), writable: places(writable) };
+}
+
 export interface MachineAgentsReport {
   agents: MachineAgent[];
   notSetUp?: string;
+  confined?: true;
+  reach?: HomeReach;
+  refused?: string;
 }
 
-export function machineAgentsReportFrom(raw: unknown): MachineAgentsReport | { refused: string } {
-  if (!raw || typeof raw !== 'object') return { refused: 'it sent no report' };
-  const report = raw as { agents?: unknown; notSetUp?: unknown };
-  if (!Array.isArray(report.agents)) return { refused: 'its report names its agents in no list' };
+export function machineAgentsReportFrom(raw: unknown): MachineAgentsReport | { unreadable: string } {
+  if (!raw || typeof raw !== 'object') return { unreadable: 'it sent no report' };
+  const report = raw as { agents?: unknown; notSetUp?: unknown; confined?: unknown; refused?: unknown; reach?: unknown };
+  if (!Array.isArray(report.agents)) return { unreadable: 'its report names its agents in no list' };
   const notSetUp = short(report.notSetUp, 1000);
-  return { agents: machineAgentsFrom(report.agents), ...(notSetUp ? { notSetUp } : {}) };
+  const refused = short(report.refused, 1000);
+  const reach = homeReachFrom(report.reach);
+  return {
+    agents: machineAgentsFrom(report.agents),
+    ...(notSetUp ? { notSetUp } : {}),
+    ...(refused ? { refused } : {}),
+    ...(report.confined === true && !refused ? { confined: true as const, ...(reach ? { reach } : {}) } : {}),
+  };
 }
 
 export function manualAgentsProblem(raw: unknown): string | null {
@@ -138,6 +188,7 @@ export function manualAgentsProblem(raw: unknown): string | null {
     if (typeof entry.command !== 'string' || !entry.command.trim()) return `${entry.id} needs the command that starts it`;
     if (entry.args !== undefined && (!Array.isArray(entry.args) || entry.args.some((arg) => typeof arg !== 'string'))) return `${entry.id}'s arguments must be words`;
     if (entry.title !== undefined && typeof entry.title !== 'string') return `${entry.id}'s title must be text`;
+    if (entry.signInFolder !== undefined && typeof entry.signInFolder !== 'string') return `${entry.id}'s sign-in folder must be text`;
   }
   return null;
 }
@@ -149,6 +200,7 @@ export function manualAgentsOf(raw: unknown): ManualMachineAgent[] {
     ...(entry.title?.trim() ? { title: entry.title.trim() } : {}),
     command: entry.command.trim(),
     args: entry.args ?? [],
+    ...(entry.signInFolder?.trim() ? { signInFolder: entry.signInFolder.trim() } : {}),
   }));
 }
 
@@ -175,7 +227,7 @@ export function agentSignInProblem(machine: Pick<ChosenMachine, 'name' | 'agents
 }
 
 export function machineChoiceProblem(machine: ChosenMachine | undefined, agent: string, opts: { waitsToConnect?: boolean; model?: string | undefined } = {}): string | undefined {
-  if (!machine) return 'that machine is not one of yours any more; pick another on My Machines or in the model list';
+  if (!machine) return 'that machine is not one of yours any more; pick another on Machines or in the model list';
   const found = machine.agents.find((candidate) => candidate.id === agent);
   if (!found) return `${machine.name} has no agent called ${agent}`;
   const problem = found.state === 'checking' ? undefined : machineAgentProblem(found, machine.name, Boolean(machine.agentSignIns[agent]));

@@ -1,9 +1,8 @@
-import { passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
+import { ScopeError } from '@koala/engine-core';
 import { ignore } from '@koala/engine-core/failures';
-import { nodeStreams } from '@koala/engine-core/node-processes';
-import { ProcessNotStarted, type Followed, type Streams } from '@koala/engine-core/processes';
+import { ProcessNotStarted, type Followed } from '@koala/engine-core/processes';
 import type { AgentSignInMethod } from '@koala/engine-core/external-agent';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable, Writable } from 'node:stream';
 import {
@@ -11,6 +10,9 @@ import {
   type McpServer, type PermissionOptionKind, type RequestPermissionResponse, type SessionConfigOption, type StopReason,
 } from '@agentclientprotocol/sdk';
 import { AgentEvents, type AgentEvent, type ToolState } from './acp-events.js';
+import { agentEnv, signInReach } from './agent-reach.js';
+import { confined, type Confined } from './confinement.js';
+import { containedPath, notHidden, readContained, writeContained } from './workspace-path.js';
 
 export const STDERR_LINES = 40;
 export const CLOSE_GRACE_MS = 3000;
@@ -21,6 +23,13 @@ export interface AcpLaunch {
   args: string[];
   env?: Record<string, string> | undefined;
   signIn?: string | undefined;
+  signInFolder?: string | undefined;
+  hides?: readonly string[] | undefined;
+}
+
+export interface AgentStart {
+  agent?: string | undefined;
+  confined?: Confined | undefined;
 }
 
 export interface AgentIdentity {
@@ -57,14 +66,13 @@ export function modelsOf(options: readonly SessionConfigOption[] | null | undefi
 export const modelName = (models: AgentModels | undefined): string | undefined =>
   models ? models.available.find((entry) => entry.id === models.current)?.name ?? models.current : undefined;
 
-export interface AcpSessionOptions {
+export interface AcpSessionOptions extends AgentStart {
   launch: AcpLaunch;
   cwd: string;
   mcpServers?: McpServer[] | undefined;
   resume?: string | undefined;
   onEvent: (event: AgentEvent) => void;
   onPermission: (ask: PermissionAsk) => Promise<PermissionAnswer>;
-  streams?: Streams | undefined;
   signal?: AbortSignal | undefined;
 }
 
@@ -82,15 +90,6 @@ export interface AcpSession {
   kill(): Promise<void>;
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
-
-export const AGENT_SIGN_IN = [
-  'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR',
-  'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME',
-  'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS',
-  'GOOSE_PROVIDER', 'GOOSE_MODEL',
-] as const;
-
-const agentEnv = (launch: AcpLaunch): Record<string, string> => ({ ...passedOn([...PERSON_SESSION, ...AGENT_SIGN_IN]), ...launch.env });
 
 export class AcpSessionError extends Error {
   constructor(message: string, readonly stderr: string) {
@@ -179,12 +178,32 @@ async function signIn(connection: ClientSideConnection, launch: AcpLaunch, child
   }
 }
 
-function startAgent(streams: Streams, launch: AcpLaunch, cwd: string): AgentChild {
+function openToAgent(real: string, wanted: string, hides: readonly string[]): string {
+  try {
+    return notHidden(real, wanted, hides);
+  } catch (err) {
+    throw RequestError.invalidParams({ path: wanted }, (err as Error).message);
+  }
+}
+
+async function heldInside<T>({ cwd, launch }: Pick<AcpSessionOptions, 'cwd' | 'launch'>, wanted: string, use: (real: string) => Promise<T>): Promise<T> {
+  const refused = (): Error => RequestError.invalidParams({ path: wanted }, `${wanted} is outside the session's folder`);
+  const inside = insideRoot(cwd, wanted);
+  if (!inside) throw refused();
+  try {
+    return await use(openToAgent(await containedPath(cwd, inside, wanted), wanted, launch.hides ?? []));
+  } catch (err) {
+    throw err instanceof ScopeError ? refused() : err;
+  }
+}
+
+function startAgent(launch: AcpLaunch, cwd: string, { agent, confined: confining = confined }: AgentStart): AgentChild {
+  const streams = confining({ workspace: cwd, keeps: signInReach(agent, launch, process.env, os.homedir()), hides: launch.hides ?? [] });
   const toAgent = new PassThrough();
   const fromAgent = new Readable({ read: () => undefined });
   const stderr: string[] = [];
   const listeners = new Set<(said: string) => void>();
-  const running = streams.start({ command: launch.command, args: launch.args, cwd, env: agentEnv(launch) }, {
+  const running = streams.start({ command: launch.command, args: launch.args, cwd, env: agentEnv(agent, launch) }, {
     input: toAgent,
     heard: {
       stdout: (chunk) => { fromAgent.push(Buffer.from(chunk, 'utf8')); },
@@ -229,7 +248,7 @@ function startAgent(streams: Streams, launch: AcpLaunch, cwd: string): AgentChil
 }
 
 export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSession> {
-  const child = startAgent(options.streams ?? nodeStreams, options.launch, options.cwd);
+  const child = startAgent(options.launch, options.cwd, options);
   const { stderr, exited, spawnFailed, stream, stop, kill } = child;
   const endedEarly = exited.then(({ code, signal }) => {
     throw new AcpSessionError(`${options.launch.command} exited (${signal ?? code}) before the session opened`, stderr.join('\n'));
@@ -267,15 +286,10 @@ export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSes
       });
     },
     async readTextFile({ path: wanted, line, limit }) {
-      const inside = insideRoot(options.cwd, wanted);
-      if (!inside) throw RequestError.invalidParams({ path: wanted }, `${wanted} is outside the session's folder`);
-      return { content: sliceLines(await readFile(inside, 'utf8'), line, limit) };
+      return { content: sliceLines(await heldInside(options, wanted, readContained), line, limit) };
     },
     async writeTextFile({ path: wanted, content }) {
-      const inside = insideRoot(options.cwd, wanted);
-      if (!inside) throw RequestError.invalidParams({ path: wanted }, `${wanted} is outside the session's folder`);
-      await mkdir(path.dirname(inside), { recursive: true });
-      await writeFile(inside, content, 'utf8');
+      await heldInside(options, wanted, (real) => writeContained(real, content));
       return {};
     },
   }), stream);
@@ -375,8 +389,8 @@ export interface AcpProbe {
   noSession?: string | undefined;
 }
 
-export async function probeAcp(launch: AcpLaunch, cwd: string, streams: Streams = nodeStreams): Promise<AcpProbe> {
-  const child = startAgent(streams, launch, cwd);
+export async function probeAcp(launch: AcpLaunch, cwd: string, start: AgentStart = {}): Promise<AcpProbe> {
+  const child = startAgent(launch, cwd, start);
   const { stderr, exited, spawnFailed, stream, stop } = child;
   const endedEarly = exited.then(({ code, signal }) => {
     throw new AcpSessionError(`${launch.command} exited (${signal ?? code}) without answering as an ACP agent`, stderr.join('\n'));

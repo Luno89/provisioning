@@ -5,7 +5,7 @@ import type { Tree } from '../lib/trees.js';
 
 export interface ProjectChannelDeps {
   conversation: (ownerId: string, id: string) => Promise<Conversation | undefined>;
-  save: (conversation: Conversation) => Promise<void>;
+  save: (conversation: Conversation) => Promise<boolean>;
   bind: (ownerId: string, conversationId: string, binding: { treeId: string; projectId?: string | undefined }) => Promise<boolean>;
   trees: () => Promise<Tree[]>;
   saveProjectInfo: (project: Partial<ProjectMetadata> & { id: string }) => Promise<unknown>;
@@ -38,7 +38,7 @@ export class ProjectChannelService {
       createdAt: at,
       updatedAt: at,
     };
-    await this.deps.save(channel);
+    if (!(await this.deps.save(channel))) return this.ensure(project);
     if (!project.channelId) await this.deps.saveProjectInfo({ id: project.id, channelId: id });
     return channel;
   }

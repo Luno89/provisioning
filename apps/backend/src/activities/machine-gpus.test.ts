@@ -86,7 +86,7 @@ describe('readying the GPUs a machine reports, as Koala sets it up', () => {
   it('fails with what to do when k3s there has no NVIDIA runtime for the plugin', async () => {
     machine([node(0), plugin(1, 1, 0), pluginPod({ phase: 'Pending' })], [node(0), plugin(1, 1, 0), pluginPod({ phase: 'Pending' }), { kind: 'Event', metadata: { name: 'x.1', namespace: 'kube-system' }, reason: 'FailedCreatePodSandBox', message: 'failed to get sandbox runtime: no runtime for "nvidia" is configured' }]);
     await expect(ready([nvidia(1)]))
-      .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: failed to get sandbox runtime: no runtime for "nvidia" is configured\. Run the command from My Machines again on it, .*restart k3s there once it is installed, then set desk up again\.$/);
+      .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: failed to get sandbox runtime: no runtime for "nvidia" is configured\. Run the command from Machines again on it, .*restart k3s there once it is installed, then set desk up again\.$/);
   });
 
   it('fails with what to do once the plugin\'s pod has crashed on three tries, and watches only the nodes, the plugin, its pods and their events', async () => {
@@ -289,7 +289,7 @@ describe('a deploy checking the GPUs it asks for are advertised', () => {
   it('fails with what to do when the plugin still is not there after the setup', async () => {
     const provisioner = setup({ state: 'up' });
     await expect(VerifyGpuRuntimeActivity(DEPLOY, { access, provisioner }))
-      .rejects.toThrow('the NVIDIA device plugin is not on desk though Koala has set desk up: desk does not report the NVIDIA GPUs this deploy asks for. Check what My Machines shows of desk, then deploy again.');
+      .rejects.toThrow('the NVIDIA device plugin is not on desk though Koala has set desk up: desk does not report the NVIDIA GPUs this deploy asks for. Check what Machines shows of desk, then deploy again.');
   });
 
   it('says to deploy again once a plugin that crashes after the setup is fixed', async () => {

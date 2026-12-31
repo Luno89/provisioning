@@ -7,14 +7,17 @@ import type { Watching } from '../../platform/lib/change-streams.js';
 import type { AuthoredExtension } from '../lib/authored-extensions.js';
 import { withoutUnkeptAttachments } from '../lib/attachments.js';
 import type { AutoModeSettings } from '../lib/auto-mode.js';
-import type { Conversation, ConversationMessage } from '../lib/conversations.js';
+import { changedMessage, closeTurn, type Conversation, type ConversationAdditions, type ConversationMessage, type ConversationPicks, type MessageChange, openTurn, type TurnClosing, type TurnOpening } from '../lib/conversations.js';
+import type { DefinitionHead, DefinitionKind, DefinitionVersion, KeptContents, NewDefinitionVersion } from '../lib/definition-versions.js';
 import type { ExtensionSettings } from '../lib/extension-settings.js';
 import type { McpServerRecord } from '../lib/mcp-servers.js';
 import type { McpToolHint } from '../lib/mcp-tool-hints.js';
 import { PRINTS_KEPT, type PoisoningSignal, type ReadsPart, type RunReads, type SignalState } from '../lib/poisoning.js';
 import { type ProcedureSource, procedureKey } from '../lib/procedure-source.js';
 import type { PublishedWorkspace } from '../lib/published-workspace.js';
+import type { CopyOfRun } from '../lib/run-copy.js';
 import type { Handover, HeldRunToken, RunGrant } from '../lib/run-grants.js';
+import { type RoomMark, type RoomRead, roomReadId } from '../lib/room-reads.js';
 import { type StoredNodeTrace, runTraceKey } from '../lib/run-traces.js';
 import { MARK_MESSAGE_CHARS, type RunMark, type TurnLogEntry, type TurnPlace } from '../lib/turn-log.js';
 import type { WorkspaceImageSpec } from '../lib/workspace-image-seeds.js';
@@ -130,13 +133,18 @@ export class MemoryEngineStore implements EngineStore {
   private readonly autoModeSettings: Rows<AutoModeSettings>;
   private readonly conversations: Rows<Conversation>;
   private readonly enginePersonas: Rows<EnginePersona>;
+  private readonly definitionContents: Rows<KeptContents>;
+  private readonly definitionHeads: Rows<DefinitionHead>;
+  private readonly definitionVersions: Rows<DefinitionVersion>;
   private readonly engineTools: Rows<EngineTool>;
   private readonly extensionSettings: Rows<ExtensionSettings>;
   private readonly mcpRequests: Rows<McpRequest>;
   private readonly mcpServers: Rows<McpServerRecord>;
   private readonly procedures: Rows<ProcedureSource>;
   private readonly publishedWorkspaces: Rows<PublishedWorkspace>;
+  private readonly roomReads: Rows<RoomRead>;
   private readonly runEffort: Rows<RunEffort>;
+  private readonly runCopies: Rows<CopyOfRun>;
   private readonly runGrants: Rows<RunGrant>;
   private readonly runTokens = new Map<string, Map<string, HeldRunToken>>();
   private readonly runEndings: Rows<RunEnding>;
@@ -154,13 +162,18 @@ export class MemoryEngineStore implements EngineStore {
     this.authoredExtensions = new Rows(collectionIn<AuthoredExtension>(collections, 'authoredExtensions'));
     this.autoModeSettings = new Rows(collectionIn<AutoModeSettings>(collections, 'autoModeSettings'));
     this.enginePersonas = new Rows(collectionIn<EnginePersona>(collections, 'enginePersonas'));
+    this.definitionContents = new Rows(collectionIn<KeptContents>(collections, 'definitionContents'));
+    this.definitionHeads = new Rows(collectionIn<DefinitionHead>(collections, 'definitionHeads'));
+    this.definitionVersions = new Rows(collectionIn<DefinitionVersion>(collections, 'definitionVersions'));
     this.engineTools = new Rows(collectionIn<EngineTool>(collections, 'engineTools'));
     this.extensionSettings = new Rows(collectionIn<ExtensionSettings>(collections, 'extensionSettings'));
     this.mcpRequests = new Rows(collectionIn<McpRequest>(collections, 'mcpRequests'));
     this.mcpServers = new Rows(collectionIn<McpServerRecord>(collections, 'mcpServers'));
     this.procedures = new Rows(collectionIn<ProcedureSource>(collections, 'procedures'));
     this.publishedWorkspaces = new Rows(collectionIn<PublishedWorkspace>(collections, 'publishedWorkspaces'));
+    this.roomReads = new Rows(collectionIn<RoomRead>(collections, 'roomReads'));
     this.runEffort = new Rows(collectionIn<RunEffort>(collections, 'engineRunEffort'));
+    this.runCopies = new Rows(collectionIn<CopyOfRun>(collections, 'engineRunCopies'));
     this.runGrants = new Rows(collectionIn<RunGrant>(collections, 'runGrants'));
     this.runEndings = new Rows(collectionIn<RunEnding>(collections, 'runEndings'));
     this.runReads = new Rows(collectionIn<StoredReads>(collections, 'runReads'));
@@ -178,8 +191,60 @@ export class MemoryEngineStore implements EngineStore {
 
   async ensureIndexes(): Promise<void> {}
 
+  private readonly versionWatchers = new Set<(version: DefinitionVersion) => void>();
+
+  async addDefinitionVersion(version: NewDefinitionVersion, replaces: number): Promise<DefinitionVersion> {
+    const { ownerId, kind, id, name, at } = version;
+    const key = `${ownerId}:${kind}:${id}`;
+    const last = Math.max(this.definitionHeads.get(key)?.last ?? 0, replaces) + 1;
+    this.definitionHeads.put(key, { ownerId, kind, id, last, name, at });
+    const added: DefinitionVersion = { ...version, number: last };
+    this.definitionVersions.put(`${key}:${last}`, added);
+    for (const watcher of this.versionWatchers) queueMicrotask(() => watcher(copied(added)));
+    return copied(added);
+  }
+
+  async getDefinitionVersions(ownerId: string, kind: DefinitionKind, id: string): Promise<DefinitionVersion[]> {
+    return sorted(this.definitionVersions.all().filter((version) => version.ownerId === ownerId && version.kind === kind && version.id === id), [(version) => version.number, -1]);
+  }
+
+  async getDefinitionHeads(ownerId: string, kind: DefinitionKind): Promise<DefinitionHead[]> {
+    return this.definitionHeads.all().filter((head) => head.ownerId === ownerId && head.kind === kind);
+  }
+
+  async keepDefinitionContents(contents: KeptContents): Promise<void> {
+    const key = `${contents.ownerId}:${contents.name}`;
+    if (!this.definitionContents.has(key)) this.definitionContents.put(key, contents);
+  }
+
+  async getDefinitionContents(ownerId: string, name: string): Promise<KeptContents | undefined> {
+    return this.definitionContents.get(`${ownerId}:${name}`);
+  }
+
+  async keepAllDefinitionContents(contents: readonly KeptContents[]): Promise<void> {
+    for (const one of contents) await this.keepDefinitionContents(one);
+  }
+
+  async getDefinitionContentsNamed(ownerId: string, names: readonly string[]): Promise<KeptContents[]> {
+    return [...new Set(names)].flatMap((name) => this.definitionContents.get(`${ownerId}:${name}`) ?? []);
+  }
+
+  watchDefinitionVersions(on: (version: DefinitionVersion) => void): Watching {
+    this.versionWatchers.add(on);
+    return { ready: Promise.resolve(), close: async () => { this.versionWatchers.delete(on); } };
+  }
+
   async saveRunGrant(grant: RunGrant): Promise<void> {
-    this.runGrants.put(grant.id, grant);
+    this.runGrants.put(grant.id, { ...grant, ...(this.runGrants.get(grant.id)?.aboutBuilds ? { aboutBuilds: true } : {}) });
+  }
+
+  async markTurnAboutBuilds(turnId: string): Promise<void> {
+    const grant = await this.getRunGrantOfRun(turnId);
+    if (grant) this.runGrants.put(grant.id, { ...grant, aboutBuilds: true });
+  }
+
+  async turnAboutBuilds(turnId: string): Promise<boolean> {
+    return (await this.getRunGrantOfRun(turnId))?.aboutBuilds === true;
   }
 
   async swapRunGrantToken(grantId: string, token: HeldRunToken, fromTurn: number): Promise<boolean> {
@@ -351,6 +416,14 @@ export class MemoryEngineStore implements EngineStore {
     return this.conversations.change(conversationId, (current) => ({ ...current, messages: [...(current.messages ?? []), message], updatedAt: message.at }));
   }
 
+  async changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean> {
+    const found = this.conversations.get(conversationId)?.messages.find((message) => message.id === messageId);
+    if (!found) return false;
+    const next = changedMessage(found, change);
+    if ('status' in next || next === found) return false;
+    return this.changeOwnConversation(ownerId, conversationId, (conversation) => ({ ...conversation, messages: conversation.messages.map((message) => (message.id === messageId ? next : message)) }));
+  }
+
   async turnPlace(turnId: string): Promise<TurnPlace | undefined> {
     const grant = this.runGrants.all().find((held) => held.runId === turnId);
     if (!grant) return undefined;
@@ -361,10 +434,10 @@ export class MemoryEngineStore implements EngineStore {
   }
 
   async whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined> {
-    const turn = this.turnRows.find((entry) => entry.turnId === runId || (entry.events ?? []).some((event) => event.runId === runId));
-    if (!turn) return undefined;
-    const grant = this.runGrants.all().find((held) => held.runId === turn.turnId && held.ownerId === turn.ownerId);
-    return grant ? { ownerId: turn.ownerId, askerId: grant.personId } : undefined;
+    const turn = this.turnRows.find((entry) => (entry.events ?? []).some((event) => event.runId === runId));
+    const grants = this.runGrants.all();
+    const grant = grants.find((held) => held.runId === runId) ?? grants.find((held) => held.runId === turn?.turnId && held.ownerId === turn.ownerId);
+    return grant ? { ownerId: grant.ownerId, askerId: grant.personId } : undefined;
   }
 
   async runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined> {
@@ -375,14 +448,61 @@ export class MemoryEngineStore implements EngineStore {
     return { turnId: found.turnId, ...(agentId ? { agentId: agentId as string } : {}) };
   }
 
-  async saveConversation(conversation: Conversation): Promise<void> {
-    const existing = this.conversations.get(conversation.id);
-    if (existing && existing.ownerId !== conversation.ownerId) throw new Error('You have no conversation with that id.');
+  private heldOrFree(ownerId: string, id: string): Conversation | undefined {
+    const held = this.conversations.get(id);
+    if (held && held.ownerId !== ownerId) throw new Error('You have no conversation with that id.');
+    return held;
+  }
+
+  private async changedConversation(ownerId: string, id: string, change: (conversation: Conversation) => Conversation): Promise<Conversation | undefined> {
+    return this.changeOwnConversation(ownerId, id, change) ? this.conversations.get(id) : undefined;
+  }
+
+  async saveConversation(conversation: Conversation): Promise<boolean> {
+    if (this.heldOrFree(conversation.ownerId, conversation.id)) return false;
     this.conversations.put(conversation.id, conversation);
+    return true;
+  }
+
+  async openTurn(turn: TurnOpening): Promise<Conversation> {
+    const opened = openTurn(this.heldOrFree(turn.ownerId, turn.conversationId), turn);
+    this.conversations.put(opened.id, opened);
+    return opened;
+  }
+
+  async closeTurn({ ownerId, conversationId, runId, reply, now, ...kept }: TurnClosing): Promise<Conversation | undefined> {
+    const written = { ...reply, ...((await this.turnAboutBuilds(runId)) ? { aboutBuilds: true as const } : {}) };
+    return this.changedConversation(ownerId, conversationId, (conversation) => closeTurn(conversation, runId, written, now, kept));
+  }
+
+  async changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined> {
+    return this.changedConversation(ownerId, id, (conversation) => ({ ...conversation, ...picks }));
+  }
+
+  async addToConversation(ownerId: string, id: string, added: ConversationAdditions, at: string): Promise<Conversation | undefined> {
+    return this.changedConversation(ownerId, id, (conversation) => ({
+      ...conversation,
+      ...(added.mcpServers ? { mcpServers: withValues(conversation.mcpServers, added.mcpServers) } : {}),
+      ...(added.platformNamespaces ? { platformNamespaces: withValues(conversation.platformNamespaces, added.platformNamespaces) } : {}),
+      updatedAt: at,
+    }));
   }
 
   async deleteConversation(id: string): Promise<void> {
     this.conversations.delete(id);
+    this.roomReads.deleteWhere((read) => read.conversationId === id);
+  }
+
+  async markRoomRead(mark: RoomMark): Promise<RoomRead | undefined> {
+    const { personId, conversationId, through, at } = mark;
+    const id = roomReadId(mark);
+    const before = this.roomReads.get(id);
+    this.roomReads.put(id, { id, ownerId: personId, conversationId, through: Math.max(before?.through ?? 0, through), firstAt: before?.firstAt ?? at, seenAt: at });
+    return before;
+  }
+
+  async getRoomReads(personId: string): Promise<RoomRead[]> {
+    return this.roomReads.all().filter((read) => read.ownerId === personId);
   }
 
   async dropUnkeptAttachments(): Promise<number> {
@@ -422,6 +542,7 @@ export class MemoryEngineStore implements EngineStore {
     }
     return turns
       + moving(this.runTraces, (trace) => trace.runId)
+      + moving(this.runCopies, (copy) => copy.runId)
       + moving(this.runEffort, (effort) => effort.runId)
       + moving(this.runEndings, (ending) => ending.runId)
       + moving(this.runGrants, (grant) => grant.runId)
@@ -523,6 +644,14 @@ export class MemoryEngineStore implements EngineStore {
 
   async saveProcedure(source: ProcedureSource): Promise<void> {
     this.procedures.put(procedureKey(source.ownerId, source.id), source);
+  }
+
+  async saveCopyOfRun(copy: CopyOfRun): Promise<void> {
+    this.runCopies.put(copy.runId, copy);
+  }
+
+  async getCopyOfRun(ownerId: string, runId: string): Promise<CopyOfRun | undefined> {
+    return this.runCopies.all().find((copy) => copy.ownerId === ownerId && copy.runId === runId);
   }
 
   async saveRunTraces(traces: StoredNodeTrace[]): Promise<void> {

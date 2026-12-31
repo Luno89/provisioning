@@ -13,6 +13,7 @@ import {
 const CREDENTIAL_SALT = 'ianthe-credential-encryption-v1';
 const KEY_LENGTH = 32;
 const IV_LENGTH = 16;
+const TAG_LENGTH = 16;
 export const SEALED_VERSION = 'v2';
 
 export interface Keyring {
@@ -49,7 +50,7 @@ export function encryptValue(plaintext: string, key: SecretKey): string {
 }
 
 function open(secret: string, ivHex: string, authTagHex: string, ciphertext: string): string {
-  const decipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(secret), Buffer.from(ivHex, 'hex'));
+  const decipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(secret), Buffer.from(ivHex, 'hex'), { authTagLength: TAG_LENGTH });
   decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
   let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
   decrypted += decipher.final('utf8');

@@ -112,7 +112,7 @@ function ownerLabel(owner: string | undefined, me: string | undefined) {
   return owner;
 }
 
-export default function TemporalPanel() {
+export default function TemporalPanel({ onBack }: { onBack: () => void }) {
   const me = useShellStore((s) => s.user?.id);
   const [scope, setScope] = useState<WorkflowScope | undefined>(undefined);
   const [expandedWf, setExpandedWf] = useState<string | null>(null);
@@ -190,11 +190,11 @@ export default function TemporalPanel() {
 
   return (
     <section className="animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-6xl">
-      <header className="flex justify-between items-center mb-8">
+      <header className="flex justify-between items-center gap-4 mb-8 max-[760px]:flex-wrap">
         <div>
-          <a href="#/infrastructure/running" className="text-[11px] text-slate-500 hover:text-slate-300">← Running</a>
-          <h2 className="text-3xl font-bold">Temporal Workflows</h2>
-          <p className="text-slate-400">{showing === 'all' ? 'Every workflow on this platform, yours and everyone else\'s.' : 'The workflows started for you: your runs, deploys, machines and checks.'}</p>
+          <button type="button" onClick={onBack} aria-label="Back to Home" className="mb-1.5 cursor-pointer text-xs text-slate-400 underline underline-offset-2 hover:text-slate-200">‹ Home</button>
+          <h1 className="text-[22px] font-semibold leading-tight text-slate-100 max-[760px]:text-xl">Everything that ran</h1>
+          <p className="text-sm text-slate-400">{showing === 'all' ? 'Every workflow on this platform, yours and everyone else\'s.' : 'The workflows started for you: your runs, deploys, machines and checks.'}</p>
         </div>
         <div className="flex items-center gap-3">
           {canSeeAll && (

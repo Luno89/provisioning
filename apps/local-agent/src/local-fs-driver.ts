@@ -2,8 +2,6 @@ import fs from 'fs/promises';
 import path from 'path';
 import { passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
 import { execForModel } from '@koala/engine-core/model-exec';
-import { nodeStreams } from '@koala/engine-core/node-processes';
-import type { Streams } from '@koala/engine-core/processes';
 import {
   capabilitiesOf,
   scopedPath,
@@ -15,15 +13,17 @@ import {
   type ExecRequest,
   type ExecResult,
 } from '@koala/engine-core';
-import { containedPath, readContained, removablePath, writeContained } from './workspace-path.js';
+import { confined, type Confined } from './confinement.js';
+import { containedPath, holdsNoneHidden, notHidden, readContained, removablePath, writeContained } from './workspace-path.js';
 
 export interface LocalFsDriverOptions {
   rootDir: string;
   deviceId: string;
+  hides: () => Promise<readonly string[]>;
   scope?: EnvironmentScope | undefined;
   languages?: string[] | undefined;
   shell?: string | undefined;
-  streams?: Streams | undefined;
+  confined?: Confined | undefined;
 }
 
 export function createLocalFsDriver(options: LocalFsDriverOptions): EnvironmentDriver {
@@ -49,14 +49,14 @@ export function createLocalFsDriver(options: LocalFsDriverOptions): EnvironmentD
 
   const workingDir = (requested?: string): string => (requested ? absolute(requested) : workspace());
 
-  const contained = (requested: string): Promise<string> => containedPath(workspace(), absolute(requested), requested);
+  const contained = async (requested: string): Promise<string> => notHidden(await containedPath(workspace(), absolute(requested), requested), requested, await options.hides());
 
   return {
     handle: () => handle,
 
     async exec({ cwd, ...request }: ExecRequest): Promise<ExecResult> {
       return execForModel({
-        streams: options.streams ?? nodeStreams,
+        streams: (options.confined ?? confined)({ workspace: workspace(), within: path.resolve(options.rootDir), hides: await options.hides() }),
         shell: [options.shell ?? '/bin/bash', '-lc'],
         cwd: workingDir(cwd),
         env: passedOn(PERSON_SESSION),
@@ -79,7 +79,7 @@ export function createLocalFsDriver(options: LocalFsDriverOptions): EnvironmentD
     },
 
     async deleteFile(requested: string): Promise<void> {
-      await fs.rm(await removablePath(workspace(), absolute(requested), requested), { recursive: true, force: true });
+      await fs.rm(holdsNoneHidden(await removablePath(workspace(), absolute(requested), requested), requested, await options.hides()), { recursive: true, force: true });
     },
   };
 }

@@ -32,6 +32,8 @@ describe('forgetting a password', () => {
     fireEvent.change(screen.getByPlaceholderText('you@example.com'), { target: { value: 'ann@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
     expect(screen.getByLabelText('Email address')).toHaveValue('ann@example.com')
+    expect(screen.getAllByRole('heading').map((heading) => [heading.tagName, heading.textContent])).toEqual([['H1', 'Reset your password']])
+    expect(screen.getByRole('button', { name: /email me a code/i }).className).toContain('bg-[var(--leaf-stem)]')
     fireEvent.click(screen.getByRole('button', { name: /email me a code/i }))
     expect(await screen.findByText(/If ann@example.com has an account, we sent it a six-digit code/)).toBeInTheDocument()
     expect(accountApi.forgotPassword).toHaveBeenCalledWith('ann@example.com')

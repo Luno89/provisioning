@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+import { CONTACTS_NOBODY } from '../packages/cdktf-infra/lib/contacts-nobody.js';
 import { PALWORLD_SCHEMA } from '../apps/backend/src/infrastructure/lib/palworld-settings.js';
 import { resolveAppSettings } from '../apps/backend/src/infrastructure/lib/app-settings-schema.js';
 
@@ -33,6 +34,7 @@ function main() {
     stdio: 'pipe',
     env: {
       ...process.env,
+      ...CONTACTS_NOBODY,
       PATH: `${path.join(ROOT, 'bin')}:${process.env.PATH}`,
       STACK_TYPE: 'app',
       APP_TYPE: 'palworld',

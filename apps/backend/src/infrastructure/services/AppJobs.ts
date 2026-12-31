@@ -69,8 +69,8 @@ export class AppJobs {
 
   async ask(dep: DeploymentMetadata, action: AppJobAction, given: Asked & { handed?: HandOver | undefined } = {}): Promise<AppJobOutcome> {
     if (dep.asked?.action === action) {
-      const { refused: _refused, waiting: _waiting, ...kept } = dep.asked;
-      const again: AppJobAsk = { ...kept, ...whatWasAsked(given) };
+      const { refused: _refused, waiting: _waiting, signInOnly: onlySignInKept, ...kept } = dep.asked;
+      const again: AppJobAsk = { ...kept, ...whatWasAsked({ ...given, signInOnly: onlySignInKept && given.signInOnly }) };
       return this.again({ ...dep, asked: again }, again, given.handed);
     }
     if (dep.asked?.refused) return this.ask(withoutAsk(dep), action, given);

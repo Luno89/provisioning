@@ -1,7 +1,7 @@
 import { alreadyThere } from './file-room.js';
 import { cleanPath, SEARCH_LIMIT, type FileEntry } from './file-places.js';
 
-export const STORED_SCOPE_KINDS = ['project', 'person', 'conversation', 'run'] as const;
+export const STORED_SCOPE_KINDS = ['project', 'person', 'conversation', 'run', 'design', 'gifs'] as const;
 export type StoredScopeKind = typeof STORED_SCOPE_KINDS[number];
 
 export interface StoredScope {

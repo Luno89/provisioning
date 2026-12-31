@@ -1,19 +1,22 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { GitBranch, Plus, Loader2 } from 'lucide-react'
+import { GitBranch, Loader2 } from 'lucide-react'
+import { Button } from '../../../shared/components/Button'
 import { listTrees, groveKeys } from '../api/grove.js'
 import { listProjects, projectKeys } from '../api/projects.js'
 import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '../../machines'
-import { joinProjectRows, type ProjectListTree, type ProjectListProject } from '../shared.js'
+import { joinProjectRows, type ProjectListTree, type ProjectListProject, type ProjectRow } from '../shared.js'
+import { AloneList } from './Alone/AloneList'
 import { ProjectCard } from './ProjectCard.js'
+import { useTalk } from '../hooks/useTalk.js'
 import { useWorkSource } from '../lib/work-source.js'
+import { placeIdOfTree } from '../lib/project-place.js'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread.js'
 import ReadFailed from '../../../shared/components/ReadFailed.js'
 
-export function ProjectList({ onOpenTree, onOpenProject, making }: {
-  onOpenTree: (treeId: string) => void
-  onOpenProject: (projectId: string) => void
-  making?: { onNewTree: () => void; onNewProject: () => void }
+export function ProjectList({ onOpen, onNew }: {
+  onOpen: (id: string) => void
+  onNew?: (() => void) | undefined
 }) {
   const owners = useWorkSource().can('see-owners-records')
   const treesRead = useQuery<ProjectListTree[]>({
@@ -31,11 +34,16 @@ export function ProjectList({ onOpenTree, onOpenProject, making }: {
     enabled: owners,
   })
   const localAgents = machinesRead.data ?? []
-  const machinesUnread = unreadOf({ machines: machinesRead })
+  const talk = useTalk()
+  const machinesUnread =unreadOf({ machines: machinesRead })
 
   const rows = useMemo(() => joinProjectRows(treesRead.data ?? [], projectsRead.data ?? []), [treesRead.data, projectsRead.data])
   const unread = unreadOf({ trees: treesRead, projects: projectsRead })
   const isLoading = treesRead.isLoading || projectsRead.isLoading
+  const alone = rows.flatMap((row) => (row.tree && !row.project ? [row.tree] : []))
+  const card = (row: ProjectRow) => (
+    <ProjectCard key={row.id} row={row} localAgents={localAgents} talk={talk.of(row.project?.id)} onOpen={() => onOpen(row.tree ? placeIdOfTree(row.tree) : row.id)} />
+  )
 
   return (
     <div className="max-w-6xl mx-auto py-8 px-6 space-y-6">
@@ -49,23 +57,11 @@ export function ProjectList({ onOpenTree, onOpenProject, making }: {
             Everything Koala is working on, and every repository it builds and deploys.
           </p>
         </div>
-        {making && <div className="flex items-center gap-2">
-          <button
-            onClick={making.onNewTree}
-            className="bg-[var(--leaf-stem)] hover:bg-[var(--leaf)] text-white px-3.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
-          >
-            <Plus size={15} /> New Tree
-          </button>
-          <button
-            onClick={making.onNewProject}
-            className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
-          >
-            <Plus size={15} /> New Project
-          </button>
-        </div>}
+        {onNew && <Button look="primary" onClick={onNew}>New project</Button>}
       </header>
 
       {machinesUnread && <ReadFailed unread={machinesUnread} />}
+      {talk.unread && <ReadFailed unread={talk.unread} />}
 
       {unread && <ReadFailed unread={unread} className={nothingRead(unread) ? 'py-8' : ''} />}
       {nothingRead(unread) ? null : isLoading ? (
@@ -77,20 +73,18 @@ export function ProjectList({ onOpenTree, onOpenProject, making }: {
           <GitBranch className="mx-auto mb-3 text-slate-500" size={32} />
           <h3 className="text-sm font-semibold text-slate-200 mb-1">No projects yet</h3>
           <p className="text-slate-400 text-xs mb-4">
-            Start a new tree to work with Koala, or register a repository to build and deploy it.
+            Make a project to plan work with Koala and the people you bring in.
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {rows.map((row) => (
-            <ProjectCard
-              key={row.id}
-              row={row}
-              localAgents={localAgents}
-              onOpen={() => (row.tree ? onOpenTree(row.tree.id) : onOpenProject(row.project!.id))}
-            />
-          ))}
-        </div>
+        <>
+          <section className="space-y-3" aria-label="Projects">
+            {rows.filter((row) => row.project).map(card)}
+          </section>
+          {alone.length > 0 && (
+            <AloneList trees={alone} onOpen={onOpen} />
+          )}
+        </>
       )}
     </div>
   )

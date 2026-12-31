@@ -55,7 +55,7 @@ export interface RunIdentity {
 }
 
 export interface InProcessOptions {
-  registry: Pick<AgentRegistry, 'runnable' | 'agent'>;
+  registry: Pick<AgentRegistry, 'runnable' | 'agent' | 'ofRun'>;
   approve?: OrchestrationPorts['approve'] | undefined;
   ask?: OrchestrationPorts['ask'] | undefined;
   signal?: AbortSignal | undefined;

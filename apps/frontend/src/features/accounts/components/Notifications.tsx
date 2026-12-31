@@ -9,10 +9,10 @@ import { PushDevices } from './PushDevices'
 const CHOICES: Array<{ value: EmailChoice; label: string; explain: string }> = [
   { value: 'all', label: 'Every alert', explain: 'When any alert fires and when it resolves.' },
   { value: 'down', label: 'Only when something is down', explain: 'An app not answering, or a machine not ready.' },
-  { value: 'off', label: 'No email', explain: 'Alerts still show as notices and on the Infrastructure page.' },
+  { value: 'off', label: 'No email', explain: 'Alerts still show as notices and on Home, under Needs you.' },
 ]
 
-export function Notifications({ reach = 'Alerts reach you as a notice in the chat they belong to and on the Infrastructure page.' }: { reach?: string }) {
+export function Notifications({ reach = 'Alerts reach you as a notice in the chat they belong to and on Home, under Needs you.' }: { reach?: string }) {
   const notifications = useNotifications()
   const choose = useSetEmailChoice()
   const test = useSendTestEmail()

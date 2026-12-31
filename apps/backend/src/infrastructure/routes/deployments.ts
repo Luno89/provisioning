@@ -1,6 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import type { Server as SocketServer } from 'socket.io';
-import { asyncRoute, at, authorize, routeId, signedInUser, type AskWaiting, type Database, type DeploymentMetadata, listAt, principalFrom } from '../../platform/index.js';
+import { asyncRoute, at, authorize, routeId, signedInUser, type AskWaiting, type Database, type DeploymentMetadata, principalFrom } from '../../platform/index.js';
 import { APP_SETTINGS_SCHEMAS, NO_WEB_UI_APP_TYPES } from '../lib/app-schemas.js';
 import { appSsoOf } from '../lib/app-sso.js';
 import { withoutDeploymentSecrets } from '../lib/deployment-secrets.js';
@@ -27,7 +26,6 @@ export interface DeploymentsRouterDeps {
   temporalBridge: TemporalBridge;
   toolCalling: Pick<ToolCallParsers, 'change'>;
   db: Database;
-  io: SocketServer;
   appOAuthClients?: Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke'> | undefined;
 }
 
@@ -37,7 +35,7 @@ const oauthClientFailure = (res: Response, err: unknown) => {
 };
 
 export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
-  const { appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io } = deps;
+  const { appService, clusterService, appExposureService, temporalBridge, toolCalling, db } = deps;
   const router = Router();
   router.use((_req, res, next) => {
     const send = res.json.bind(res);
@@ -232,13 +230,6 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     } catch (err) {
       return oauthClientFailure(res, err);
     }
-  }));
-
-  router.patch('/:id/modules', asyncRoute(async (req, res) => {
-    if (!(await runnable(req, res))) return undefined;
-    const modules = at(req.body, 'modules');
-    if (!Array.isArray(modules) || !modules.every((m) => typeof m === 'string')) return res.status(400).json({ error: 'modules must be a list of module names' });
-    res.status(202).json(await appService.updateModules(routeId(req), listAt(modules).map(String), signedInUser(req).id, io));
   }));
 
   router.patch('/:id/storage', asyncRoute(async (req, res) => {

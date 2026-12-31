@@ -118,14 +118,16 @@ describe('a new app under a name the person already gave another', () => {
 describe('starting a deploy', () => {
   it('records the app as deploying with its workflow and log, and starts the workflow on the cluster queue as its owner', async () => {
     const { deps: d, db, workflow, started } = await deps();
-    const { workflowId, deployment } = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress', modules: ['seo'] }, 'ann');
+    const { workflowId, deployment } = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress', storage: { data: '10Gi' } }, 'ann');
     const [record] = await db.infrastructure.getDeployments();
-    expect(record).toMatchObject({ id: deployment.id, status: 'deploying', temporalWorkflowId: workflowId, generation: 1, followedFor: { workflowId, action: 'app-deploy' }, ownerId: 'ann', appType: 'wordpress', modules: ['seo'], publicAccess: 'private' });
+    expect(record).toMatchObject({ id: deployment.id, status: 'deploying', temporalWorkflowId: workflowId, generation: 1, followedFor: { workflowId, action: 'app-deploy' }, ownerId: 'ann', appType: 'wordpress', storage: { data: '10Gi' }, publicAccess: 'private' });
     expect(record).not.toHaveProperty('asked');
+    expect(record).not.toHaveProperty('modules');
     expect(record?.lastLogPath).toMatch(/^\/tmp\/logs\/\d+-[a-z0-9]+-C3\.log$/);
     expect(workflowId).toBe(`app-${deployment.id}-1`);
     expect(workflow.start).toHaveBeenCalledTimes(1);
-    expect(started()[0]).toMatchObject({ taskQueue: 'cluster-ops-queue', args: { name: 'shop', clusterName: 'shared', appType: 'wordpress', modules: ['seo'], deploymentId: deployment.deploymentId } });
+    expect(started()[0]).toMatchObject({ taskQueue: 'cluster-ops-queue', args: { name: 'shop', clusterName: 'shared', appType: 'wordpress', storage: { data: '10Gi' }, deploymentId: deployment.deploymentId } });
+    expect(started()[0]?.args).not.toHaveProperty('modules');
   });
 
   it('hands the workflow the reach worked out for the app\'s cluster, and nothing else about reaching it', async () => {
@@ -254,7 +256,7 @@ describe('starting a deploy', () => {
     const { deps: d, db, started } = await deps();
     await db.accounts.saveUser({ id: 'ann', email: 'a@b.c', twoFactorEnabled: false, emailVerified: true, createdAt: 'x', credentials: { huggingface: { hfToken: encryptValue('hf_mine', 'a-key-since-rotated-away-from-this-koala') } } } as never);
     await expect(startAppDeploy(d, { name: 'm1', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1 }, 'ann'))
-      .rejects.toThrow('your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Cloud providers');
+      .rejects.toThrow('your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Settings › Connections');
     expect(started()).toEqual([]);
   });
 });
@@ -325,6 +327,49 @@ describe('a deploy that asks for GPUs', () => {
     expect((await db.infrastructure.getDeployments()).map((entry) => entry.status)).not.toContain('deploying');
   });
 
+  it.each([
+    ['vllm', 'vllmGpuCount', RTX],
+    ['tabbyapi', 'tabbyGpuCount', RTX],
+    ['radiance', 'radianceGpuCount', { ...RTX, vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', resource: 'amd.com/gpu-ai-pro-r9700' }],
+  ] as const)('gives %s deployed again under its name the GPUs the new request asks for, and keeps them on the app', async (appType, count, card) => {
+    const { deps: d, db, started, settle } = await deps({ ...desk, gpus: [card] });
+    const llm = { name: 'llm', clusterId: 'c1', appType, [count]: 1 };
+    const { deployment } = await startAppDeploy(d, llm, 'ann');
+    await settle(deployment.id);
+    const again = await startAppDeploy(d, { ...llm, [count]: 2 }, 'ann');
+    expect(again.deployment.id).toBe(deployment.id);
+    expect(started()[1]?.args).toMatchObject({ [count]: 2, gpuResource: card.resource });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ [count]: 2 });
+  });
+
+  it('keeps the GPUs of an app deployed again by a request that names none', async () => {
+    const { deps: d, started, settle } = await deps(desk);
+    const { deployment } = await startAppDeploy(d, { name: 'llm', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 2 }, 'ann');
+    await settle(deployment.id);
+    await startAppDeploy(d, { name: 'llm', clusterId: 'c1', appType: 'vllm' }, 'ann');
+    expect(started()[1]?.args).toMatchObject({ vllmGpuCount: 2, vllmGpuVendor: 'nvidia' });
+  });
+
+  it('moves vLLM deployed again to the vendor the new request names', async () => {
+    const both = { ...desk, gpus: [RTX, { ...RTX, vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', resource: 'amd.com/gpu-ai-pro-r9700' }] };
+    const { deps: d, started, settle } = await deps(both);
+    const llm = { name: 'llm', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1 };
+    const { deployment } = await startAppDeploy(d, { ...llm, vllmGpuVendor: 'nvidia' }, 'ann');
+    await settle(deployment.id);
+    await startAppDeploy(d, { ...llm, vllmGpuVendor: 'amd' }, 'ann');
+    expect(started()[1]?.args).toMatchObject({ vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' });
+  });
+
+  it('refuses an app deployed again with more GPUs than its machine has, leaving it as it was', async () => {
+    const { deps: d, db, workflow, settle } = await deps(desk);
+    const llm = { name: 'llm', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1 };
+    const { deployment } = await startAppDeploy(d, llm, 'ann');
+    await settle(deployment.id);
+    await expect(startAppDeploy(d, { ...llm, vllmGpuCount: 3 }, 'ann')).rejects.toThrow('This app asks for 3 NVIDIA GPUs, and shared has 2 NVIDIA GPUs. Ask for 2 or fewer.');
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ vllmGpuCount: 1, status: 'running' });
+  });
+
   it('refuses a new app that does not say which app it is', async () => {
     const { deps: d, db } = await deps();
     await expect(startAppDeploy(d, { name: 'shop', clusterId: 'c1' }, 'ann')).rejects.toThrow('a new app needs its type: say which app to deploy');
@@ -374,6 +419,26 @@ describe('a model app\'s context, planned for the GPUs it is given', () => {
     const { deps: d, started } = await deps(owners);
     await startAppDeploy(d, { ...qwen, vllmMaxModelLen: 32768 }, 'ann');
     expect(started()[0]?.args).toMatchObject({ vllmMaxModelLen: 32768 });
+  });
+
+  it('plans the context again when the app is deployed again on other GPUs, or takes the one the new request types', async () => {
+    const { deps: d, started, settle } = await deps({ ...owners, gpus: [{ ...r9700, count: 2 }] });
+    const { deployment } = await startAppDeploy(d, { ...qwen, vllmGpuCount: 2 }, 'ann');
+    expect(started()[0]?.args.vllmMaxModelLen).toBeGreaterThan(101376);
+    await settle(deployment.id);
+    await startAppDeploy(d, qwen, 'ann');
+    expect(started()[1]?.args).toMatchObject({ vllmGpuCount: 1, vllmMaxModelLen: 101376 });
+    await settle(deployment.id);
+    await startAppDeploy(d, { ...qwen, vllmGpuCount: 2, vllmMaxModelLen: 32768 }, 'ann');
+    expect(started()[2]?.args).toMatchObject({ vllmGpuCount: 2, vllmMaxModelLen: 32768 });
+  });
+
+  it('keeps the context of an app deployed again on the GPUs it has', async () => {
+    const { deps: d, started, settle } = await deps(owners);
+    const { deployment } = await startAppDeploy(d, { ...qwen, vllmMaxModelLen: 32768 }, 'ann');
+    await settle(deployment.id);
+    await startAppDeploy(d, qwen, 'ann');
+    expect(started()[1]?.args).toMatchObject({ vllmGpuCount: 1, vllmMaxModelLen: 32768 });
   });
 
   it('refuses a context the person typed above what fits, with why, before anything is recorded or started', async () => {

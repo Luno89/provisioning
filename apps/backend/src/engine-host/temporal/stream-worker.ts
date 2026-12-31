@@ -5,12 +5,14 @@ import { createEventBus, type EngineEvent, type EventBus } from '@koala/agent-en
 import { createStreamActivities, type StreamServices } from './activities.js';
 import { DEFAULT_STREAM_TASK_QUEUE } from './contracts.js';
 import { sharedPayloadBlobs } from '../../platform/lib/db-interface.js';
-import { collaboratingOn, type PlatformKeys, type Principal } from '../../platform/index.js';
+import { allowed, collaboratingOn, principalOfSocket, PROJECT_ASKS, projectResource, type PlatformKeys, type Principal } from '../../platform/index.js';
 import { connectTemporalWorker } from '../../platform/lib/temporal-connection.js';
 import type { TemporalPlace } from '@koala/engine-core/temporal-dial';
 import { givenDeletingMarks } from '../../platform/lib/temporal-client.js';
 import { PROJECT_PEOPLE_CHANGED } from '../../instances/index.js';
-import { TurnLogWriter, type TurnLogEntry, type TurnPlace } from '../../engine/index.js';
+import { TurnLogWriter, type ConversationProject, type RunGrant, type TurnLogEntry, type TurnPlace } from '../../engine/index.js';
+import { seesBuilds } from '../../engine/lib/conversations.js';
+import { callTellsOfBuilds } from '../../engine/lib/tool-access.js';
 import { PROJECT_DELETION, ProjectDeletionNotices, type ProjectDeletionEvent, type ProjectDeletionNoticesDeps } from '../../projects/index.js';
 
 export interface SocketLike {
@@ -24,7 +26,9 @@ export const projectRoom = (projectId: string): string => `project:${projectId}`
 export interface StreamWorkerOptions {
   services: Omit<StreamServices, 'bus'>;
   io: SocketLike;
-  turnLogs: { appendTurnLog(entry: TurnLogEntry): Promise<void>; lastTurnLogSeq(turnId: string): Promise<number>; turnPlace(turnId: string): Promise<TurnPlace | undefined> };
+  turnLogs: { appendTurnLog(entry: TurnLogEntry): Promise<void>; lastTurnLogSeq(turnId: string): Promise<number>; turnPlace(turnId: string): Promise<TurnPlace | undefined>; turnAboutBuilds(turnId: string): Promise<boolean>; markTurnAboutBuilds(turnId: string): Promise<void>; getRunGrantOfRun(runId: string): Promise<Pick<RunGrant, 'principal'> | undefined> };
+  projects: () => Promise<readonly ConversationProject[]>;
+  tellWhoSeesBuilds: TellWhoSeesBuilds;
   deletions: Omit<ProjectDeletionNoticesDeps, 'emit'>;
   connection: { temporal: TemporalPlace; keys: Pick<PlatformKeys, 'temporal' | 'payload'> };
   taskQueue?: string | undefined;
@@ -68,8 +72,20 @@ const toConversation = (channel: string) => (io: SocketLike) => (ownerId: string
 
 export const notifyConversationMessage = toConversation(CONVERSATION_MESSAGE);
 export const notifyConversationNotice = toConversation(CONVERSATION_NOTICE);
+export const MESSAGE_CHANGED = 'message-changed';
+export const notifyMessageChanged = toConversation(MESSAGE_CHANGED);
+export const READ_CHANGED = 'read-changed';
+export const notifyRoomRead = (io: SocketLike) => (personId: string, conversationId: string, projectId?: string): void => {
+  io.to(userRoom(personId)).emit(READ_CHANGED, { conversationId, ...(projectId ? { projectId } : {}) });
+};
 
-export const notifyProjectDeletion = (io: SocketLike) => (ownerId: string, event: ProjectDeletionEvent): void => {
+export const KEPT_CHANGED = 'kept-changed';
+export const notifyKeptChanged = (io: SocketLike) => (ownerId: string, projectId: string): void => {
+  io.to(userRoom(ownerId)).emit(KEPT_CHANGED, { projectId });
+  io.to(projectRoom(projectId)).emit(KEPT_CHANGED, { projectId });
+};
+
+export const notifyProjectDeletion =(io: SocketLike) => (ownerId: string, event: ProjectDeletionEvent): void => {
   io.to(userRoom(ownerId)).emit(PROJECT_DELETION, event);
   io.to(projectRoom(event.projectId)).emit(PROJECT_DELETION, event);
 };
@@ -79,30 +95,76 @@ const WRITTEN_FIRST = 'the entry is in the turn\'s log before any browser hears 
 const endsTurn =(entry: TurnLogEntry): boolean =>
   entry.events.some((event) => event.runId === entry.turnId && (event.type === 'run.finished' || event.type === 'interrupted'));
 
-export const notifyTurnLog = (io: SocketLike, places: (turnId: string) => Promise<TurnPlace | undefined>) => {
-  const projects = new Map<string, Promise<string | undefined>>();
-  const tell = (room: string, rest: Omit<TurnLogEntry, 'ownerId'>): void => {
+export interface RoomSockets {
+  in(room: string): { fetchSockets(): Promise<{ data: unknown; emit(event: string, ...args: unknown[]): unknown }[]> };
+}
+
+export type TellWhoSeesBuilds = (projectId: string, channel: string, said: unknown) => Promise<void>;
+
+export const toWhoSeesBuilds = (io: RoomSockets, projects: () => Promise<readonly ConversationProject[]>): TellWhoSeesBuilds => async (projectId, channel, said) => {
+  const sockets = await io.in(projectRoom(projectId)).fetchSockets();
+  if (sockets.length === 0) return;
+  const project = (await projects()).find((held) => held.id === projectId);
+  if (!project) return;
+  for (const socket of sockets) {
+    const principal = principalOfSocket(socket);
+    if (principal && allowed(principal, PROJECT_ASKS.readBuilds, projectResource(project))) socket.emit(channel, said);
+  }
+};
+
+interface FollowedTurn {
+  place: Promise<TurnPlace | undefined>;
+  aboutBuilds: boolean;
+  told: Promise<void>;
+}
+
+export const notifyTurnLog = (io: SocketLike, places: (turnId: string) => Promise<TurnPlace | undefined>, builds: { aboutBuilds(turnId: string): Promise<boolean>; tell: TellWhoSeesBuilds }) => {
+  const turns = new Map<string, FollowedTurn>();
+  const tell = (room: string, channel: string, said: unknown): void => {
     try {
-      io.to(room).emit(TURN_LOG_CHANNEL, rest);
+      io.to(room).emit(channel, said);
     } catch (err) {
       ignore(WRITTEN_FIRST)(err);
     }
   };
-  return async (entry: TurnLogEntry): Promise<void> => {
+  const tellProject = async (turn: FollowedTurn, rest: Omit<TurnLogEntry, 'ownerId'>): Promise<void> => {
+    const place = await turn.place;
+    if (!place?.projectId) return;
+    if (!turn.aboutBuilds && (await builds.aboutBuilds(rest.turnId))) {
+      turn.aboutBuilds = true;
+      if (place.conversationId) tell(projectRoom(place.projectId), CONVERSATION_MESSAGE, { conversationId: place.conversationId });
+    }
+    if (turn.aboutBuilds) await builds.tell(place.projectId, TURN_LOG_CHANNEL, rest);
+    else tell(projectRoom(place.projectId), TURN_LOG_CHANNEL, rest);
+  };
+  return (entry: TurnLogEntry): Promise<void> => {
     const { ownerId, ...rest } = entry;
-    tell(userRoom(ownerId), rest);
-    const project = projects.get(entry.turnId) ?? places(entry.turnId).then((place) => place?.projectId, ignore(WRITTEN_FIRST));
-    projects.set(entry.turnId, project);
-    if (endsTurn(entry)) projects.delete(entry.turnId);
-    const projectId = await project;
-    if (projectId) tell(projectRoom(projectId), rest);
+    tell(userRoom(ownerId), TURN_LOG_CHANNEL, rest);
+    const turn = turns.get(entry.turnId) ?? { place: places(entry.turnId).catch(ignore(WRITTEN_FIRST)), aboutBuilds: false, told: Promise.resolve() };
+    turns.set(entry.turnId, turn);
+    if (endsTurn(entry)) turns.delete(entry.turnId);
+    turn.told = turn.told.then(() => tellProject(turn, rest)).catch(ignore(WRITTEN_FIRST));
+    return turn.told;
   };
 };
 
-export function createTurnLogBus(options: Pick<StreamWorkerOptions, 'io' | 'turnLogs'>): EventBus {
+export function createTurnLogBus(options: Pick<StreamWorkerOptions, 'io' | 'turnLogs' | 'projects' | 'tellWhoSeesBuilds'>): EventBus {
+  const { turnLogs } = options;
   const bus = createEventBus({ retain: 0 });
-  const notify = notifyTurnLog(options.io, (turnId) => options.turnLogs.turnPlace(turnId));
-  const writer = new TurnLogWriter({ store: options.turnLogs, notify: (entry) => { void notify(entry); } });
+  const notify = notifyTurnLog(options.io, (turnId) => turnLogs.turnPlace(turnId), { aboutBuilds: (turnId) => turnLogs.turnAboutBuilds(turnId), tell: options.tellWhoSeesBuilds });
+  const markedIfItTellsOfBuilds = async ({ turnId, events }: TurnLogEntry): Promise<void> => {
+    if (!events.some((event) => event.type === 'tool.called' && callTellsOfBuilds(event))) return;
+    const [grant, place, projects] = await Promise.all([turnLogs.getRunGrantOfRun(turnId), turnLogs.turnPlace(turnId), options.projects()]);
+    if (grant && place && seesBuilds(grant.principal, place, projects)) await turnLogs.markTurnAboutBuilds(turnId);
+  };
+  const store = {
+    lastTurnLogSeq: (turnId: string) => turnLogs.lastTurnLogSeq(turnId),
+    appendTurnLog: async (entry: TurnLogEntry) => {
+      await markedIfItTellsOfBuilds(entry);
+      await turnLogs.appendTurnLog(entry);
+    },
+  };
+  const writer = new TurnLogWriter({ store, notify: (entry) => { void notify(entry); } });
   bus.subscribe((event: EngineEvent) => writer.accept(event));
   return bus;
 }

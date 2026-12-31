@@ -25,6 +25,7 @@ import { deviceQueueOf, frame } from '../lib/temporal-gateway.js';
 import { MACHINE_CLIENT_TOKEN, MACHINE_KEY_REPLACE } from '@koala/engine-core/machine-join';
 import { keyReplacementFrom } from '@koala/engine-core/root-client';
 import { dropDevice, localAgentStatus } from '../lib/local-agent-registry.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MachineAccounts, type MachineMessages } from '../services/MachineAccounts.js';
 import { MachineGitService } from '../services/MachineGitService.js';
 import { MachineService } from '../services/MachineService.js';
@@ -63,6 +64,7 @@ let url = '';
 
 const accountsOn = (store: MongoDB['machines'], toMachines: MachineMessages): MachineAccounts => new MachineAccounts({
   store,
+  security: new SecurityEvents({ db }),
   clients: machineClientsAt(db),
   settings: { url: 'http://root.test' },
   koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }), machineAddress: async () => undefined },
@@ -159,7 +161,7 @@ beforeEach(async () => {
   machines = new MachineService({
     store: db.machines,
     devices: { status: () => ({ online: false }), tell: () => false, ask: async () => undefined as never, drop: dropDevice },
-    projects: { register: async () => { throw new Error('not used'); }, removeFor: async () => undefined },
+    projects: { register: async () => { throw new Error('not used'); }, keptOnlyOn: async () => [], removeFor: async () => undefined },
     accounts: { createJoinCode: async () => { throw new Error('not used'); }, remove: async () => false },
     now: () => clock,
   });
@@ -333,7 +335,7 @@ describe('a machine\'s token from root for its Koala, at the Koala\'s socket', (
     expect((await work(short)).error).toMatch(/^Unauthorized: the machine's token could not be checked: .*exp/);
     const gone = await access();
     await db.machines.deleteLocalAgentDevice('desk');
-    expect((await work(gone)).error).toBe('this machine is not one of this Koala\'s: run the command from My Machines again');
+    expect((await work(gone)).error).toBe('this machine is not one of this Koala\'s: run the command from Machines again');
   });
 
   it('refuses the machine only for now when it cannot look the machine up just then, so the machine connects again by itself', async () => {
@@ -453,7 +455,7 @@ describe('a machine\'s token from root for its Koala, at the gateway to its Koal
     expect(await gatewayAnswer(old)).toMatch(/^Unauthorized: the machine's token could not be checked/);
     expect(await gatewayAnswer(OLD_TOKEN)).toMatch(/^Unauthorized: the machine's token could not be checked/);
     await db.machines.deleteLocalAgentDevice('desk');
-    expect(await gatewayAnswer(gone)).toBe('this machine is not one of this Koala\'s: run the command from My Machines again');
+    expect(await gatewayAnswer(gone)).toBe('this machine is not one of this Koala\'s: run the command from Machines again');
   });
 
   it('cuts the machine\'s connection at its first call once its token has run out', async () => {
@@ -495,7 +497,7 @@ describe('a machine\'s token from root for its Koala, at the gateway to its Koal
     await db.machines.deleteLocalAgentDevice('desk');
     await machines.forget({ id: 'desk', ownerId: 'owner-1', name: 'desk', rootDir: '/x', createdAt: 'then' });
     expect(await connection.cutOrAnswered(token)).toBe('cut');
-    expect(await gatewayAnswer(token)).toBe('this machine is not one of this Koala\'s: run the command from My Machines again');
+    expect(await gatewayAnswer(token)).toBe('this machine is not one of this Koala\'s: run the command from Machines again');
   });
 });
 
@@ -510,6 +512,7 @@ describe('a machine\'s mesh address, checked each time root gives the machine a 
   let instances: InstanceService;
   const meshAccounts = (meshAt: { url: string; apiKey: string }) => new MachineAccounts({
     store: db.machines,
+    security: new SecurityEvents({ db }),
     clients: machineClientsAt(db),
     settings: { url: 'http://root.test' },
     koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }), machineAddress: (machine) => instances.machineAddress(machine) },

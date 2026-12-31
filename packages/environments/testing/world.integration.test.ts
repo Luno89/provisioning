@@ -12,10 +12,10 @@ import { pathToFileURL } from 'node:url';
 import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
 import { applyWorld, startWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
-import { goneRunsOf, leftoversStep, TEST_SWEEP_ROOT_VARIABLE, type LeftoversOptions } from './leftovers.js';
+import { goneRunsOf, leftoversStep, type LeftoversOptions } from './leftovers.js';
 import { ended, makerGone, testRuns } from './test-runs.js';
 import { APPLIED, appliedText, RECORD } from '../src/applied.js';
-import { checkoutFolder } from '../src/run.js';
+import { checkoutFolder, TEST_SWEEP_ROOT_VARIABLE } from '../src/run.js';
 import { mongo as mongoDependency, mongodRuns, mongoProcess, mongoProcessStep } from '../src/mongo/index.js';
 import { appliedOf, appliedStep, descriptionOf, DISK_TESTS, recordOf, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, TESTS_FOLDER, vmFolderOf, type Recorded, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
 

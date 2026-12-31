@@ -12,7 +12,28 @@ export function renderLeafFailure(input: { leafId: string; leafTitle: string; fa
   return `# Why "${input.leafTitle}" failed\n\n_leaf ${input.leafId}_\n\n${input.failure.trim()}\n`;
 }
 
-export const leafWorktree = (leafId: string): string => `trees/${leafId}`;
+export const leafDesignFolder = (leafId: string): string => `leaves/${leafId}.design`;
+
+export interface ApprovedPages {
+  title: string;
+  option: string;
+  pages: readonly { name: string; html: string }[];
+}
+
+export const designFiles = (leafId: string, design: ApprovedPages): PlanDocument[] =>
+  design.pages.map(({ html }, index) => ({ path: `${leafDesignFolder(leafId)}/${index + 1}.html`, content: html }));
+
+const TO_MATCH = {
+  build: 'Build what a person sees to match them.',
+  judge: 'What a person sees has to match them: a story that reaches its goal but does not is not verified.',
+} as const;
+
+export function designLine(leafId: string, design: ApprovedPages, to: keyof typeof TO_MATCH): string {
+  const files = designFiles(leafId, design).map(({ path: file }, index) => `${file} (${design.pages[index]!.name})`);
+  return `The people of this project approved a design for this story: “${design.title}”, ${design.option}. Its pages are ${files.join(', ')}. ${TO_MATCH[to]}`;
+}
+
+export const leafWorktree =(leafId: string): string => `trees/${leafId}`;
 export const judgeCheckout = (leafId: string): string => `judge/${leafId}`;
 export const leafBranch = (leafId: string): string => `leaf/${leafId}`;
 

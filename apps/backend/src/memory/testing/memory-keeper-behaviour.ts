@@ -25,11 +25,9 @@ export function memoryKeeperBehaviour(database: () => Promise<Database>): void {
   });
 
   const say = async (content: string) => {
-    const existing = await db.engine.getConversation('u1', 'c1');
     const message = { role: 'user' as const, content, at: '2026-10-03T12:00:00Z' };
-    await db.engine.saveConversation(existing
-      ? { ...existing, messages: [...existing.messages, message] }
-      : { id: 'c1', ownerId: 'u1', title: 'chat', messages: [message], createdAt: message.at, updatedAt: message.at });
+    await db.engine.saveConversation({ id: 'c1', ownerId: 'u1', title: 'chat', messages: [], createdAt: message.at, updatedAt: message.at });
+    await db.engine.appendMessage('u1', 'c1', message);
   };
 
   const quiet: LifecycleEvent = { kind: 'conversation-quiet', ownerId: 'u1', conversationId: 'c1' };
@@ -148,6 +146,18 @@ export function memoryKeeperBehaviour(database: () => Promise<Database>): void {
       expect(started[0]).toMatchObject({ keptTo: 'p1', bound: { projectId: 'p1' } });
       expect((await keeper().settled('u1', 'c2')).started).toEqual([]);
       expect(started).toHaveLength(1);
+    });
+
+    it('starts the keeper with the part of the conversation it is handed and the project it is of, held back or not, so what it keeps can say where it came from', async () => {
+      const at = '2026-10-03T12:00:00Z';
+      const said = { role: 'user' as const, author: { kind: 'person' as const, id: 'cy' }, content: 'slips need the phone', at };
+      await db.engine.saveConversation({ id: 'c1', ownerId: 'u1', projectId: 'p1', kind: 'channel', title: 'Shop', messages: [said], createdAt: at, updatedAt: at });
+      await keeper().settled('u1', 'c1');
+      await db.engine.appendMessage('u1', 'c1', said);
+      await keeper().setPaused('u1', true);
+      await keeper().settled('u1', 'c1');
+      await keeper().setPaused('u1', false);
+      expect(started.map((run) => run.remembers)).toEqual([{ conversationId: 'c1', from: 0, through: 1, projectId: 'p1' }, { conversationId: 'c1', from: 1, through: 2, projectId: 'p1' }]);
     });
 
     it('leaves the owner\'s own conversation unbound to any project', async () => {

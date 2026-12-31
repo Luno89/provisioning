@@ -1,30 +1,36 @@
 import { useState } from 'react'
 import { Loader2, Plus, X } from 'lucide-react'
 import type { EngineTool, ToolArgument, WorkspaceBuildFailure } from '../../api/engineTools'
+import { everythingWrong } from '../../../../api/client'
+import { useTypedText } from '../../../platform'
 import NeedsPicker from '../NeedsPicker'
-import { errorMessage, useDeleteEngineTool, useSaveEngineTool } from './shared'
+import { useDeleteEngineTool, useSaveEngineTool } from './shared'
 import { commandProblems } from './tool-forms'
 
 const field = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)]'
 
 const label = 'text-[10px] font-semibold uppercase tracking-wider text-slate-400'
 
-export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineTool; onClose?: (() => void) | undefined; onDeleted?: (() => void) | undefined }) {
-  const [draft, setDraft] = useState<EngineTool>({
+export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineTool; onClose?: ((savedAs?: string) => void) | undefined; onDeleted?: (() => void) | undefined }) {
+  const [start] = useState<EngineTool>({
     ...tool,
     idempotent: tool.idempotent ?? false,
     openWorld: tool.openWorld ?? false,
   })
+  const [draft, setDraft] = useState(start)
   const [problems, setProblems] = useState<string[]>([])
   const [rebuilding, setRebuilding] = useState<string[]>([])
   const [failed, setFailed] = useState<WorkspaceBuildFailure[]>([])
   const [saved, setSaved] = useState(false)
+  const [savedAs, setSavedAs] = useState<string>()
   const save = useSaveEngineTool((outcome) => {
     setRebuilding(outcome.rebuilding)
     setFailed(outcome.failed)
     setSaved(true)
-    if (outcome.rebuilding.length === 0 && outcome.failed.length === 0) onClose?.()
+    setSavedAs(outcome.tool.name)
+    if (outcome.rebuilding.length === 0 && outcome.failed.length === 0) onClose?.(outcome.tool.name)
   })
+  useTypedText(JSON.stringify(draft) === JSON.stringify(save.isSuccess ? save.variables : start) ? undefined : draft.name || 'a new tool')
   const remove = useDeleteEngineTool(() => (onDeleted ?? onClose)?.())
 
   const set = <K extends keyof EngineTool>(key: K, value: EngineTool[K]) =>
@@ -70,12 +76,12 @@ export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineT
     setRebuilding([])
     setFailed([])
     setSaved(false)
-    save.mutate(draft, {
-      onError: (err) => setProblems([
-        errorMessage(err),
-        ...((err as { response?: { data?: { problems?: string[] } } }).response?.data?.problems ?? []),
-      ]),
-    })
+    save.mutate(draft, { onError: (err) => setProblems(everythingWrong(err)) })
+  }
+
+  const deleteCopy = () => {
+    setProblems([])
+    remove.mutate(draft.name, { onError: (err) => setProblems(everythingWrong(err)) })
   }
 
   return (
@@ -86,7 +92,7 @@ export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineT
         </h2>
         {!tool.mine && <span className="text-[11px] text-slate-500">saving makes your copy; the built-in is untouched</span>}
         {saved && <span role="status" className="text-[11px] text-emerald-300">saved</span>}
-        {onClose && <button type="button" onClick={onClose} className="ml-auto text-[11px] text-slate-500 hover:text-slate-200">Close</button>}
+        {onClose && <button type="button" onClick={() => onClose(savedAs)} className="ml-auto text-[11px] text-slate-500 hover:text-slate-200">Close</button>}
       </header>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -269,7 +275,7 @@ export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineT
         {tool.mine && (
           <button
             type="button"
-            onClick={() => remove.mutate(draft.name)}
+            onClick={deleteCopy}
             className="rounded-md border border-red-900 px-3 py-1.5 text-xs text-red-300 hover:bg-red-950/40"
           >
             Delete my copy

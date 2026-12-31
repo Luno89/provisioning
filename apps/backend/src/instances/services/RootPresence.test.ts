@@ -163,7 +163,7 @@ describe('an instance keeping a connection to root', () => {
     await pass(GRACE - 1000);
     expect(pushed).toEqual([]);
     await pass(2000);
-    expect(pushed).toEqual([{ ownerId: 'owner-1', title: 'Koala\'s root is not answering', path: '/#/infrastructure', tag: 'koala-root' }]);
+    expect(pushed).toEqual([{ ownerId: 'owner-1', title: 'Koala\'s root is not answering', path: '/#/home', tag: 'koala-root' }]);
     expect(presence.view()).toMatchObject({ reachable: false, down: true });
     await pass(GRACE * 2);
     expect(pushed).toHaveLength(1);

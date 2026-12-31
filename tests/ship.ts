@@ -1,12 +1,17 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { argsOfStep, bookingHooks, shippedByRecord, failedThrough, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, failuresSaid, passedUnchanged, scopeSaid, shipRun, type GateStep, type StepBook, type StepFailed, shortName, stillToRun, ignoredRefusal, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
+import { argsOfStep, bookingHooks, shippedByRecord, failedThrough, HOTFIX, HOTFIX_STEPS, ledgerMessage, SHIP_LEDGER_FILES, SHIP_STEPS, checkedThrough, failuresSaid, passedUnchanged, scopeSaid, shipRun, type GateStep, type StepBook, type StepFailed, shortName, stillToRun, ignoredRefusal, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
 import { shipPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { ANSWERS } from './alignment/answers.js';
 import { currentDrift } from './alignment/drift-run.js';
 import { gateOf, gateRefusal } from './alignment/gate.js';
 import { minutesSince } from './lib/app-image.js';
-import { carriedLine, changedNow,codeCommitOf, commitLedger, git, ignoredIn, leaksIn, reportSlower, pushedGates, readRecord, runSteps, vulnerabilityCheck, writeRecord } from './lib/gate-runs.js';
+import { slowUnder, STOP_AT_FIRST_FLAG } from './lib/at-once.js';
+import { FAILURES_FILE } from './lib/audits.js';
+import { layersOfStep, startLongRunHere } from './tiers/failed-first.js';
+import { sweptAfter } from './lib/leftovers-sweep.js';
+import { summarising, summaryRows, summarySaid, withSummary } from './lib/run-summary.js';
+import { carriedLine, changedNow,codeCommitOf, commitLedger, gateEnv, gateLogsOf, git, ignoredIn, leaksIn, pushedGates, readRecord, runSteps, timingOf, vulnerabilityCheck, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PUSH = !process.argv.includes('--no-push');
@@ -84,30 +89,35 @@ async function main(): Promise<void> {
     const passedBefore = SHIP_STEPS.filter((step) => !run.steps.includes(step)).map((step) => checked.find((passed) => passed.script === step.script)).filter((passed) => passed !== undefined);
     for (const passed of passedBefore) if (!unchanged.includes(passed)) console.log(`already passed on this commit: ${passed.name}`);
     console.log(`${ONLY ? 'run' : 'ship'} ${commit.slice(0, 12)}: ${run.steps.length} of ${SHIP_STEPS.length} steps of the merge lane; the live and VM suites are the soak's, which runs each night on the head of main. Leave the checkout as it is until this ends; work elsewhere.`);
+    const start = startLongRunHere(ONLY ? `this run of ${ONLY}` : 'this ship', process.argv.includes(STOP_AT_FIRST_FLAG), ONLY ? layersOfStep(run.steps[0]!.script) : undefined, { ...process.env, ...gateEnv(REPO, commit) });
+    if ('stillFailing' in start) throw new Error(start.stillFailing);
     const started = Date.now();
     const code = codeCommitOf(REPO, commit);
     const codeRecord = readRecord(REPO, code) ?? { commit: code };
     let kept = [...passedBefore.filter((passed) => !run.steps.some((step) => step.script === passed.script))];
     if (unchanged.length > 0) writeRecord(REPO, { ...codeRecord, checked: kept });
     const book: StepBook = { kept, failed: (codeRecord.failed ?? []).filter((failed) => !run.steps.some((step) => step.script === failed.script)) };
-    const booking = bookingHooks(book, scopes, (now) => {
+    const booking = summarising('ship', bookingHooks(book, scopes, (now) => {
       kept = now.kept;
       failures = now.failed;
       writeRecord(REPO, { ...(readRecord(REPO, code) ?? codeRecord), checked: kept, failed: failures.length > 0 ? failures : undefined });
-    });
+    }), (line) => console.log(`\n━━ ${line}`));
     let failures: StepFailed[] = book.failed;
-    const { stopped } = runSteps(REPO, commit, run.steps, {}, { ...booking, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) });
-    reportSlower(REPO, commit);
+    let stopped: string | undefined;
+    const logs = gateLogsOf(REPO, 'ship');
+    const summary =(ended: string | undefined): string => `\n${summarySaid('ship', commit, summaryRows(ONLY ? run.steps : SHIP_STEPS, { kept, failed: failures }, booking.ran(), { commit, ...(ended === undefined ? {} : { ended }), ...(stopped === undefined ? {} : { stopped }) }), minutesSince(started), [...timingOf(REPO, commit, logs), `all each step said: ${logs}`, `every failed test with why: ${FAILURES_FILE}`], slowUnder(logs))}`;
+    await withSummary(async () => {
+      stopped = runSteps(REPO, commit, run.steps, {}, { ...booking, logs, stopAtFirst: start.stopAtFirst, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
+    }, summary, console.log);
     if (failures.length > 0 || stopped) {
-      if (failures.length > 0) console.log(`\n${failuresSaid(failures, 'this commit ships')}`);
       if (stopped) console.log(`\n${stopped}; ${run.steps.filter((step) => !kept.some((passed) => passed.script === step.script) && !failures.some((failed) => failed.script === step.script)).map((step) => shortName(step.script)).join(', ')} did not run`);
-      if (commitLedger(REPO, `The live ledger records ${commit.slice(0, 12)} failing ${failures.map((failed) => shortName(failed.script)).join(', ') || 'before its steps ran'}`)) console.log('the live ledger is committed on top');
+      if (commitLedger(REPO, ledgerMessage(commit, 'ship', failures.length > 0 ? failures.map((failed) => failed.script) : undefined), SHIP_LEDGER_FILES)) console.log('the live ledger is committed on top');
       throw new Error(`${commit.slice(0, 12)} does not ship: fix every failure above, commit, and ship again; what failed runs again in full and only what the fix reaches runs besides`);
     }
     const left = stillToRun(SHIP_STEPS, kept);
     if (left.length > 0) {
       console.log(`\n✓ ${run.steps.map((step) => shortName(step.script)).join(', ')} passed on ${commit.slice(0, 12)} in ${minutesSince(started)} min; ship still needs ${left.map((step) => shortName(step.script)).join(', ')}`);
-      if (commitLedger(REPO, `The live ledger records ${commit.slice(0, 12)} passing ${run.steps.map((step) => shortName(step.script)).join(', ')}`)) console.log('the live ledger is committed on top');
+      if (commitLedger(REPO, ledgerMessage(commit, 'ship', [], run.steps.map((step) => step.script)), SHIP_LEDGER_FILES)) console.log('the live ledger is committed on top');
       return;
     }
     const steps = SHIP_STEPS.map((step) => kept.find((passed) => passed.script === step.script)!);
@@ -117,7 +127,7 @@ async function main(): Promise<void> {
     for (const step of steps) console.log(`  ${shortName(step.script)}: ${step.scope ? scopeSaid(step.scope) : 'ran in full'}`);
   }
 
-  if (commitLedger(REPO, `The live ledger records ${commit.slice(0, 12)} passing ship`)) console.log('the live ledger is committed on top');
+  if (commitLedger(REPO, ledgerMessage(commit, 'ship', []), SHIP_LEDGER_FILES)) console.log('the live ledger is committed on top');
   if (!PUSH) {
     console.log('not pushed (--no-push)');
     return;
@@ -126,7 +136,7 @@ async function main(): Promise<void> {
   if (pushed.status !== 0) throw new Error('git push failed');
 }
 
-main().catch((err: Error) => {
+sweptAfter('ship', REPO, main).catch((err: Error) => {
   console.error(`\n✗ ship: ${err.message}`);
   process.exit(1);
 });

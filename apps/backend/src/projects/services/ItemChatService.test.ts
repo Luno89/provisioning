@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { ItemChatService } from './ItemChatService.js';
 
@@ -30,11 +30,28 @@ describe('the chat of a story', () => {
     expect(await db.engine.getConversation('ann', 'story-l1')).toEqual(chat);
   });
 
+  it('carries its project when the story\'s tree has one, so the people on the project reach it as they reach the channel', async () => {
+    const { db, service } = await setUp();
+    await db.projects.saveTree({ id: 't1', ownerId: 'ann', name: 'Shop', type: 'odoo-addons', projectIds: ['p1'], createdAt: at, updatedAt: at });
+    expect(await service.ensure('ann', { kind: 'story', leafId: 'l1' })).toMatchObject({ id: 'story-l1', treeId: 't1', leafId: 'l1', projectId: 'p1' });
+    expect(await service.ensure('ann', { kind: 'feature', branchId: 'b1' })).toMatchObject({ id: 'feature-b1', treeId: 't1', branchId: 'b1', projectId: 'p1' });
+    expect((await db.engine.getConversation('ann', 'story-l1'))?.projectId).toBe('p1');
+  });
+
   it('is the same chat the next time, with what was said in it', async () => {
     const { db, service } = await setUp();
     await service.ensure('ann', { kind: 'story', leafId: 'l1' });
-    await db.engine.saveConversation({ ...(await db.engine.getConversation('ann', 'story-l1'))!, messages: [{ role: 'user', content: 'hi', at }] });
+    await db.engine.appendMessage('ann', 'story-l1', { role: 'user', content: 'hi', at });
     expect((await service.ensure('ann', { kind: 'story', leafId: 'l1' }))?.messages).toHaveLength(1);
+  });
+
+  it('is the chat already there, with what was said in it, for someone who asked at the moment it was made', async () => {
+    const { db, service } = await setUp();
+    await service.ensure('ann', { kind: 'story', leafId: 'l1' });
+    await db.engine.appendMessage('ann', 'story-l1', { role: 'user', content: 'hi', at });
+    vi.spyOn(db.engine, 'getConversation').mockResolvedValueOnce(undefined);
+    expect((await service.ensure('ann', { kind: 'story', leafId: 'l1' }))?.messages).toMatchObject([{ content: 'hi' }]);
+    expect((await db.engine.getConversation('ann', 'story-l1'))?.messages).toHaveLength(1);
   });
 
   it('is not made for another owner\'s story or one that is not there', async () => {

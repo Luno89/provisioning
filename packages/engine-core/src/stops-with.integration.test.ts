@@ -68,6 +68,18 @@ describe('a program started for a piece of work that is cancelled', () => {
     expect((reported as CancelledFailure).details).toEqual([{ killed: ['sleep', 'sh'] }]);
   });
 
+  it('names the program that was asked for when another program runs it', async () => {
+    const stop = new AbortController();
+    const { inbound } = killOnCancel()({ cancellationSignal: stop.signal, cancellationDetails: { cancelRequested: true } } as never);
+    const reported = await inbound.execute({}, async () => {
+      const wrapped = nodeStreams.start({ command: 'env', args: ['sleep', '600'] }, { program: '/usr/bin/sleep' });
+      stop.abort('cancelled');
+      await wrapped.exited;
+      throw new Error('the program was killed');
+    }).catch((err: unknown) => err);
+    expect((reported as CancelledFailure).details).toEqual([{ killed: ['sleep'] }]);
+  });
+
   it('kills at once what the named workflows\' activities started, waits until those activities ended, names the programs, and leaves another workflow\'s alone', async () => {
     const neverCancelled = new AbortController();
     const inWorkflow = (workflowId: string) => killOnCancel()({ cancellationSignal: neverCancelled.signal, info: { workflowExecution: { workflowId, runId: 'r' } } } as never).inbound;

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, hotfixFromRecord, newestReleasable, nextVersion, pinnedSigners, releaseRefusal, shippedThrough, signingKeyProblem, soakedThrough, tagMessage, VERIFY_RELEASE, type StepPassed } from './lib/gates.js';
+import { checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, hotfixFromRecord, newestReleasable, nextVersion, pinnedSigners, releaseRefusal, SHIP_LEDGER_FILES, shippedThrough, signingKeyProblem, soakedThrough, tagMessage, VERIFY_RELEASE, type StepPassed } from './lib/gates.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { auditsOwed, changedNow, commitLedger, git, githubSlug, pushedGates, readIfThere, readRecord, releaseKey, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
   if (unsigned) throw new Error(`${version} was tagged but does not verify: ${unsigned}`);
   console.log(`✓ ${version} ${HOTFIXING ? 'tagged as a hotfix' : 'released'}: ${steps.length} steps in ${minutesSince(started)} min, tagged and signed`);
 
-  const ledger = HOTFIXING ? false : commitLedger(REPO, `The live ledger records ${version} passing release`);
+  const ledger = HOTFIXING ? false : commitLedger(REPO, `The live ledger records ${version} passing release`, SHIP_LEDGER_FILES);
   if (!PUSH) {
     console.log(`not pushed (--no-push); push with: git push origin ${ledger ? 'main ' : ''}${version}`);
     return;

@@ -14,7 +14,11 @@ COPY scripts/terraform-providers.sh /build/terraform-providers.sh
 COPY scripts/lib/fetched.sh /build/lib/fetched.sh
 RUN sh /build/terraform-providers.sh /tools/terraform-providers
 
-FROM node:22-bookworm-slim AS deps
+FROM node:22-bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client openssl tini && rm -rf /var/lib/apt/lists/*
+COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
+
+FROM runtime AS deps
 WORKDIR /app
 RUN chown node:node /app
 USER node
@@ -36,16 +40,14 @@ COPY --chown=node:node vendor/decode-uri-component/ vendor/decode-uri-component/
 RUN npm ci
 
 FROM deps AS source
-COPY --chown=node:node . .
 COPY --chown=node:node --from=tools /tools/ ./bin/
+COPY --chown=node:node . .
 
 FROM source AS frontend
 RUN npm run build -w apps/frontend
 
 FROM source
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client openssl tini && rm -rf /var/lib/apt/lists/*
-COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/entrypoint
 USER node
 COPY --chown=node:node --from=frontend /app/apps/frontend/dist ./apps/frontend/dist

@@ -5,9 +5,9 @@ import { clusterDashboardUrl } from '../../infrastructure'
 import { useCan } from '../../platform'
 import { Chart } from './Chart'
 import { Bar, EpisodeList, FiringList, HealthNotRead, HistorySetting, RangePicker, Section, StateBadge } from './Parts'
-import { CHARTS, windowOf, healthHash, sectionHash, useClusterHealth } from '../shared'
+import { CHARTS, windowOf, healthHash, useClusterHealth } from '../shared'
 
-export function ClusterHealth({ clusterId, standalone = false, actions, grafana = true }: { clusterId: string; standalone?: boolean; actions?: ReactNode; grafana?: boolean }) {
+export function ClusterHealth({ clusterId, actions, grafana = true }: { clusterId: string; actions?: ReactNode; grafana?: boolean }) {
   const [range, setRange] = useState<Range>('24h')
   const can = useCan()
   const health = useClusterHealth(clusterId, range)
@@ -21,13 +21,7 @@ export function ClusterHealth({ clusterId, standalone = false, actions, grafana 
     <div className="space-y-5 overflow-y-auto p-1" data-testid="cluster-health">
       <HealthNotRead read={health} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          {standalone && <a href={sectionHash('clusters')} className="text-[11px] text-slate-500 hover:text-slate-300">← Clusters</a>}
-          <div className="flex items-center gap-3">
-            {standalone && <h2 className="text-lg font-semibold text-slate-100">{cluster.name}</h2>}
-            <StateBadge state={cluster.state} />
-          </div>
-        </div>
+        <StateBadge state={cluster.state} />
         <div className="flex flex-wrap items-center gap-2">
           {actions}
           <RangePicker range={range} onPick={setRange} />

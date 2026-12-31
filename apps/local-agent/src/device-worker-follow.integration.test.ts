@@ -10,6 +10,7 @@ import { IdleGate } from './idle-gate.js';
 import { LocalMcpServer } from './local-mcp.js';
 import { hostCluster, type MachineHost } from './machine-cluster.js';
 import { followedAccess } from './koala-access.js';
+import { PersonHides } from './person-hides.js';
 import { tokenCheckingFront } from './testing/token-front.js';
 import { untilFound, waiting } from '@koala/engine-core/probed';
 
@@ -24,7 +25,7 @@ describe('the machine agent following its Koala for its device worker', () => {
     const sessions = new ExternalAgentSessions({ rootDir: world.rootDir, launches: {}, mcp: new LocalMcpServer({ log: () => undefined }), gate });
     const handed: DeviceWorkerOptions[] = [];
     const noKoalaK3s: MachineHost = { ...hostCluster(async () => undefined), exists: async () => false };
-    const host = followEngineWorker(socket, { deviceId: 'follow-desk', rootDir: world.rootDir } as never, { url: `http://127.0.0.1:${port}`, resource: 'urn:koala:instance:follow', access: followedAccess({ token: async () => 'koala-token', freshToken: async () => 'koala-token', renewsAt: () => Date.now() + 60 * 60 * 1000 }) }, sessions, gate, noKoalaK3s, (options) => { handed.push(options); return startDeviceWorker(options); });
+    const host = followEngineWorker(socket, { deviceId: 'follow-desk', rootDir: world.rootDir } as never, { url: `http://127.0.0.1:${port}`, resource: 'urn:koala:instance:follow', access: followedAccess({ token: async () => 'koala-token', freshToken: async () => 'koala-token', renewsAt: () => Date.now() + 60 * 60 * 1000 }) }, sessions, gate, noKoalaK3s, new PersonHides(), (options) => { handed.push(options); return startDeviceWorker(options); });
     expect(host).toBeDefined();
 
     const pollers = async () => (await world.env.client.workflowService.describeTaskQueue({
@@ -51,7 +52,7 @@ describe('the machine agent following its Koala for its device worker', () => {
     const access = followedAccess({ token: async () => tokens.token(), freshToken: async () => tokens.fresh(), renewsAt: () => Date.now() + 60 * 60 * 1000 });
     const noKoalaK3s: MachineHost = { ...hostCluster(async () => undefined), exists: async () => false };
     const started: string[] = [];
-    const host = followEngineWorker(socket, { deviceId, rootDir: world.rootDir } as never, { url: `http://127.0.0.1:${port}`, resource: `urn:koala:instance:${deviceId}`, access }, sessions, gate, noKoalaK3s, (options) => { started.push(options.token); return startDeviceWorker(options); })!;
+    const host = followEngineWorker(socket, { deviceId, rootDir: world.rootDir } as never, { url: `http://127.0.0.1:${port}`, resource: `urn:koala:instance:${deviceId}`, access }, sessions, gate, noKoalaK3s, new PersonHides(), (options) => { started.push(options.token); return startDeviceWorker(options); })!;
     const end = async () => {
       await host.stop();
       socket.close();
@@ -94,6 +95,6 @@ describe('the machine agent following its Koala for its device worker', () => {
     const gate = new IdleGate();
     const socket = connect('http://127.0.0.1:1', { autoConnect: false });
     const sessions = new ExternalAgentSessions({ rootDir: world.rootDir, launches: {}, mcp: new LocalMcpServer({ log: () => undefined }), gate });
-    expect(followEngineWorker(socket, { rootDir: world.rootDir } as never, { url: 'http://127.0.0.1:1', resource: 'urn:koala:instance:follow', access: followedAccess({ token: async () => '', freshToken: async () => '', renewsAt: () => undefined }) }, sessions, gate, hostCluster(async () => undefined), startDeviceWorker)).toBeUndefined();
+    expect(followEngineWorker(socket, { rootDir: world.rootDir } as never, { url: 'http://127.0.0.1:1', resource: 'urn:koala:instance:follow', access: followedAccess({ token: async () => '', freshToken: async () => '', renewsAt: () => undefined }) }, sessions, gate, hostCluster(async () => undefined), new PersonHides(), startDeviceWorker)).toBeUndefined();
   });
 });

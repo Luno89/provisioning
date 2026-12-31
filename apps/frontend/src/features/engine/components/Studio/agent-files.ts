@@ -1,8 +1,8 @@
-import { Box, Brain, FileText, FlaskConical, Inbox, Info, ListChecks, Network, Play, Settings2, Share2, Wrench, type LucideIcon } from 'lucide-react'
+import { Box, Brain, FileText, FlaskConical, History, Inbox, Info, ListChecks, Network, Play, Settings2, Share2, Wrench, type LucideIcon } from 'lucide-react'
 
 export type AgentFileId =
   | 'overview' | 'prompt' | 'procedure' | 'tools' | 'hand-offs' | 'workspace' | 'settings'
-  | 'memories' | 'checks' | 'coverage' | 'changes' | 'try'
+  | 'history' | 'memories' | 'checks' | 'coverage' | 'changes' | 'try'
 
 export const AGENT_FILES: readonly { id: AgentFileId; title: string; icon: LucideIcon; startsGroup?: boolean }[] = [
   { id: 'overview', title: 'Overview', icon: Info },
@@ -12,6 +12,7 @@ export const AGENT_FILES: readonly { id: AgentFileId; title: string; icon: Lucid
   { id: 'hand-offs', title: 'Hand-offs', icon: Share2 },
   { id: 'workspace', title: 'Workspace', icon: Box },
   { id: 'settings', title: 'Settings', icon: Settings2 },
+  { id: 'history', title: 'History', icon: History },
   { id: 'memories', title: 'Memories', icon: Brain, startsGroup: true },
   { id: 'checks', title: 'Checks', icon: FlaskConical },
   { id: 'coverage', title: 'Coverage', icon: ListChecks },

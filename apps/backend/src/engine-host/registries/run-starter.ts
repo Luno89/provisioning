@@ -5,10 +5,11 @@ import { v4 as uuidv4 } from 'uuid';
 import { DEFAULT_ENGINE_TASK_QUEUE, RUN_ABOUT_MEMO, RUN_AGENT_MEMO, RUN_CONVERSATION_MEMO, RUN_ID_MEMO, workflowOfRun } from '../temporal/contracts.js';
 import type { SamplingConfig } from '@koala/harness-types';
 import type { AgentRegistry } from './registry.js';
+import type { BoundConversation } from '../conversation-binding.js';
 import { machineChoiceId, type MachineChoice } from '@koala/agent-engine/procedure';
 import type { ProcedureRunInput, RunTicket } from '../temporal/contracts.js';
 import type { Principal } from '../../platform/index.js';
-import type { GrantRequest, GrantStartedBy } from '../../engine/index.js';
+import type { GrantRequest, GrantStartedBy, RunCopies, TalkRemembered } from '../../engine/index.js';
 
 export interface WorkflowStarter {
   start(
@@ -46,6 +47,7 @@ export interface StartRunRequest {
   asker?: Principal | undefined;
   projectId?: string | undefined;
   keptTo?: string | undefined;
+  remembers?: TalkRemembered | undefined;
 }
 
 export type ChatModel = { modelId: string } | { problem: string };
@@ -81,12 +83,13 @@ export { UnknownAgentError };
 
 export interface RunStarterOptions {
   registry: AgentRegistry;
+  copies: Pick<RunCopies, 'take' | 'keepForRun'>;
   principal: (ownerId: string) => Promise<Principal>;
   grants: { issue(request: GrantRequest): Promise<{ id: string }>; withdraw(id: string): Promise<void> };
   workflows: () => WorkflowStarter | undefined;
   taskQueue?: string | undefined;
   newRunId?: (() => string) | undefined;
-  binding?: ((ownerId: string, conversationId: string) => Promise<Record<string, string> | undefined>) | undefined;
+  binding?: ((ownerId: string, conversationId: string, asker: Principal) => Promise<BoundConversation | undefined>) | undefined;
   continueAfterEvents?: number | undefined;
   machines: (ownerId: string, choice: MachineChoice) => Promise<string | undefined>;
   models: { route(ownerId: string, modelId?: string | null, endpointId?: string | null): Promise<{ provider: { id: string } }> };
@@ -138,12 +141,15 @@ export function createRunStarter(options: RunStarterOptions) {
       const modelId = runnable.machine ? machineChoiceId(runnable.machine) : request.modelId;
 
       const runId = request.runId ?? newRunId();
+      const { copy, contentNames, procedure } = await options.copies.take({ ownerId: request.ownerId, registry: options.registry, runnable, ...(request.conversationId ? { conversationId: request.conversationId } : {}) });
+      await options.copies.keepForRun({ runId, ownerId: request.ownerId, copy, agentSlug: request.agentSlug, procedureId: procedure.id });
 
       const principal = request.asker ?? await options.principal(request.ownerId);
       const askedBy = request.asker && request.asker.id !== request.ownerId ? request.asker.id : undefined;
-      const bound = request.conversationId && options.binding
-        ? await options.binding(request.ownerId, request.conversationId)
+      const told = request.conversationId && options.binding
+        ? await options.binding(request.ownerId, request.conversationId, principal)
         : undefined;
+      const bound = told?.given;
       const grantProject = request.keptTo ?? request.projectId;
       const grant = await options.grants.issue({
         ownerId: request.ownerId,
@@ -152,6 +158,8 @@ export function createRunStarter(options: RunStarterOptions) {
         startedBy: request.startedBy,
         ...(grantProject ? { projectId: grantProject } : {}),
         ...(request.conversationId ? { conversationId: request.conversationId } : {}),
+        ...(told?.aboutBuilds ? { aboutBuilds: true } : {}),
+        ...(request.remembers ? { remembers: request.remembers } : {}),
       });
       const ticket: RunTicket = {
         runId,
@@ -167,6 +175,7 @@ export function createRunStarter(options: RunStarterOptions) {
         ...(runnable.inPlace ? { inPlace: true } : {}),
         ...(request.modelReach ? { modelReach: request.modelReach } : {}),
         ...(request.sampling ? { sampling: request.sampling } : {}),
+        copy,
       };
 
       const given = Object.fromEntries(Object.entries(request.inputs ?? {})
@@ -174,7 +183,8 @@ export function createRunStarter(options: RunStarterOptions) {
 
       const input: ProcedureRunInput = {
         ticket,
-        procedure: runnable.procedure,
+        procedure,
+        contentNames,
         inputs: {
           ...given,
           ...(bound ?? {}),

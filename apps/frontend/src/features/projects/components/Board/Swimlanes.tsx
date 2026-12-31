@@ -5,8 +5,9 @@ import { BOARD_COLUMNS, STATE_HINT } from '../../lib/leaf-types'
 import { SortableStoryCard, StoryCard } from './StoryCard'
 import { featureOrderAfterMove, storyOrderAfterMove, type Epic, type Feature } from './board'
 
-export function Swimlanes({ epic, selectedLeafId, selectedFeatureId, onOpenLeaf, onOpenFeature, onOrderStories, onOrderFeatures }: {
+export function Swimlanes({ epic, points, selectedLeafId, selectedFeatureId, onOpenLeaf, onOpenFeature, onOrderStories, onOrderFeatures }: {
   epic: Epic
+  points: boolean
   selectedLeafId?: string | undefined
   selectedFeatureId?: string | undefined
   onOpenLeaf: (leafId: string) => void
@@ -19,7 +20,7 @@ export function Swimlanes({ epic, selectedLeafId, selectedFeatureId, onOpenLeaf,
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   if (epic.features.length === 0) {
-    return <p className="px-1 py-3 text-[12px] text-slate-500">No features yet. They appear once a plan for this tree is approved.</p>
+    return <p className="px-1 py-3 text-[12px] text-slate-500">No epics yet. They appear once a plan is approved, or when one is added under Epics.</p>
   }
 
   const dropped = (feature: Feature) => (event: DragEndEvent) => {
@@ -44,7 +45,7 @@ export function Swimlanes({ epic, selectedLeafId, selectedFeatureId, onOpenLeaf,
         </colgroup>
         <thead>
           <tr>
-            <th scope="col" className="text-left text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1 py-1">Feature</th>
+            <th scope="col" className="text-left text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1 py-1">Epic</th>
             {BOARD_COLUMNS.map((column) => (
               <th key={column.id} scope="col" title={STATE_HINT[column.id]} className="text-left text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1 py-1">
                 {column.label} <span className="font-mono text-slate-600">{epic.totals[column.id]}</span>
@@ -61,16 +62,16 @@ export function Swimlanes({ epic, selectedLeafId, selectedFeatureId, onOpenLeaf,
                   onClick={() => onOpenFeature(feature.id)}
                   aria-pressed={feature.id === selectedFeatureId}
                   className={`text-left hover:underline cursor-pointer break-words ${feature.id === selectedFeatureId ? 'text-emerald-300' : ''}`}
-                  title="Open this feature and its chat"
+                  title="Open this epic"
                 >
                   {feature.title}
                 </button>
                 {movable && (
                   <span className="mt-1 flex gap-0.5">
-                    <button type="button" onClick={() => moveFeature(feature.id, -1)} disabled={index === 0} aria-label={`Move “${feature.title}” up`} title="Worked before the feature above" className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-[var(--bark-700)] disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default">
+                    <button type="button" onClick={() => moveFeature(feature.id, -1)} disabled={index === 0} aria-label={`Move “${feature.title}” up`} title="Worked before the epic above" className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-[var(--bark-700)] disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default">
                       <ArrowUp size={11} aria-hidden="true" />
                     </button>
-                    <button type="button" onClick={() => moveFeature(feature.id, 1)} disabled={index === epic.features.length - 1} aria-label={`Move “${feature.title}” down`} title="Worked after the feature below" className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-[var(--bark-700)] disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default">
+                    <button type="button" onClick={() => moveFeature(feature.id, 1)} disabled={index === epic.features.length - 1} aria-label={`Move “${feature.title}” down`} title="Worked after the epic below" className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-[var(--bark-700)] disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default">
                       <ArrowDown size={11} aria-hidden="true" />
                     </button>
                   </span>
@@ -85,7 +86,7 @@ export function Swimlanes({ epic, selectedLeafId, selectedFeatureId, onOpenLeaf,
                         <SortableContext items={stories.map((story) => story.leaf.id)} strategy={verticalListSortingStrategy}>
                           <div className="space-y-1.5">
                             {stories.map((story) => (
-                              <SortableStoryCard key={story.leaf.id} story={story} selected={story.leaf.id === selectedLeafId} onOpen={() => onOpenLeaf(story.leaf.id)} />
+                              <SortableStoryCard key={story.leaf.id} story={story} points={points} selected={story.leaf.id === selectedLeafId} onOpen={() => onOpenLeaf(story.leaf.id)} />
                             ))}
                           </div>
                         </SortableContext>
@@ -93,7 +94,7 @@ export function Swimlanes({ epic, selectedLeafId, selectedFeatureId, onOpenLeaf,
                     ) : (
                       <div className="space-y-1.5">
                         {stories.map((story) => (
-                          <StoryCard key={story.leaf.id} story={story} selected={story.leaf.id === selectedLeafId} onOpen={() => onOpenLeaf(story.leaf.id)} />
+                          <StoryCard key={story.leaf.id} story={story} points={points} selected={story.leaf.id === selectedLeafId} onOpen={() => onOpenLeaf(story.leaf.id)} />
                         ))}
                       </div>
                     )}

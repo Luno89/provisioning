@@ -1,12 +1,12 @@
 import { addPushDevice, getNotifications, getPush, notificationKeys, pushKeys, removePushDevice, sendTestEmail, sendTestPush, setEmailChoice, type EmailChoice, type NotificationView } from '../monitoring'
 import { abilitiesOf, pushSupport, subscribeThisDevice, thisDeviceEndpoint, unsubscribeThisDevice } from './lib/this-device'
 import { useRef } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { accountKeys, changePassword, endOtherSessions, getApiClientsRevoked, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { accountKeys, changePassword, endOtherSessions, getApiClientsRevoked, getSecurityEvents, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
 import type { Proof, RemovalStarted, TwoFactorChange, TwoFactorSaved } from './types'
 import { getInstanceAddresses, instanceAddressKeys, setNestedAddresses } from '../instances'
-import { deploymentKeys } from '../infrastructure'
-import { accountRemovalPlace, disconnectShared, pauseShared, reconnectSocket, signOut } from '../platform'
+import { deploymentKeys } from '../apps'
+import { accountPagePlace, accountRemovalPlace, useSigningOut } from '../platform'
 
 export { confirmMatches, koalaAwayText, koalaProblemText, refusalBlockers, removalText } from './lib/removal-text'
 export { apiClientsText } from './lib/api-clients'
@@ -22,7 +22,8 @@ export function useRemovalPreview(enabled: boolean) {
 }
 
 export function useRemoveMyAccount(onRemoved: (started: RemovalStarted) => void) {
-  return useMutation({ mutationFn: ({ confirm, proof }: { confirm: string; proof: Proof }) => signOut({ pause: pauseShared, resume: reconnectSocket, drop: disconnectShared, endSession: () => removeMyAccount(confirm, proof) }), onSuccess: onRemoved })
+  const signOut = useSigningOut()
+  return useMutation({ mutationFn: ({ confirm, proof }: { confirm: string; proof: Proof }) => signOut(() => removeMyAccount(confirm, proof)), onSuccess: onRemoved })
 }
 
 export function useMyRemovalProgress(progress: string) {
@@ -65,6 +66,20 @@ export function useSaveTwoFactor(onSaved: (saved: TwoFactorSaved) => void) {
 
 export function useAccountRemovalPlace(enabled: boolean) {
   return useQuery({ queryKey: ['auth', 'account-removal'], queryFn: accountRemovalPlace, enabled, staleTime: Infinity })
+}
+
+export function useAccountPagePlace(enabled: boolean) {
+  return useQuery({ queryKey: ['auth', 'account-page'], queryFn: accountPagePlace, enabled, staleTime: Infinity })
+}
+
+export function useSecurityEvents(enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: accountKeys.security(),
+    queryFn: ({ pageParam }) => getSecurityEvents(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.older,
+    enabled,
+  })
 }
 
 export function usePeople() {

@@ -8,6 +8,8 @@ import type { Auth } from '../../../../backend/src/platform/middleware/auth'
 import { rootAuthOver } from '../../../../backend/src/platform/testing/root-auth'
 import { errorResponder } from '../../../../backend/src/platform/middleware/async-route'
 import { refuseWorkOfDeletingProjects } from '../../../../backend/src/projects/wiring/deleting-refusals'
+import { wirePresence } from '../../../../backend/src/projects/wiring/presence'
+import type { ProjectPresence } from '../../../../backend/src/projects/services/ProjectPresence'
 import { projectsOnly } from '../../../../backend/src/platform/middleware/projects-only'
 import { COLLABORATOR_REACHES } from '../../../../backend/src/projects/lib/collaborator-reaches'
 import { AccessRevocations } from '../../../../backend/src/platform/services/AccessRevocations'
@@ -20,6 +22,9 @@ import { passwordRouter } from '../../../../backend/src/accounts/routes/password
 import { devicesFor, type Devices } from '../../../../backend/src/accounts/routes/device'
 import { AuthService } from '../../../../backend/src/accounts/services/AuthService'
 import { PasswordService } from '../../../../backend/src/accounts/services/PasswordService'
+import type { SecurityEvents } from '../../../../backend/src/accounts/services/SecurityEvents'
+import type { SecurityHappenings } from '../../../../backend/src/accounts/services/SecurityHappenings'
+import { securityOver } from '../../../../backend/src/accounts/testing/security'
 import { loadBreachedPasswords } from '../../../../backend/src/accounts/services/breached-passwords'
 import { newInviteCode, inviteCodeHash, inviteExpiry } from '../../../../backend/src/platform/lib/invite-codes'
 import { seedAll } from '../../../../backend/src/scripts/seed-all'
@@ -42,6 +47,9 @@ export interface Site {
   devices: Devices
   origin: string
   io: SocketServer
+  presence: ProjectPresence
+  security: SecurityEvents
+  happenings: SecurityHappenings
 }
 
 export interface Mail {
@@ -129,20 +137,21 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   const world = throughRoot ? undefined : rootAuthOver(db, { publicUrl: origin, open: openRoutesOf('root'), setupCode: SETUP_CODE, revocations })
   const auth = throughRoot ? throughRoot.instanceAuth : world!.auth
   const mailbox: Mail[] = []
-  const authService = new AuthService(db, { codeKey: CODE_KEY, mail: { available: () => ({ ok: true }), toAddress: async (to, message) => { mailbox.push({ to, ...message }) } } })
-  const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: loadBreachedPasswords(), revocations })
+  const { security, happenings } = securityOver(db)
+  const authService = new AuthService(db, { codeKey: CODE_KEY, security: asInstance ? undefined : security, happenings: asInstance ? undefined : happenings, mail: { available: () => ({ ok: true }), toAddress: async (to, message) => { mailbox.push({ to, ...message }) } } })
+  const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: loadBreachedPasswords(), revocations, security, happenings })
   const devices = devicesFor({ auth, store: db.accounts, authService, place: { holdsAccounts: !asInstance }, ...(asInstance ? {} : { revocations }) })
 
   if (!throughRoot) app.use('/api', auth.requireAuth)
   if (asInstance) app.use('/api', projectsOnly(COLLABORATOR_REACHES, INSTANCE_OWNER))
   app.use(express.json({ limit: JSON_LIMITS.signedIn }))
   if (world) world.mount(app, { authService, codeKey: CODE_KEY, devices })
-  app.use('/api/auth', authRouter({ db, authService, auth, devices, codeKey: CODE_KEY, appUrl: origin, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: !asInstance, instanceOwnerId: asInstance ? INSTANCE_OWNER : undefined, revocations, passwords, apiClients: new OwnerApiClients(db.instances) }))
+  app.use('/api/auth', authRouter({ db, authService, auth, devices, codeKey: CODE_KEY, appUrl: origin, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: !asInstance, instanceOwnerId: asInstance ? INSTANCE_OWNER : undefined, revocations, security, passwords, apiClients: new OwnerApiClients(db.instances) }))
   if (!asInstance) app.use('/api/auth/password', passwordRouter({ passwords, devices }))
   refuseWorkOfDeletingProjects(app, db)
   const api = express.Router()
   app.use('/api', api)
-  await mount({ db, api, auth, devices, origin, io })
+  await mount({ db, api, auth, devices, origin, io, presence: wirePresence({ db, io }), security, happenings })
   app.use(errorResponder)
 
   moveThePageTo(origin)

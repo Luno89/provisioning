@@ -591,7 +591,7 @@ const workspaceChange: Scenario = {
       repository: { of: 'tree', files: [{ path: 'moo.txt', contains: ['moo'] }] },
     } },
     { name: 'the quiet tree runs again', do: { runTree: true }, expect: { outcome: 'ok' } },
-    { name: 'the Studio adds a package', do: { editWorkspace: { packages: { pip: [WORKSPACE_PACKAGE], dnf: ['jq'] } } }, expect: {
+    { name: 'the project\'s Settings add a package', do: { editWorkspace: { packages: { pip: [WORKSPACE_PACKAGE], dnf: ['jq'] } } }, expect: {
       outcome: 'ok',
       repository: { of: 'tree', files: [{ path: '.koala/workspace.json', contains: ['"jq"', `"${WORKSPACE_PACKAGE}"`] }] },
     } },

@@ -1,16 +1,14 @@
 import { accessOf, grantProblem } from '../lib/tool-access.js';
 import { isMcpToolName } from '../lib/mcp-tools.js';
-import type { Principal } from '../../platform/index.js';
+import { contentNameOf, type Principal } from '../../platform/index.js';
 import { capabilitiesOf, effectiveTools, type ToolContract } from '@koala/engine-core';
 import {
   environmentFor,
   isFork,
   LANGUAGE_IDS,
   planFor,
-  toRecord,
   visibleAgents,
   type Persona,
-  type PersonaRecord,
   type SourcedTool,
   type ToolDefinition,
   type ImageContent,
@@ -18,8 +16,9 @@ import {
   type WorkspaceDependency,
 } from '@koala/agent-engine';
 import type { AgentDirectory, GrantMeta } from '../../engine-host/registries/agent-directory.js';
-import { sameSeededRow } from '../../platform/index.js';
-import { missingGrants, type GroupDefinition, type Procedure } from '@koala/agent-engine/procedure';
+import { agentContents } from '../lib/definition-versions.js';
+import type { Comparison, DefinitionRef, DeletedDefinition, MovedOn, OpenedVersion, SaveFrom, VersionView } from './DefinitionVersions.js';
+import { missingGrants, QUIET_MINUTES, REPLY_CEILING, settingsProblems, whatChanged, type GroupDefinition, type Procedure } from '@koala/agent-engine/procedure';
 import type { ImageStanding } from '../../engine-host/sandboxes/image-builder.js';
 import { platformGroups } from '../../extensions/installed.js';
 import { usesNode } from '../lib/procedure-reach.js';
@@ -28,6 +27,7 @@ import { planWorkspace } from '../../extensions/workspace-bases.js';
 import type { McpServerRecord } from '../lib/mcp-servers.js';
 
 export interface EditableAgent extends Persona {
+  contentName: string;
   mine: boolean;
   recallsMemories: boolean;
   usedBy: AgentUsage[];
@@ -46,10 +46,6 @@ const withContents = (standing: ImageStanding, plan: ImagePlan): AgentImage => (
 
 export interface AgentServiceOptions {
   agents: AgentDirectory;
-  records: {
-    save(record: PersonaRecord): Promise<void>;
-    remove(ownerId: string | undefined, slug: string): Promise<void>;
-  };
   tools(ownerId: string): Promise<ToolDefinition[]>;
   procedures(ownerId: string): Promise<readonly Procedure[]>;
   published?: ((ownerId: string) => Promise<readonly GroupDefinition[]>) | undefined;
@@ -63,10 +59,15 @@ export interface AgentServiceOptions {
 }
 
 export type SaveAgentOutcome =
-  | { saved: true; agent: EditableAgent }
-  | { saved: false; problems: string[] };
+  | { saved: true; agent: EditableAgent; unchanged?: true }
+  | { saved: false; problems: string[]; movedOn?: MovedOn | undefined };
+
+export type SavePromptOutcome =
+  | { saved: true }
+  | { saved: false; problems: string[]; stale?: true };
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
+const refOf = (ownerId: string, id: string): DefinitionRef => ({ ownerId, kind: 'agent', id });
 
 export function agentProblems(
   value: unknown,
@@ -105,8 +106,8 @@ export function agentProblems(
   }
 
   const EFFECTS = ['read', 'propose', 'write'];
-  if (agent.concludeAfterMinutes !== undefined && !(typeof agent.concludeAfterMinutes === 'number' && agent.concludeAfterMinutes > 0)) {
-    problems.push('a conversation concludes after a number of quiet minutes greater than zero; leave it blank for the default');
+  if (agent.concludeAfterMinutes !== undefined && settingsProblems(QUIET_MINUTES, agent.concludeAfterMinutes).length > 0) {
+    problems.push('a conversation concludes after a whole number of quiet minutes greater than zero; leave it blank for the default');
   }
   if (agent.maxEffect !== undefined && !EFFECTS.includes(agent.maxEffect)) {
     problems.push(`"${String(agent.maxEffect)}" is not a limit — an agent may be limited to read, propose or write`);
@@ -136,8 +137,8 @@ export function agentProblems(
     }
   }
 
-  if (agent.model?.replyCeiling !== undefined && (!Number.isInteger(agent.model.replyCeiling) || agent.model.replyCeiling < 256)) {
-    problems.push('the reply ceiling has to be a whole number of at least 256 tokens');
+  if (agent.model?.replyCeiling !== undefined && settingsProblems(REPLY_CEILING, agent.model.replyCeiling).length > 0) {
+    problems.push(`the reply ceiling has to be a whole number of at least ${REPLY_CEILING.minimum} tokens`);
   }
 
   if (problems.length === 0) {
@@ -226,7 +227,7 @@ export class AgentService {
     const usage = agentUsage({ agents, procedures, treeTypes, groups: platformGroups() });
     return Promise.all(agents
       .sort((a, b) => a.slug.localeCompare(b.slug))
-      .map(async (agent) => ({ ...agent, mine: isFork(agent), recallsMemories: recallsMemories(agent, procedures), usedBy: usage.get(agent.slug) ?? [], toolSources: sources[agent.slug] ?? [], serverSources: serverSources[agent.slug] ?? [], handOffSources: handOffSources[agent.slug] ?? [], ...(await this.imageOf(ownerId, agent, tools, servers)) })));
+      .map(async (agent) => ({ ...agent, contentName: contentNameOf(agentContents(agent)), mine: isFork(agent), recallsMemories: recallsMemories(agent, procedures), usedBy: usage.get(agent.slug) ?? [], toolSources: sources[agent.slug] ?? [], serverSources: serverSources[agent.slug] ?? [], handOffSources: handOffSources[agent.slug] ?? [], ...(await this.imageOf(ownerId, agent, tools, servers)) })));
   }
 
   async get(ownerId: string, slug: string): Promise<EditableAgent | undefined> {
@@ -260,7 +261,7 @@ export class AgentService {
     return this.started(ownerId, after.find((one) => one.slug === slug) ?? agent, tools, servers);
   }
 
-  async save(ownerId: string, input: unknown, granter?: Principal | undefined): Promise<SaveAgentOutcome> {
+  async save(ownerId: string, input: unknown, how: SaveFrom, granter?: Principal | undefined): Promise<SaveAgentOutcome> {
     const [tools, procedures, { agents }, servers, groups] = await Promise.all([
       this.options.tools(ownerId),
       this.options.procedures(ownerId),
@@ -278,24 +279,17 @@ export class AgentService {
       groups,
     });
     if (problems.length > 0) return { saved: false, problems };
-    const wanted: Persona = { ...(input as Persona), ownerId };
+    const wanted: Persona = { ...(input as Persona), ownerId, tools: (input as Persona).tools ?? [] };
     if (granter) {
-      const refused = (wanted.tools ?? []).flatMap((name) => {
+      const refused = wanted.tools.flatMap((name) => {
         const problem = grantProblem(name, accessOf(name, tools.find((tool) => tool.name === name), isMcpToolName(name)), granter, ownerId);
         return problem ? [problem] : [];
       });
       if (refused.length > 0) return { saved: false, problems: refused };
     }
 
-    const builtIn = (await this.options.agents.agents(ownerId, { withHidden: true })).find((one) => one.slug === wanted.slug && one.ownerId === undefined);
-    if (builtIn && sameSeededRow({ ...toRecord(builtIn), ownerId: undefined }, { ...toRecord(wanted), ownerId: undefined })) {
-      await this.options.records.remove(ownerId, wanted.slug);
-    } else {
-      await this.options.records.save(toRecord(wanted));
-    }
-    await this.options.agents.setTools(ownerId, wanted.slug, wanted.tools ?? []);
-    await this.options.agents.setServers(ownerId, wanted.slug, wanted.servers ?? []);
-    await this.options.agents.setHandOffs(ownerId, wanted.slug, wanted.agents ?? []);
+    const kept = await this.options.agents.save(ownerId, wanted, how);
+    if (!kept.kept) return { saved: false, problems: [], movedOn: kept.movedOn };
     const saved = await this.all(ownerId);
     const agent = saved.agents.find((one) => one.slug === wanted.slug) ?? wanted;
 
@@ -303,15 +297,45 @@ export class AgentService {
 
     const treeTypes = await this.options.treeTypes?.(ownerId) ?? [];
     const usage = agentUsage({ agents: [...agents.filter((one) => one.slug !== agent.slug), agent], procedures, treeTypes, groups: platformGroups() });
-    return { saved: true, agent: { ...agent, mine: isFork(agent), recallsMemories: recallsMemories(agent, procedures), usedBy: usage.get(agent.slug) ?? [], toolSources: saved.sources[agent.slug] ?? [], serverSources: saved.serverSources[agent.slug] ?? [], handOffSources: saved.handOffSources[agent.slug] ?? [], ...(image ? { image } : {}) } };
+    return { saved: true, ...(kept.unchanged ? { unchanged: true } : {}), agent: { ...agent, contentName: contentNameOf(agentContents(agent)), mine: isFork(agent), recallsMemories: recallsMemories(agent, procedures), usedBy: usage.get(agent.slug) ?? [], toolSources: saved.sources[agent.slug] ?? [], serverSources: saved.serverSources[agent.slug] ?? [], handOffSources: saved.handOffSources[agent.slug] ?? [], ...(image ? { image } : {}) } };
   }
 
-  async remove(ownerId: string, slug: string): Promise<boolean> {
-    const { agents } = await this.options.agents.sourced(ownerId, { withHidden: true });
-    if (!agents.some((agent) => agent.slug === slug && agent.ownerId === ownerId)) return false;
+  async savePrompt(ownerId: string, slug: string, prompt: string, from: string): Promise<SavePromptOutcome> {
+    const current = await this.get(ownerId, slug);
+    if (!current) return { saved: false, problems: [`there is no agent called "${slug}"`] };
+    if (current.prompt !== from) {
+      const changed = whatChanged('agent', agentContents({ ...current, prompt: from }), agentContents(current)).join(', ');
+      return { saved: false, stale: true, problems: [`The prompt of ${slug} changed since this was proposed, and version ${current.version} is the newest (${changed}). Nothing was saved: dismiss this and ask for a new proposal, or edit the agent yourself.`] };
+    }
+    const saved = await this.save(ownerId, { ...current, prompt }, { by: { kind: 'person', id: ownerId }, from: current.contentName });
+    if (saved.saved) return { saved: true };
+    return saved.movedOn ? { saved: false, stale: true, problems: [saved.movedOn.error] } : { saved: false, problems: saved.problems };
+  }
 
-    await this.options.records.remove(ownerId, slug);
-    await this.options.agents.forgetAgent(ownerId, slug);
-    return true;
+  remove(ownerId: string, slug: string): Promise<boolean> {
+    return this.options.agents.remove(ownerId, slug);
+  }
+
+  versions(ownerId: string, slug: string): Promise<VersionView[]> {
+    return this.options.agents.versions().list(refOf(ownerId, slug));
+  }
+
+  version(ownerId: string, slug: string, which: string): Promise<OpenedVersion | undefined> {
+    return this.options.agents.versions().open(refOf(ownerId, slug), which);
+  }
+
+  compare(ownerId: string, slug: string, before: string, after: string): Promise<Comparison | undefined> {
+    return this.options.agents.versions().compare(refOf(ownerId, slug), before, after);
+  }
+
+  async deleted(ownerId: string): Promise<DeletedDefinition[]> {
+    const { agents } = await this.all(ownerId);
+    return this.options.agents.versions().deleted(ownerId, 'agent', new Set(agents.map((agent) => agent.slug)));
+  }
+
+  async restore(ownerId: string, slug: string, which: string, how: SaveFrom, granter?: Principal | undefined): Promise<SaveAgentOutcome | undefined> {
+    const old = await this.version(ownerId, slug, which);
+    if (!old) return undefined;
+    return this.save(ownerId, old.contents, { ...how, ...(old.version ? { restores: old.version.number } : {}) }, granter);
   }
 }

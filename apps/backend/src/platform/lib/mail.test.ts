@@ -1,6 +1,6 @@
 import { containing } from './test-matchers.js';
 import { describe, expect, it } from 'vitest';
-import { alertMail, emailWanted, mailProblem } from './mail.js';
+import { alertMail, emailWanted, mailProblem, TEST_MAIL } from './mail.js';
 import { emailWayFrom } from './email-way.js';
 import type { AlertEpisode } from '../../monitoring/lib/monitoring-records.js';
 
@@ -18,19 +18,26 @@ describe('which alerts are emailed', () => {
 });
 
 describe('an alert email', () => {
-  it('says what fired and links to the app\'s health', () => {
+  it('says what fired and links to the app\'s own page, where its health is', () => {
     const mail = alertMail(episode, 'fired', 'https://app.koala.dev/');
     expect(mail.subject).toBe('Alert: books has not answered for 5 minutes');
-    expect(mail.text).toContain('See its health: https://app.koala.dev/#/monitoring/app/books');
+    expect(mail.text).toContain('See its health: https://app.koala.dev/#/apps/books\n');
   });
 
   it('links an alert about Koala itself, or root, to the page that shows its health, and a cluster\'s to the cluster', () => {
-    expect(alertMail({ ...episode, about: { kind: 'koala' } }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/monitoring\n');
-    expect(alertMail({ ...episode, about: { kind: 'cluster' }, clusterId: 'c1' }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/monitoring/cluster/c1');
+    expect(alertMail({ ...episode, about: { kind: 'koala' } }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/settings/koala\n');
+    expect(alertMail(episode, 'fired', 'https://app.koala.dev').text).toContain('email alerts are on in Settings › Alerts.');
+    expect(alertMail({ ...episode, about: { kind: 'cluster' }, clusterId: 'c1' }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/machines/c1/details');
   });
 
   it('says when it resolved', () => {
     expect(alertMail({ ...episode, resolvedAt: '2026-10-17T10:09:00Z' }, 'resolved', undefined)).toMatchObject({ subject: 'Resolved: books has not answered for 5 minutes', text: containing('resolved at 2026-10-17T10:09:00Z') });
+  });
+});
+
+describe('the test email', () => {
+  it('names the notifications a Koala and root both have, not a Settings page root lacks', () => {
+    expect(TEST_MAIL.text).toBe('This is the test email you asked for under Notifications. Alerts will arrive like this.');
   });
 });
 

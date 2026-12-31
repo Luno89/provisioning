@@ -72,6 +72,12 @@ describe('a model that cannot run Koala\'s chats', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('is picked with a click when it can, though it is the only one the person runs', async () => {
+    const { onSelect } = setup({ models: [local()] });
+    fireEvent.click(await screen.findByRole('button', { name: /Qwen3\.8-27B/ }));
+    expect(onSelect).toHaveBeenCalledWith('dep-1');
+  });
+
   it('is shown with why among the other models of its kind, and only the others can be picked', async () => {
     const { chatProblem: _served, ...withTools } = toolless();
     const usable: ModelProvider = { ...withTools, id: 'dep-3', name: 'Qwen-Tools' };
@@ -235,7 +241,7 @@ describe('filtering and choosing', () => {
   it('says where a model comes from when there is none, by the pages\' own names', async () => {
     listLlmProviders.mockResolvedValue([]);
     setup({ models: [] });
-    expect(await screen.findByText('No models yet: run a model on one of your machines, or connect a provider under Studio → Models.')).toBeInTheDocument();
+    expect(await screen.findByText('No models yet: run a model on one of your machines, or connect a provider under Settings → Connections.')).toBeInTheDocument();
   });
 
   it('says so when nothing matches', async () => {

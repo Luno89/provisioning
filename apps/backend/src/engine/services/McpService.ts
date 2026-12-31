@@ -1,10 +1,11 @@
 import type { McpRequest } from '@koala/harness-types';
-import type { Conversation } from '../lib/conversations.js';
+import type { Conversation, ConversationAdditions, ConversationPicks } from '../lib/conversations.js';
 import { kindOfTool, offers, toolAnnotations, usable, type McpServerRecord, type McpToolKind } from '../lib/mcp-servers.js';
 
 export interface McpStore {
   getConversation(ownerId: string, id: string): Promise<Conversation | undefined>;
-  saveConversation(conversation: Conversation): Promise<void>;
+  changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined>;
+  addToConversation(ownerId: string, id: string, added: ConversationAdditions, at: string): Promise<Conversation | undefined>;
   getMcpRequests(ownerId: string, conversationId?: string): Promise<McpRequest[]>;
   getMcpRequest(ownerId: string, id: string): Promise<McpRequest | undefined>;
   moveMcpRequest(from: readonly McpRequest['status'][], next: McpRequest): Promise<boolean>;
@@ -24,6 +25,8 @@ export interface McpServerSummary {
 export type McpDecision =
   | { ok: true; request?: McpRequest | undefined; conversation?: Conversation | undefined }
   | { ok: false; status: 400 | 404 | 409; error: string };
+
+const ITS_CONVERSATION_GONE: McpDecision = { ok: false, status: 404, error: 'The conversation this was asked in no longer exists' };
 
 const switchable = (server: McpServerRecord): boolean => server.runs.where === 'hosted' && usable(server);
 
@@ -72,9 +75,8 @@ export class McpService {
     const unknown = (names as string[]).filter((name) => !known.has(name));
     if (unknown.length > 0) return { ok: false, status: 400, error: `not one of your MCP servers: ${unknown.join(', ')}` };
 
-    const saved: Conversation = { ...conversation, mcpServers: [...new Set(names as string[])], updatedAt: this.now() };
-    await this.deps.store.saveConversation(saved);
-    return { ok: true, conversation: saved };
+    const saved = await this.deps.store.changeConversation(ownerId, conversationId, { mcpServers: [...new Set(names as string[])], updatedAt: this.now() });
+    return saved ? { ok: true, conversation: saved } : { ok: false, status: 404, error: 'No such conversation' };
   }
 
   private async open(ownerId: string, id: string): Promise<{ opened: McpRequest } | McpDecision> {
@@ -88,8 +90,7 @@ export class McpService {
     const found = await this.open(ownerId, id);
     if (!('opened' in found)) return found;
     const request = found.opened;
-    const conversation = await this.deps.store.getConversation(ownerId, request.conversationId);
-    if (!conversation) return { ok: false, status: 404, error: 'The conversation this was asked in no longer exists' };
+    if (!(await this.deps.store.getConversation(ownerId, request.conversationId))) return ITS_CONVERSATION_GONE;
     if (!(await this.serverNames(ownerId)).includes(request.server)) {
       return { ok: false, status: 409, error: `${request.server} is no longer running` };
     }
@@ -98,9 +99,8 @@ export class McpService {
     const enabled: McpRequest = { ...request, status: 'enabled', updatedAt: stamp };
     const refused = await this.decide(ownerId, enabled);
     if (refused) return refused;
-    const saved: Conversation = { ...conversation, mcpServers: [...new Set([...(conversation.mcpServers ?? []), request.server])], updatedAt: stamp };
-    await this.deps.store.saveConversation(saved);
-    return { ok: true, request: enabled, conversation: saved };
+    const saved = await this.deps.store.addToConversation(ownerId, request.conversationId, { mcpServers: [request.server] }, stamp);
+    return saved ? { ok: true, request: enabled, conversation: saved } : ITS_CONVERSATION_GONE;
   }
 
   async dismiss(ownerId: string, id: string): Promise<McpDecision> {

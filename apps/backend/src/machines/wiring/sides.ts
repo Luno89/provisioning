@@ -13,7 +13,7 @@ import { MachineService, type MachineDeps } from '../services/MachineService.js'
 import { MachineClusters } from '../services/MachineClusters.js';
 import { wireMachineAccounts, type AccountSockets } from './accounts.js';
 import { userRoom } from '../../engine-host/temporal/stream-worker.js';
-import { MACHINE_UNINSTALLED_SIGNAL, removeAccountWorkflowId } from '../../accounts/index.js';
+import { MACHINE_UNINSTALLED_SIGNAL, removeAccountWorkflowId, SecurityEvents } from '../../accounts/index.js';
 
 export interface MachineSidesDeps {
   role: RoleConfig;
@@ -106,6 +106,7 @@ export function machineSides(deps: MachineSidesDeps): MachineSides {
   const accounts = holdsAccounts(role) && role.signing ? new MachineAccounts({
     store: db.machines,
     clients: clientsOf(),
+    security: new SecurityEvents({ db }),
     settings: { url: deps.publicUrl, meshLoginServer: deps.meshLoginServer, registry: deps.registry },
     koala: {
       of: async (ownerId) => deps.instances()?.service?.koalaOf(ownerId),

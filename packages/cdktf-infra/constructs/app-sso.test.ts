@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TerraformStack, Testing } from "cdktf";
-import { OdooNativeApp, ODOO_IMAGE } from "./odoo-native.js";
-import { ODOO_DATABASE_SETUP } from "../lib/odoo-database.js";
+import { OdooNativeApp } from "./odoo-native.js";
+import { ODOO_DATABASE_SETUP, ODOO_IMAGE } from "../lib/odoo-database.js";
 
 const PASSWORDS = { dbPassword: "pg-made-for-this-deploy", adminPassword: "admin-made-for-this-deploy" };
 

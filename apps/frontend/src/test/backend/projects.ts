@@ -4,7 +4,7 @@ import { projectPeopleRouter } from '../../../../backend/src/projects/routes/peo
 import { koalaPeopleRouter } from '../../../../backend/src/projects/routes/koala-people'
 import { BOOKS, rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
 import { heldOnProject } from '../../../../backend/src/projects/testing/held-on-project'
-import { WorkflowNotFoundError, type SearchAttributePair } from '@temporalio/common'
+import { defaultPayloadConverter, WorkflowNotFoundError, type SearchAttributePair } from '@temporalio/common'
 import { OWNER_ATTRIBUTE, ownedQuery, ownerIn } from '../../../../backend/src/platform/lib/workflow-owner'
 import type { ProjectMetadata } from '../../../../backend/src/platform/lib/types'
 import { projectReachIn, type ProjectReach } from '../../../../backend/src/projects/lib/project-reach'
@@ -13,12 +13,27 @@ import { COLLABORATOR_ROLE } from '../../../../backend/src/platform/lib/permissi
 import { DATA_KEY, machinesOf, type Machines } from './machines'
 import { outsideThisTier } from './outside'
 import { projectsRouter } from '../../../../backend/src/projects/routes/projects'
-import { notifyConversationMessage, notifyGroveChanged } from '../../../../backend/src/engine-host/temporal/stream-worker'
-import { projectChannelRouter } from '../../../../backend/src/projects/routes/project-channel'
+import { TalkService } from '../../../../backend/src/projects/services/TalkService'
+import { DesignService } from '../../../../backend/src/projects/services/DesignService'
+import { designBookFor, type DesignBook } from '../../../../backend/src/projects/services/DesignBook'
+import { designsRouter } from '../../../../backend/src/projects/routes/designs'
+import { storedFilesTwin } from '../../../../backend/src/files/testing/stored-files-twin'
+import { ConversationNoticeService } from '../../../../backend/src/engine/services/ConversationNoticeService'
+import type { DocumentService } from '../../../../backend/src/engine/services/DocumentService'
+import { storyReadsRouter } from '../../../../backend/src/projects/routes/story-reads'
+import { StoryReads } from '../../../../backend/src/projects/services/StoryReads'
+import { talkRouter } from '../../../../backend/src/projects/routes/talk'
+import { projectTalkRouter } from '../../../../backend/src/projects/routes/project-talk'
+import { notifyConversationMessage, notifyConversationNotice, notifyGroveChanged, notifyRoomRead } from '../../../../backend/src/engine-host/temporal/stream-worker'
+import { projectRoomsRouter } from '../../../../backend/src/projects/routes/project-rooms'
 import { itemChatsRouter } from '../../../../backend/src/projects/routes/item-chats'
 import { treesRouter } from '../../../../backend/src/projects/routes/trees'
+import { askedWorkRouter } from '../../../../backend/src/projects/routes/asked-work'
+import { AskedWorkService } from '../../../../backend/src/projects/services/AskedWorkService'
 import { plansRouter } from '../../../../backend/src/projects/routes/plans'
 import { branchesRouter } from '../../../../backend/src/projects/routes/branches'
+import { boardRouter } from '../../../../backend/src/projects/routes/board'
+import { GroveItemService } from '../../../../backend/src/projects/services/GroveItemService'
 import { leavesRouter } from '../../../../backend/src/projects/routes/leaves'
 import { treeTypesRouter } from '../../../../backend/src/projects/routes/tree-types'
 import { secretRequestsRouter } from '../../../../backend/src/projects/routes/secret-requests'
@@ -43,7 +58,7 @@ import { extensionServiceFor } from '../../../../backend/src/engine/services/Ext
 import { createRunStarter, type WorkflowStarter } from '../../../../backend/src/engine-host/registries/run-starter'
 import { createStoredAgentRegistry } from '../../../../backend/src/engine-host/registries/registry'
 import { directoryFromDatabase } from '../../../../backend/src/engine-host/registries/agent-directory'
-import { conversationBinding } from '../../../../backend/src/engine-host/conversation-binding'
+import { conversationBinding, conversationBound } from '../../../../backend/src/engine-host/conversation-binding'
 import { createGroveLauncher } from '../../../../backend/src/engine-host/grove-launcher'
 import { accountDefaultOf } from '../../../../backend/src/machines/lib/machine-runs'
 import { OwnersMachines } from '../../../../backend/src/machines/services/OwnersMachines'
@@ -51,7 +66,7 @@ import { TemporalBridge } from '../../../../backend/src/infrastructure/services/
 import { ClusterService } from '../../../../backend/src/infrastructure/services/ClusterService'
 import type { AppService } from '../../../../backend/src/infrastructure/services/AppService'
 import type { GiteaService } from '../../../../backend/src/projects/services/GiteaService'
-import type { ProjectRepoService } from '../../../../backend/src/projects/services/ProjectRepoService'
+import { ProjectRepoService } from '../../../../backend/src/projects/services/ProjectRepoService'
 import { platformGroups } from '../../../../backend/src/extensions/installed'
 import { treeTypeOfProject } from '../../../../backend/src/projects/lib/tree-types'
 import { ODOO_TREE_TYPE } from '../../../../backend/src/projects/lib/tree-type-seeds'
@@ -75,7 +90,7 @@ import { testClusterAccess } from '../../../../backend/src/infrastructure/testin
 import { releaseDecider } from '../../../../backend/src/releases/services/release-decider'
 import { changesIn } from '../../../../backend/src/releases/services/repo-changes'
 import { testDataDir } from '../../../../backend/src/platform/testing/data-dir'
-import { runsActingAsTheirOwner } from '../../../../backend/src/engine/testing/run-grants'
+import { copiesIn, runsActingAsTheirOwner } from '../../../../backend/src/engine/testing/run-grants'
 import { DependencyStates } from '../../../../backend/src/platform/services/DependencyStates'
 
 export interface PaperWorkflow {
@@ -167,7 +182,21 @@ export function temporalOnPaper(): PaperTemporal {
     known(workflowId).status = 'COMPLETED'
     completions.get(workflowId)?.(result)
   }
-  return { client: outsideThisTier<Client>('Temporal', { workflow: outsideThisTier<Client['workflow']>('Temporal workflow', workflow as unknown as Partial<Client['workflow']>) }), starter, workflows, complete }
+  const history = {
+    getWorkflowExecutionHistory: async ({ execution }: { execution?: { workflowId?: string | null } | null }) => {
+      const found = workflows.get(execution?.workflowId ?? '')
+      if (!found) throw Object.assign(new Error('5 NOT_FOUND: no such workflow'), { code: 5, details: 'no such workflow', metadata: {} })
+      return { history: { events: [{ workflowExecutionStartedEventAttributes: { input: { payloads: found.args.map((arg) => defaultPayloadConverter.toPayload(arg)) } } }] } }
+    },
+  }
+  return {
+    client: outsideThisTier<Client>('Temporal', {
+      workflow: outsideThisTier<Client['workflow']>('Temporal workflow', workflow as unknown as Partial<Client['workflow']>),
+      workflowService: history as unknown as Client['workflowService'],
+      options: { namespace: 'paper', loadedDataConverter: { payloadConverter: defaultPayloadConverter, payloadCodecs: [] } } as unknown as Client['options'],
+    }),
+    starter, workflows, complete,
+  }
 }
 
 export interface ProjectsSide {
@@ -183,6 +212,7 @@ export interface ProjectsSide {
   root: RootServingPeople
   models: ModelService
   groveRuns: GroveRunService
+  designBook: DesignBook
 }
 
 export interface OwnersPeople {
@@ -213,7 +243,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   await bridge.start()
   const gitea = outsideThisTier<GiteaService>('Gitea')
   const extensions = extensionServiceFor(db)
-  const agents = directoryFromDatabase(db.engine, { hidden: (ownerId) => extensions.hidden(ownerId) })
+  const agents = directoryFromDatabase(db, { hidden: (ownerId) => extensions.hidden(ownerId) })
   const registry = createStoredAgentRegistry({
     agents,
     procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
@@ -222,12 +252,14 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     accountDefault: async (ownerId) => accountDefaultOf(await db.accounts.getUserById(ownerId)),
   })
   const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(site.io) })
+  const copies = copiesIn(db.engine)
   const runs = createRunStarter({
     ...runsActingAsTheirOwner(),
+    copies,
     registry,
     turns,
     workflows: () => temporal.starter,
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     machines: (ownerId, choice) => machines.machines.choiceProblem(ownerId, choice),
   })
   const projectReach = projectReachIn(db.projects)
@@ -249,6 +281,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
     projects: () => db.projects.getProjects(),
     createProject: () => { throw new Error('a tree that produces a service gets its project through Gitea, which the integration tier never reaches') },
+    registerProject: (ownerId, name, id) => new ProjectRepoService(db, gitea, outsideThisTier<object>('the key that seals secrets') as never, undefined, { refusals: outsideThisTier('the dependency refusals') }).register(ownerId, name, { id }),
     starter: async () => [],
     saveTree: (tree) => db.projects.saveTree(tree),
     secrets: { ensure: () => { throw new Error('a tree type\'s secrets go into Infisical, which the integration tier never reaches') } },
@@ -263,16 +296,18 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   })
   const projectRepos = outsideThisTier<ProjectRepoService>('Gitea')
   api.use('/projects', projectsRouter({ db, projectRepoService: projectRepos, temporalBridge: bridge, projectReach, giteaService: gitea, clusterService: clusters, removal, channels, changed: notifyGroveChanged(site.io) }))
-  api.use('/items', itemChatsRouter({ items: itemChats }))
+  api.use('/items', itemChatsRouter({ items: itemChats, db: db.projects }))
   const root = await rootServingPeople(undefined, [BOOKS])
   afterAll(() => root.close())
-  api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held }))
+  api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held, presence: site.presence }))
   api.use('/koala-people', koalaPeopleRouter({ db, people: root.koala() }))
-  api.use('/projects', projectChannelRouter({
-    channels,
-    conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),
-    projectReach,
-  }))
+  api.use('/projects', projectRoomsRouter({ channels, db, projectReach }))
+  const talk = new TalkService({ db })
+  api.use('/talk', talkRouter({ talk }))
+  api.use('/projects', projectTalkRouter({ talk, projectReach }))
+  const designBook = designBookFor(db, storedFilesTwin().files)
+  const notices = new ConversationNoticeService({ conversations: () => db.engine.getConversations(), append: (ownerId, conversationId, message) => db.engine.appendNotice(ownerId, conversationId, message), told: notifyConversationNotice(site.io) })
+  api.use('/projects', designsRouter({ designs: new DesignService({ db, book: designBook, notices, changed: notifyGroveChanged(site.io) }), projectReach }))
   api.use('/conversations', conversationsRouter({
     db,
     ownedConversations: async (userId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId),
@@ -280,6 +315,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     ownedProjects: async (userId) => (await db.projects.getProjects()).filter((project) => project.ownerId === userId),
     workspaces: { conclude: async () => undefined },
     turns,
+    read: notifyRoomRead(site.io),
     binding: conversationBinding(db),
     ...(given.attachable ? { attachable: given.attachable } : {}),
   }))
@@ -310,8 +346,27 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     adopter: bridge,
     stories: async (ownerId) => (await db.projects.getLeaves()).filter((leaf) => leaf.ownerId === ownerId).map((leaf) => ({ id: leaf.id, title: leaf.title, status: leaf.status })),
   })
+  const asked = new AskedWorkService({
+    store: db.projects,
+    plans,
+    agentRuns: async (ownerId, agent) => (await registry.runnable(ownerId, agent)) !== undefined,
+  })
+  api.use('/trees', askedWorkRouter({ asked, changed: notifyGroveChanged(site.io) }))
   api.use('/plans', plansRouter({ plans, grove: db.projects }))
   api.use('/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }))
+  api.use('/', boardRouter({ db: db.projects, items: new GroveItemService({ store: db.projects }), projectReach, changed: notifyGroveChanged(site.io) }))
+  api.use('/', storyReadsRouter({
+    db: db.projects,
+    reads: new StoryReads({
+      procedureOfRun: (ownerId, runId) => copies.procedureOfRun(ownerId, runId),
+      vocabulary: async (ownerId) => (await extensions.list(ownerId)).map((state) => state.extension),
+      endings: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds),
+      documents: outsideThisTier<DocumentService>('Gitea'),
+      treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
+      registry,
+    }),
+    aboutBuilds: (turnId) => db.engine.turnAboutBuilds(turnId),
+  }))
   api.use('/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }))
   api.use('/tree-types', treeTypesRouter({
     db,
@@ -319,7 +374,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     ownNamespaces: ownNamespacesFrom(db.infrastructure),
   }))
   api.use('/secret-requests', secretRequestsRouter({ secrets: new SecretRequestService({ store: db.projects, vault: outsideThisTier('Infisical') }) }))
-  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach, root, models, groveRuns }
+  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach, root, models, groveRuns, designBook }
 }
 
 export interface ReleasesSide {

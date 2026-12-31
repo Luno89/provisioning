@@ -36,12 +36,12 @@ export function agentUpdateLine(update: AgentUpdateView | undefined, online: boo
     case 'not-a-service':
       return {
         tone: 'warn',
-        text: 'A newer agent is ready, but this one was not started as its service, so it cannot restart itself onto it. Run the command from My Machines on it again.',
+        text: 'A newer agent is ready, but this one was not started as its service, so it cannot restart itself onto it. Run the command from Machines on it again.',
       }
     case 'too-old':
       return {
         tone: 'warn',
-        text: 'Its agent is too old to update itself. Run the command from My Machines on it again to install the current one, which keeps itself up to date.',
+        text: 'Its agent is too old to update itself. Run the command from Machines on it again to install the current one, which keeps itself up to date.',
       }
   }
 }

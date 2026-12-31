@@ -59,7 +59,7 @@ export function workEnding(
 
 export type WorkableTask = LeafTask & Pick<Task, 'doneMeans' | 'description' | 'role' | 'checks'>;
 
-export function taskItem(leafId: string, task: WorkableTask, siblings?: string | undefined): Record<string, unknown> {
+export function taskItem(leafId: string, task: WorkableTask, { siblings, design }: { siblings?: string | undefined; design?: string | undefined } = {}): Record<string, unknown> {
   return {
     id: task.id,
     title: task.title,
@@ -70,6 +70,7 @@ export function taskItem(leafId: string, task: WorkableTask, siblings?: string |
     ...(task.role ? { role: task.role } : {}),
     ...(task.checks ? { checks: task.checks } : {}),
     ...(siblings ? { siblings } : {}),
+    ...(design ? { design } : {}),
     ...(task.runs.length > 0 && task.evidence ? { previousAttempt: task.evidence } : {}),
   };
 }

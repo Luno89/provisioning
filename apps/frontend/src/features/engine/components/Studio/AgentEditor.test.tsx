@@ -4,10 +4,18 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AgentEditor, { type AgentSection } from './AgentEditor'
 import { blankAgent, toolProblem } from './agent-forms'
+import { Queried } from '../../../../test/queried'
+import { refused } from '../../../../test/refused'
 import type { Agent, GrantableTool } from '../../api/agents'
 
 const navigate = vi.fn()
+const blocker = vi.hoisted(() => ({ options: undefined as { shouldBlockFn: () => boolean; disabled: boolean } | undefined }))
+vi.mock('../../api/definition-versions', async () => ({
+  ...(await vi.importActual<typeof import('../../api/definition-versions')>('../../api/definition-versions')),
+  listVersions: vi.fn(async () => [{ number: 2, name: 'as-elsewhere', at: '2026-12-29T10:00:00.000Z', by: { kind: 'person', id: 'u1' }, changed: ['The prompt: 1 line added'] }]),
+}))
 vi.mock('@tanstack/react-router', () => ({
+  useBlocker: (options: { shouldBlockFn: () => boolean; disabled: boolean }) => { blocker.options = options; return { status: 'idle' } },
   useNavigate: () => navigate,
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
     <a href={Object.entries(params ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
@@ -179,7 +187,7 @@ describe('editing an agent', () => {
     await edit('executor')
     const held = within(screen.getByRole('region', { name: 'Tools it holds' }))
     expect(held.getByText('Work in the workspace')).toBeInTheDocument()
-    expect(held.getByText('read_file').closest('a')).toHaveAttribute('href', '/studio/tools/read_file')
+    expect(held.getByText('read_file').closest('a')).toHaveAttribute('href', '/agents/tools/read_file')
     expect(held.queryByText('search_web')).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'Add tools' }))
@@ -220,6 +228,29 @@ describe('editing an agent', () => {
     await waitFor(() => expect(saveAgent).toHaveBeenCalledWith(expect.objectContaining({ concludeAfterMinutes: 25 })))
   })
 
+  it('never sends letters as its reply ceiling or quiet minutes, and says why they are refused', async () => {
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    await edit('koala')
+    await userEvent.type(screen.getByLabelText('Reply ceiling, blank for the window'), 'abc')
+    await userEvent.type(screen.getByLabelText('Quiet minutes before a conversation concludes'), 'soon')
+    expect(screen.getAllByText(/has to be (a|at least) /).map((said) => said.textContent)).toEqual([
+      '"c" was not taken: Reply ceiling has to be a whole number',
+      '"n" was not taken: The number of quiet minutes has to be a whole number',
+    ])
+    await userEvent.type(screen.getByLabelText('Reply ceiling, blank for the window'), '10')
+    expect(screen.getByText('Reply ceiling has to be at least 256')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Quiet minutes before a conversation concludes'), '0')
+    expect(screen.getByText('The number of quiet minutes has to be at least 1')).toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('Reply ceiling, blank for the window'), '24')
+    await userEvent.clear(screen.getByLabelText('Quiet minutes before a conversation concludes'))
+    expect(screen.queryByText(/has to be (a|at least) /)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalled())
+    expect(vi.mocked(saveAgent).mock.calls[0]![0]).toMatchObject({ model: { replyCeiling: 1024 } })
+    expect(vi.mocked(saveAgent).mock.calls[0]![0]).not.toHaveProperty('concludeAfterMinutes')
+  })
+
   it('drops the quiet minutes when cleared, so the default applies', async () => {
     vi.mocked(listAgents).mockResolvedValue([agent({ concludeAfterMinutes: 25 })])
     vi.mocked(saveAgent).mockResolvedValue(agent({ mine: true }))
@@ -231,6 +262,35 @@ describe('editing an agent', () => {
     expect(vi.mocked(saveAgent).mock.calls[0]![0]).not.toHaveProperty('concludeAfterMinutes')
   })
 
+  it('saves its name, what it is for, the prompt, what it may do, its reply ceiling and what its workspace has', async () => {
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    await edit('koala')
+    const write = async (name: string, words: string) => {
+      await userEvent.clear(screen.getByLabelText(name))
+      await userEvent.type(screen.getByLabelText(name), words)
+    }
+    await write('Name', 'Kay')
+    await write('What it is for', 'Answers')
+    await write('Prompt', 'Be brief.')
+    await write('Reply ceiling, blank for the window', '900')
+    await write('Languages', 'node, python')
+    await userEvent.click(screen.getByLabelText('git'))
+    await userEvent.selectOptions(screen.getByLabelText('What it may do with its tools'), 'read')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalled())
+    expect(vi.mocked(saveAgent).mock.calls[0]![0]).toMatchObject({
+      slug: 'koala', name: 'Kay', description: 'Answers', prompt: 'Be brief.', maxEffect: 'read', model: { replyCeiling: 900 },
+      environment: { git: true, languages: ['node', 'python'] },
+    })
+  })
+
+  it('says why a copy could not be deleted', async () => {
+    vi.mocked(deleteAgent).mockRejectedValueOnce(refused(409, { error: 'Koala is running: stop it first.' }))
+    await edit('koala')
+    await userEvent.click(screen.getByRole('button', { name: 'Delete my copy' }))
+    expect(await screen.findByText('Koala is running: stop it first.')).toBeInTheDocument()
+  })
+
   it('only offers to delete an agent of your own', async () => {
     await edit('koala')
     await userEvent.click(screen.getByRole('button', { name: 'Delete my copy' }))
@@ -238,6 +298,93 @@ describe('editing an agent', () => {
     await waitFor(() => expect(deleteAgent).toHaveBeenCalledWith('koala'))
   })
 
+})
+
+describe('an agent saved elsewhere while it is being edited', () => {
+  const mine = (over: Partial<Agent> = {}) => agent({ mine: true, contentName: 'as-opened', ...over })
+  const editor = (shown: Agent, over: { onSaved?: () => void } = {}) => <Queried><AgentEditor agent={shown} agents={[shown]} only="prompt" onSaved={over.onSaved ?? (() => undefined)} /></Queried>
+
+  it('sends the contents it was edited from, and then those it saved, though the list still shows the old one', async () => {
+    vi.mocked(saveAgent).mockImplementation(async (saved) => ({ ...saved, version: '2', contentName: 'as-saved' }))
+    render(editor(mine()))
+    await userEvent.type(screen.getByRole('textbox'), ' Once.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('status')
+    await userEvent.type(screen.getByRole('textbox'), ' Twice.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(saveAgent).mock.calls.map(([sent]) => sent.contentName)).toEqual(['as-opened', 'as-saved'])
+  })
+
+  it('shows the newest at once when nothing is unsaved', () => {
+    const shown = render(editor(mine()))
+    shown.rerender(editor(mine({ version: '2', contentName: 'as-elsewhere', prompt: 'Theirs.' })))
+    expect(screen.getByRole('textbox')).toHaveValue('Theirs.')
+  })
+
+  it('keeps unsaved edits and says who saved what, then saves on top of the newest once told to', async () => {
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    const shown = render(editor(mine()))
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    shown.rerender(editor(mine({ version: '2', contentName: 'as-elsewhere', prompt: 'Theirs.' })))
+
+    const notice = screen.getByRole('region', { name: 'Saved elsewhere' })
+    await waitFor(() => expect(notice).toHaveTextContent('Version 2 · You'))
+    expect(screen.getByRole('textbox')).toHaveValue('You do one thing. Mine.')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.click(within(notice).getByRole('button', { name: 'Keep my edits, on top of version 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalled())
+    expect(vi.mocked(saveAgent).mock.calls[0]![0]).toMatchObject({ contentName: 'as-elsewhere', prompt: 'You do one thing. Mine.' })
+  })
+
+  it('keeps the edits of a copy the server says was deleted, and saves it again as new once told to', async () => {
+    vi.mocked(saveAgent).mockRejectedValueOnce(Object.assign(new Error('409'), { response: { status: 409, data: { error: 'Your copy was deleted since you opened it. Nothing of yours was saved.', since: [] } } }))
+    render(editor(mine()))
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Your copy was deleted since you opened it. Nothing of yours was saved.')).toBeInTheDocument()
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    await userEvent.click(screen.getByRole('button', { name: 'Keep my edits' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(saveAgent).mock.calls[1]![0].contentName).toBeUndefined()
+  })
+
+  it('asks before Close throws unsaved edits away, and closes at once when there are none', async () => {
+    const onClose = vi.fn()
+    render(<Queried><AgentEditor agent={mine()} agents={[mine()]} only="prompt" onClose={onClose} /></Queried>)
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(screen.getByRole('textbox')).toHaveValue('You do one thing. Mine.')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Close and lose my edits' }))
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('has nothing to save until something is edited', async () => {
+    render(editor(mine()))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('asks before leaving only while something is unsaved, and never on the way out of a save', async () => {
+    const asked: boolean[] = []
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    render(editor(mine(), { onSaved: () => { asked.push(blocker.options!.shouldBlockFn()) } }))
+    expect(blocker.options!.disabled).toBe(true)
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    expect(blocker.options!.disabled).toBe(false)
+    expect(blocker.options!.shouldBlockFn()).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(asked).toEqual([false]))
+  })
 })
 
 describe('what a blank agent starts as', () => {
@@ -262,6 +409,16 @@ describe('the languages a workspace can ask for', () => {
     await edit('executor')
 
     expect(screen.getByText(/A workspace can ask for node, python, go/)).toBeInTheDocument()
+  })
+})
+
+describe('an agent when the catalogue has no MCP servers', () => {
+  it('says to add one on the Tools page, which is where they are', async () => {
+    const { getMcpCatalogue } = await import('../../api/mcp')
+    vi.mocked(getMcpCatalogue).mockResolvedValueOnce({ servers: [], templates: [] })
+    const all = await listAgents()
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AgentEditor agent={all[0]!} agents={all} only="tools" /></QueryClientProvider>)
+    expect(await screen.findByText('There are no MCP servers in your catalogue yet. Add one on Agents, under Tools → MCP Servers.')).toBeInTheDocument()
   })
 })
 

@@ -7,6 +7,7 @@ export const documentKeys = {
 };
 
 export async function readDocument(address: DocumentAddress): Promise<OpenedDocument> {
+  if (address.story) return (await api.get<OpenedDocument>(apiPath`/leaves/${address.story}/document`, { params: { path: address.path } })).data;
   const params = { path: address.path, ...(address.at ? { at: address.at } : {}) };
   return (await api.get<OpenedDocument>(apiPath`/documents/${address.workspace}`, { params })).data;
 }

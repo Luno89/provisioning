@@ -1,9 +1,17 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
+import { QUIET_MINUTES, REPLY_CEILING } from '@koala/agent-engine/procedure'
 import type { Agent } from '../../api/agents'
-import { errorMessage, useDeleteAgent, useEgressGrants, useGrantableTools, useMcpCatalogue, useProcedureList, useSaveAgent } from './shared'
+import { movedOnIn } from '../../api/definition-versions'
+import { useEditedVersion } from '../../hooks/useEditedVersion'
+import { useUnsaved } from '../../../platform'
+import LeaveGuard from './LeaveGuard'
+import SavedElsewhere from './SavedElsewhere'
+import { everythingWrong } from '../../../../api/client'
+import { useDeleteAgent, useEgressGrants, useGrantableTools, useMcpCatalogue, useProcedureList, useSaveAgent } from './shared'
 import { serverLine } from './mcp-server-forms'
-import { NEEDS, onlyToolsChanged, withRequired } from './agent-forms'
+import { agentContents, NEEDS, onlyToolsChanged, withRequired } from './agent-forms'
+import { NumberField } from './NumberField'
 import ToolGrants from './ToolGrants'
 import HandOffGrants from './HandOffGrants'
 import { ModelSelector } from '../../../models'
@@ -11,6 +19,7 @@ import AutoModeSwitch from '../AutoModeSwitch'
 import { useAgentAutoMode } from '../../hooks/useAutoMode'
 import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
+import { ListField } from '../../../../shared/components/ListField'
 
 const field = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)]'
 
@@ -27,6 +36,17 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
   onDeleted?: (() => void) | undefined
 }) {
   const [draft, setDraft] = useState<Agent>(agent)
+  const draftContents = useMemo(() => agentContents(draft), [draft])
+  const { base, dirty, newest, gone, keepMine, takeNewest, savedAs, refused } = useEditedVersion<Agent>({
+    saved: agent,
+    draft: draftContents,
+    contentsOf: agentContents,
+    stampOf: (one) => `${one.contentName}:${one.version}:${one.mine}`,
+    onTake: setDraft,
+  })
+  const unsaved = useUnsaved(dirty, draft.name || draft.slug)
+  const [closing, setClosing] = useState(false)
+  const undecided = newest !== undefined || gone
   const [problems, setProblems] = useState<string[]>([])
   const egress = useEgressGrants(draft.slug)
   const catalogue = useMcpCatalogue()
@@ -41,15 +61,21 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
   const exists = agents.some((candidate) => candidate.slug === agent.slug)
   const save = useSaveAgent((stored) => {
     setSaved(true)
+    unsaved.nothingToLose()
+    savedAs(stored)
     if (onSaved) onSaved(stored)
     else onClose?.()
   })
-  const remove = useDeleteAgent(() => (onDeleted ?? onClose)?.())
+  const remove = useDeleteAgent(() => {
+    unsaved.nothingToLose()
+    const gone = onDeleted ?? onClose
+    gone?.()
+  })
 
   const show = (section: AgentSection) => !only || only === section
   const set = <K extends keyof Agent>(key: K, value: Agent[K]) => setDraft((current) => ({ ...current, [key]: value }))
-  const concludeAfter = (wanted: string) => setDraft(({ concludeAfterMinutes: _was, ...current }) =>
-    (wanted ? { ...current, concludeAfterMinutes: Number(wanted) } : current))
+  const concludeAfter = (wanted: number | undefined) => setDraft(({ concludeAfterMinutes: _was, ...current }) =>
+    (wanted === undefined ? current : { ...current, concludeAfterMinutes: wanted }))
 
   const requires = procedures.data?.procedures.find((one) => one.id === draft.procedure)?.requires ?? []
 
@@ -64,30 +90,59 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
   const submit = () => {
     setProblems([])
     setSaved(false)
-    save.mutate(draft, {
-      onError: (err) => setProblems([
-        errorMessage(err),
-        ...((err as { response?: { data?: { problems?: string[] } } }).response?.data?.problems ?? []),
-      ]),
+    save.mutate({ ...draft, contentName: base.contentName }, {
+      onSuccess: (stored) => setDraft((current) => (current === draft ? stored : current)),
+      onError: (err) => {
+        const movedOn = movedOnIn(err)
+        if (movedOn) refused(movedOn)
+        setProblems(everythingWrong(err))
+      },
     })
   }
 
-  const staysBuiltIn = !agent.mine && onlyToolsChanged(agent, draft)
+  const deleteCopy = () => {
+    setProblems([])
+    remove.mutate(draft.slug, { onError: (err) => setProblems(everythingWrong(err)) })
+  }
+
+  const staysBuiltIn = !base.mine && onlyToolsChanged(base, draft)
+  const settled = (choose: () => void) => () => { setProblems([]); choose() }
 
   return (
     <section className="space-y-4 rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/60 p-4">
       <header className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold text-slate-100">
-          {agent.mine || staysBuiltIn ? `Editing ${agent.name}` : `Your own copy of ${agent.name}`}
+          {base.mine || staysBuiltIn ? `Editing ${base.name}` : `Your own copy of ${base.name}`}
         </h2>
-        {!agent.mine && (
+        {dirty && <span className="text-[11px] text-slate-500">unsaved changes</span>}
+        {!base.mine && (
           <span className="text-[11px] text-slate-500">
             {staysBuiltIn ? 'changing only its tools keeps it built in; changing anything else makes your copy' : 'saving makes your copy; the built-in is untouched'}
           </span>
         )}
-        {saved && <span role="status" className="text-[11px] text-emerald-300">saved</span>}
-        {onClose && <button type="button" onClick={onClose} className="ml-auto text-[11px] text-slate-500 hover:text-slate-200">Close</button>}
+        {saved && !dirty && <span role="status" className="text-[11px] text-emerald-300">saved</span>}
+        {onClose && (closing && dirty ? (
+          <span className="ml-auto flex gap-3 text-[11px]">
+            <button type="button" onClick={() => setClosing(false)} className="text-slate-300 hover:text-slate-100">Keep editing</button>
+            <button type="button" onClick={onClose} className="text-red-300 hover:text-red-200">Close and lose my edits</button>
+          </span>
+        ) : (
+          <button type="button" onClick={() => (dirty ? setClosing(true) : onClose())} className="ml-auto text-[11px] text-slate-500 hover:text-slate-200">Close</button>
+        ))}
       </header>
+
+      <LeaveGuard unsaved={unsaved} />
+      {undecided && (
+        <SavedElsewhere
+          kind="agent"
+          id={base.slug}
+          base={{ version: base.version, contents: agentContents(base) }}
+          newest={newest && { version: newest.version, contents: agentContents(newest) }}
+          draft={draftContents}
+          onKeep={settled(keepMine)}
+          onTake={settled(takeNewest)}
+        />
+      )}
 
       {(show('settings') || show('procedure')) && <div className="grid gap-3 sm:grid-cols-2">
         {show('settings') && <label className="space-y-1">
@@ -140,14 +195,11 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
           ))}
           <label className="flex items-center gap-1.5">
             Languages
-            <input
+            <ListField
               className={`${field} w-40`}
-              value={(draft.environment.languages ?? []).join(', ')}
+              value={draft.environment.languages ?? []}
               placeholder={languages.join(', ')}
-              onChange={(event) => set('environment', {
-                ...draft.environment,
-                languages: event.target.value.split(',').map((entry) => entry.trim()).filter(Boolean),
-              })}
+              onChange={(wanted) => set('environment', { ...draft.environment, languages: wanted })}
             />
           </label>
         </div>
@@ -196,7 +248,7 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
         {grantable.data && (
           <ToolGrants
             granted={draft.tools}
-            sources={agent.toolSources ?? []}
+            sources={base.toolSources ?? []}
             grantable={grantable.data.tools}
             requires={requires}
             procedure={draft.procedure}
@@ -224,7 +276,7 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
       {show('tools') && <div className="space-y-1">
         <span className={label}>MCP servers it holds</span>
         {catalogueUnread && <ReadFailed unread={catalogueUnread} />}
-        {!nothingRead(catalogueUnread) && (catalogue.data?.servers ?? []).length === 0 &&<p className="text-[11px] text-slate-500">There are no MCP servers in your catalogue yet. Add one under Studio → MCP Servers.</p>}
+        {!nothingRead(catalogueUnread) && (catalogue.data?.servers ?? []).length === 0 &&<p className="text-[11px] text-slate-500">There are no MCP servers in your catalogue yet. Add one on Agents, under Tools → MCP Servers.</p>}
         <div className="flex flex-wrap gap-3 text-[11px] text-slate-300">
           {(catalogue.data?.servers ?? []).map((server) => (
             <label key={server.id} className="flex items-center gap-1.5">
@@ -249,7 +301,7 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
         <HandOffGrants
           self={draft.slug}
           held={draft.agents ?? []}
-          sources={agent.handOffSources ?? []}
+          sources={base.handOffSources ?? []}
           agents={agents}
           requires={requires}
           procedure={draft.procedure}
@@ -273,27 +325,28 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
 
       {show('settings') && <label className="block space-y-1 sm:w-64">
         <span className={label}>Reply ceiling, blank for the window</span>
-        <input
+        <NumberField
+          name="Reply ceiling, blank for the window"
+          range={REPLY_CEILING}
           className={field}
-          value={draft.model?.replyCeiling ?? ''}
+          value={draft.model?.replyCeiling}
           placeholder="whatever the window allows"
-          onChange={(event) => {
+          onChange={(wanted) => {
             const { replyCeiling: _was, ...rest } = draft.model ?? {}
-            const wanted = event.target.value.trim()
-            set('model', wanted ? { ...rest, replyCeiling: Number(wanted) } : rest)
+            set('model', wanted === undefined ? rest : { ...rest, replyCeiling: wanted })
           }}
         />
       </label>}
 
       {show('settings') && <label className="block space-y-1 sm:w-64">
         <span className={label}>A conversation concludes after this many quiet minutes</span>
-        <input
-          aria-label="Quiet minutes before a conversation concludes"
+        <NumberField
+          name="Quiet minutes before a conversation concludes"
+          range={QUIET_MINUTES}
           className={field}
-          inputMode="numeric"
-          value={draft.concludeAfterMinutes ?? ''}
+          value={draft.concludeAfterMinutes}
           placeholder="the default"
-          onChange={(event) => concludeAfter(event.target.value.trim())}
+          onChange={concludeAfter}
         />
         <span className="block text-[11px] text-slate-500">Then what it taught is remembered. A new message starts the count again.</span>
       </label>}
@@ -316,16 +369,17 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
         <button
           type="button"
           onClick={submit}
-          disabled={save.isPending}
+          disabled={save.isPending || undecided || (exists && !dirty)}
+          title={undecided ? 'Choose what happens to your edits first' : undefined}
           className="flex items-center gap-1.5 rounded-md border border-[var(--leaf-stem)]/40 bg-[var(--leaf-stem)]/20 px-3 py-1.5 text-xs font-semibold text-[var(--leaf-light)] hover:bg-[var(--leaf-stem)]/30 disabled:opacity-40"
         >
           {save.isPending ? <Loader2 size={12} className="animate-spin" /> : null}
-          {agent.mine || staysBuiltIn ? 'Save' : 'Save as my own'}
+          {base.mine || staysBuiltIn ? 'Save' : 'Save as my own'}
         </button>
-        {agent.mine && (!only || only === 'settings') && (
+        {base.mine &&(!only || only === 'settings') && (
           <button
             type="button"
-            onClick={() => remove.mutate(draft.slug)}
+            onClick={deleteCopy}
             className="rounded-md border border-red-900 px-3 py-1.5 text-xs text-red-300 hover:bg-red-950/40"
           >
             Delete my copy

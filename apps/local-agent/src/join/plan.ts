@@ -3,6 +3,7 @@ import type { Step } from '@koala/provision';
 import { K3S_BINARY, K3S_MARKER } from '../machine-cluster.js';
 import { driverlessOf, vendorsOnBus, type GpuProbe } from '../machine-gpus.js';
 import { SILENT, type JoinContext } from './context.js';
+import { bubblewrapCommands, bubblewrapFault, bubblewrapSaid, bubblewrapStep, sudoShown } from './steps/bubblewrap.js';
 import { helmStep } from './steps/helm.js';
 import { joinRootStep } from './steps/join-root.js';
 import { k3sConfigStep, k3sFirewallStep, k3sInotifyStep, k3sStep, k3sSudoStep, k3sUninstallStep } from './steps/k3s.js';
@@ -31,6 +32,23 @@ async function k3sChosen(ctx: JoinContext, ask: Asking, say: (line: string) => v
   if (await ask.yesNo(`Koala runs apps and workspaces here in k3s, started only while there is work and stopped after. Install k3s ${ctx.pins.k3s.version} (asks for sudo once)?`)) return true;
   say('without it Koala runs only your coding agents here; run this command again to add it');
   return false;
+}
+
+async function bubblewrapChosen(ctx: JoinContext, ask: Asking, say: (line: string) => void): Promise<Step<JoinContext> | undefined> {
+  if (ctx.host.platform !== 'linux') return undefined;
+  const fault = await bubblewrapFault(ctx);
+  if (!fault) return undefined;
+  const commands = await bubblewrapCommands(ctx, fault);
+  if (commands.length === 0) {
+    say(await bubblewrapSaid(ctx, fault));
+    return undefined;
+  }
+  const lacking = fault.kind === 'missing' ? 'bubblewrap is not installed here' : fault.kind === 'too-old' ? `bubblewrap ${fault.version} here is too old` : 'AppArmor keeps bubblewrap from working here';
+  say(`${lacking}. Coding agents and Koala's commands run only inside it, so they reach their own workspace and not your other files or this machine's cluster. This runs as root:`);
+  for (const command of commands) say(`  ${sudoShown(command)}`);
+  if (await ask.yesNo(fault.kind === 'missing' ? 'Install bubblewrap?' : 'Run these?')) return bubblewrapStep(commands);
+  say('without it Koala runs no coding agents and no commands here; run this command again to add it');
+  return undefined;
 }
 
 async function cdiChosen(ctx: JoinContext, ask: Asking, say: (line: string) => void): Promise<boolean> {
@@ -93,6 +111,8 @@ export async function planJoin(ctx: JoinContext, ask: Asking, say: (line: string
     steps.push(tailscaleStep(ctx.pins.tailscale.version));
   }
   steps.push(meshStep);
+  const bubblewrap = await bubblewrapChosen(ctx, ask, say);
+  if (bubblewrap) steps.push(bubblewrap);
   const k3s = linux && ctx.args.cluster && await k3sChosen(ctx, ask, say);
   if (k3s) {
     steps.push(k3sConfigStep, k3sFirewallStep, k3sUninstallStep, k3sInotifyStep, k3sStep(ctx.pins.k3s.version), k3sSudoStep);

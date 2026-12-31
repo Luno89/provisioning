@@ -53,7 +53,7 @@ describe('judging Tailscale while the machine joins and comes back', () => {
     expect(addressGiven(heard('Running', ['fd7a:115c:a1e0::7', '100.64.0.7'], true))).toEqual({ done: '100.64.0.7' });
     expect(addressGiven(heard('Starting', ['fd7a:115c:a1e0::7']))).toEqual({ waiting: 'Tailscale has given this machine no address yet' });
     for (const backend of ['NeedsLogin', 'NeedsMachineAuth', 'Stopped']) {
-      expect(addressGiven(heard(backend, ['100.64.0.7']))).toEqual({ hopeless: `Tailscale is ${backend}, so it will not join by itself; run the command from My Machines again` });
+      expect(addressGiven(heard(backend, ['100.64.0.7']))).toEqual({ hopeless: `Tailscale is ${backend}, so it will not join by itself; run the command from Machines again` });
     }
     expect(addressGiven(silent)).toEqual({ waiting: 'failed to connect to local tailscaled' });
   });

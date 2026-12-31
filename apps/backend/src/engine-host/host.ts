@@ -3,9 +3,10 @@ import { BUILDER_TOOLS, type ProcedureSource, type ToolDefinition, type Workspac
 import { SHIPPED_DEPENDENCIES } from '../extensions/workspace-dependencies.js';
 import { BUILT_IN_SCENARIOS } from '../eval/index.js';
 import { environmentHandlers } from '@koala/engine-core';
-import { createAgentDirectory, grantStoreFrom, type AgentRecordStore, type ToolGrantStore } from './registries/agent-directory.js';
+import { directoryFromDatabase, type AgentDirectory, type AgentDirectoryExtras } from './registries/agent-directory.js';
 import { createStoredAgentRegistry, type AgentRegistry } from './registries/registry.js';
-import { stepNeedsReader } from './registries/procedure-store.js';
+import type { CopySource } from './registries/run-registry.js';
+import { createProcedureStore, stepNeedsReader } from './registries/procedure-store.js';
 import { createCheckNeeds, needsOfAccepted, type CheckNeeds } from './check-needs.js';
 import { treeTypeChoices } from '../projects/lib/tree-types.js';
 import { createStoredToolCatalogue, type StoredToolCatalogue } from './registries/tool-catalogue-store.js';
@@ -27,7 +28,8 @@ import { createMachineBackend } from './drivers/machine-backend.js';
 import { createToolRuntime } from './tools/tool-runtime.js';
 import { createEngineToolHandlers } from './tools/engine-tools.js';
 import { TreeTypeDescriptions } from '../projects/index.js';
-import { WorkspaceImageService, WorkspaceFileService, type ComposedWorkspace, type WebTools } from '../engine/index.js';
+import type { RunEffort } from '@koala/agent-engine/procedure';
+import { ProcedureService, procedureSavesFor, WorkspaceImageService, WorkspaceFileService, type ComposedWorkspace, type ProcedureSaves, type WebTools } from '../engine/index.js';
 import { WORKSPACE_BASES } from '../extensions/workspace-bases.js';
 import { planServerImage, type McpServerRecord, type ServerRuns, type WorkspaceRuns } from '../engine/lib/mcp-servers.js';
 import { MCP_SERVER_TEMPLATES } from '../extensions/mcp/templates.js';
@@ -45,6 +47,7 @@ import { createWorkspaceServers } from './tools/workspace-servers.js';
 import { parkingFor, type Parking, type PublishedWorkspace } from '../engine/lib/published-workspace.js';
 import { WORKSPACE_FILE, pendingChanges, type WorkspaceFile } from '../engine/lib/workspace-file.js';
 import { projectResolver } from '../engine/lib/project-resolver.js';
+import { seesBuilds } from '../engine/lib/conversations.js';
 import { groveAgentOf, resolveTreeType } from '../projects/lib/tree-types.js';
 import { agentsReachable } from '../extensions/grove/operations/handlers.js';
 import { createWorkspaceImages, type WorkspaceImages } from './sandboxes/warm-images.js';
@@ -62,14 +65,14 @@ export interface EngineHostStores {
   actions?: { list(ownerId: string): Promise<import('@koala/harness-types').ActionProposal[]>; save(proposal: import('@koala/harness-types').ActionProposal): Promise<void> } | undefined;
   projectRecords?: (() => Promise<import('../platform/index.js').ProjectMetadata[]>) | undefined;
   machines?: { list(): Promise<readonly KnownMachine[]> } | undefined;
-  agentRecords: AgentRecordStore;
-  toolGrants: ToolGrantStore;
+  agentDirectory(over: AgentDirectoryExtras): AgentDirectory;
   procedures: {
     list(ownerId?: string): Promise<ProcedureSource[]>;
-    get(ownerId: string, id: string): Promise<ProcedureSource | undefined>;
-    save(source: ProcedureSource): Promise<void>;
+    saves: ProcedureSaves;
+    efforts(ownerId: string, procedureId: string): Promise<RunEffort[]>;
   };
   tools: { list(ownerId?: string): Promise<ToolDefinition[]> };
+  contents: CopySource['contents'];
   tasks: TaskStore;
   grove: {
     trees: { list(): Promise<import('../projects/index.js').Tree[]>; save(tree: import('../projects/index.js').Tree): Promise<void> };
@@ -87,7 +90,7 @@ export interface EngineHostStores {
     growing?: import('../extensions/grove/tools/grove-tools.js').TreeGrowing | undefined;
   };
   conversations: import('./nodes/conversation-nodes.js').ConversationStore;
-  memories: HostNodeServices['memories'];
+  memories: import('./tools/memory-tools.js').MemoryToolStore;
   secrets?: import('./tools/secret-tools.js').SecretToolStores | undefined;
   mcp?: import('./tools/mcp-tools.js').McpToolStores | undefined;
   mcpServers?: {
@@ -112,6 +115,7 @@ export interface EngineHostOptions {
   dependencies?: ((ownerId: string) => Promise<readonly WorkspaceDependency[]>) | undefined;
   accountDefault?: ((ownerId: string) => Promise<import('../machines/index.js').AccountDefault | undefined>) | undefined;
   treeModels?: import('../extensions/grove/tools/grove-tools.js').TreeModelChoices | undefined;
+  designs?: Pick<import('../projects/index.js').DesignBook, 'show' | 'approvedFor'> | undefined;
   customizations?: Pick<import('../releases/index.js').CustomizationsService, 'drift' | 'propose' | 'exportItems'> | undefined;
   monitoring?: import('../extensions/monitoring/handlers.js').MonitoringReading | undefined;
   files?: import('../extensions/files/handlers.js').FilesToolDeps | undefined;
@@ -158,6 +162,7 @@ export interface EngineHostOptions {
 export interface RunGrantChecks {
   check(grantId: string, tool: string, projectId: string | undefined): Promise<import('../engine/index.js').GrantCheck>;
   grant(id: string): Promise<{ principal: import('../platform/index.js').Principal } | undefined>;
+  tellsBuilds(turnId: string): Promise<void>;
   keepHandover(ownerId: string, runId: string, handover: import('../engine/index.js').Handover): Promise<void>;
 }
 
@@ -165,6 +170,7 @@ export interface EngineHost {
   efforts: EffortTracker | undefined;
   workspaceImages: WorkspaceImages;
   registry: AgentRegistry;
+  procedures: ProcedureService;
   catalogue: StoredToolCatalogue;
   endpoints: ReturnType<typeof createEndpointResolver>;
   environments: EnvironmentResolver;
@@ -193,9 +199,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
   const dependenciesOf = async (ownerId: string): Promise<readonly WorkspaceDependency[]> => (options.dependencies ? options.dependencies(ownerId) : SHIPPED_DEPENDENCIES);
 
   const catalogue = createStoredToolCatalogue({ tools: stores.tools });
-  const agents = createAgentDirectory({
-    records: stores.agentRecords,
-    grants: stores.toolGrants,
+  const agents = stores.agentDirectory({
     stepNeeds: stepNeedsReader({ sources: stores.procedures, ...(options.published ? { published: options.published } : {}) }),
     ...(options.hidden ? { hidden: options.hidden } : {}),
   });
@@ -203,9 +207,21 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
     agents,
     procedures: stores.procedures,
     tools: stores.tools,
+    copies: { contents: stores.contents },
     ...(options.hidden ? { hidden: options.hidden } : {}),
     ...(options.published ? { published: options.published } : {}),
     ...(options.accountDefault ? { accountDefault: options.accountDefault } : {}),
+  });
+  const procedures = new ProcedureService({
+    ...(options.hidden ? { hidden: options.hidden } : {}),
+    ...(options.published ? { published: options.published } : {}),
+    procedures: createProcedureStore({ sources: stores.procedures, ...(options.published ? { published: options.published } : {}) }),
+    saves: stores.procedures.saves,
+    known: async (ownerId) => {
+      const [names, found, hidden] = await Promise.all([catalogue.names(ownerId), registry.agents(ownerId), options.hidden?.(ownerId)]);
+      return { tools: new Set(names.filter((name) => !hidden?.tools.has(name))), agents: new Set(found.map((agent) => agent.slug)) };
+    },
+    effort: { list: stores.procedures.efforts },
   });
   const endpoints = createEndpointResolver({ models: options.models, registry });
   const kube = createKubeRunner(options.cluster);
@@ -364,9 +380,12 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
         ...stores.grove,
         ...(treeTypeDescriptions ? { describeTreeType: (ownerId: string, typeId: string) => treeTypeDescriptions.describe(ownerId, typeId), releasingOf: (ownerId: string, typeId: string) => treeTypeDescriptions.releasingOf(ownerId, typeId) } : {}),
         ...(options.treeModels ? { models: options.treeModels } : {}),
+        ...(stores.projectRecords ? { projects: stores.projectRecords } : {}),
         ...(stores.actions ? { actions: stores.actions } : {}),
+        ...(options.designs ? { designs: options.designs } : {}),
       } },
       operations: {
+        ...(options.designs ? { designs: options.designs } : {}),
         trees: stores.grove.trees,
         branches: stores.grove.branches,
         leaves: stores.grove.leaves,
@@ -418,7 +437,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
       registry,
       images,
       catalogue: BUILDER_TOOLS,
-      procedures: { get: stores.procedures.get, save: stores.procedures.save },
+      procedures,
       scope: {
         procedures: (ownerId: string) => registry.procedures(ownerId),
         personas: (ownerId: string) => registry.agents(ownerId),
@@ -570,7 +589,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
   } : undefined;
 
   return {
-    efforts, workspaceImages, registry, catalogue, endpoints, environments,
+    efforts, workspaceImages, registry, procedures, catalogue, endpoints, environments,
     runEnvironments, treeWorkspaces, conversationWorkspaces, images, imagePruner, tools, services, implemented, treeWorkspaceFiles, machineWork, storyDrops, checkNeeds, acceptedNeeds,
   };
 }
@@ -584,21 +603,29 @@ const memorySourcesFrom = (reads: NonNullable<EngineHostStores['runReads']>) => 
 export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['memories'], 'index' | 'unindex' | 'search'>): EngineHostStores {
   return {
     runReads: { ofRuns: (runIds) => db.engine.getRunReadsOfRuns(runIds) },
-    agentRecords: { list: (ownerId: string) => db.engine.getEnginePersonas(ownerId) },
-    toolGrants: grantStoreFrom(db.engine),
+    agentDirectory: (over) => directoryFromDatabase(db, over),
     procedures: {
       list: (ownerId?: string) => db.engine.getProcedures(ownerId),
-      get: (ownerId: string, id: string) => db.engine.getProcedure(ownerId, id),
-      save: (source: ProcedureSource) => db.engine.saveProcedure(source),
+      saves: procedureSavesFor(db),
+      efforts: (ownerId: string, procedureId: string) => db.engine.getRunEffort(ownerId, procedureId),
     },
     tools: { list: (ownerId?: string) => db.engine.getEngineTools(ownerId) },
+    contents: db.engine,
     conversations: {
       get: (ownerId, id) => db.engine.getConversation(ownerId, id),
-      save: (conversation) => db.engine.saveConversation(conversation),
+      create: (conversation) => db.engine.saveConversation(conversation),
+      open: (turn) => db.engine.openTurn(turn),
+      close: (turn) => db.engine.closeTurn(turn),
       names: async (ids) => {
         return Object.fromEntries((await Promise.all(ids.map(async (id) => [id, (await db.accounts.getUserById(id))?.email] as const)))
           .filter((entry): entry is readonly [string, string] => Boolean(entry[1])));
       },
+      hearsBuilds: async (runId, conversation) => {
+        const grant = await db.engine.getRunGrantOfRun(runId);
+        return grant !== undefined && seesBuilds(grant.principal, conversation, await db.projects.getProjects());
+      },
+      tellsBuilds: (runId) => db.engine.markTurnAboutBuilds(runId),
+      toldBuilds: (runId) => db.engine.turnAboutBuilds(runId),
     },
     tasks: { list: (ownerId: string) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },
     grove: {
@@ -618,7 +645,7 @@ export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['m
         return conversation ? { treeId: conversation.treeId, projectId: conversation.projectId, leafId: conversation.leafId, branchId: conversation.branchId } : undefined;
       },
     },
-    memories: { list: (ownerId: string) => db.memory.getMemories(ownerId), save: (item: MemoryItem) => db.memory.saveMemory(item), index: index.index, unindex: index.unindex, search: index.search, markedProjects: (ownerId: string) => db.projects.markedProjectIds(ownerId) },
+    memories: { list: (ownerId: string) => db.memory.getMemories(ownerId), save: (item: MemoryItem) => db.memory.saveMemory(item), index: index.index, unindex: index.unindex, search: index.search, markedProjects: (ownerId: string) => db.projects.markedProjectIds(ownerId), grant: (id: string) => db.engine.getRunGrant(id), conversation: (ownerId: string, id: string) => db.engine.getConversation(ownerId, id) },
     egress: {
       grants: (ownerId: string) => db.infrastructure.getEgressGrants(ownerId),
       requests: { list: (ownerId: string) => db.infrastructure.getEgressRequests(ownerId), save: (request) => db.infrastructure.saveEgressRequest(request) },

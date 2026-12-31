@@ -71,6 +71,12 @@ describe('exporting what was made in the app', () => {
     });
   });
 
+  it('keeps an XML id with quotes and backslashes in it one name inside the code Odoo evaluates, so it can add none of its own', () => {
+    const planted = new Map([...xmlids, ['res.groups:3', `x\\'), "a" and (y<z)\n('`]]);
+    const views = renderModule('shop_customizations', [view], planted, '20.0').files.find((file) => file.path.endsWith('views.xml'))!.content;
+    expect(views).toContain(String.raw`<field name="group_ids" eval="[Command.set([ref('x\\\'), &quot;a&quot; and (y&lt;z)\n(\'')])]"/>`);
+  });
+
   it('names another exported record by its new XML id', () => {
     const child: FetchedRecord = { ...view, key: 'id:43', id: 43, row: { ...view.row, id: 43, name: 'Child', inherit_id: 42 }, many: {} };
     const result = renderModule('shop_customizations', [view, child], xmlids, '20.0');

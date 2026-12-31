@@ -1,22 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ToolExplorer from './ToolExplorer'
 import { failingReads } from '../../../../test/read-failed'
 
 const params = vi.hoisted(() => ({ name: undefined as string | undefined, part: undefined as string | undefined }))
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
+const { seen, stub, went } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => params,
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params: linked }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
-
-const { stub } = vi.hoisted(() => ({
-  stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
-}))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params, went))
 vi.mock('./ToolEditor', () => stub('editor'))
 vi.mock('../../../checks/components/CheckList', () => stub('checks'))
 vi.mock('../../../checks/components/Coverage', () => stub('coverage'))
@@ -45,6 +36,7 @@ vi.mock('./shared', () => ({
 beforeEach(() => {
   seen.props = {}
   failingReads.clear()
+  went.mockClear()
   params.name = undefined
   params.part = undefined
 })
@@ -62,7 +54,7 @@ describe('the tools explorer', () => {
   it('opens a tool on who holds it, and each part on its own', () => {
     params.name = 'write_file'
     render(<ToolExplorer />)
-    expect(screen.getByText('executor', { selector: 'a' })).toHaveAttribute('href', '/studio/agents/executor')
+    expect(screen.getByText('executor', { selector: 'a' })).toHaveAttribute('href', '/agents/agent/executor')
 
     params.part = 'definition'
     render(<ToolExplorer />)
@@ -99,5 +91,31 @@ describe('the tools explorer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New tool' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new tool' }), 'Count Words{Enter}')
     expect(seen.props.editor).toMatchObject({ tool: { name: 'count_words', mine: true } })
+  })
+
+  it('opens the new tool under the name it was saved by, and goes back to what was open when it is closed unsaved', async () => {
+    const start = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'New tool' }))
+      await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new tool' }), 'Count Words{Enter}')
+    }
+    const close = (saved?: string) => act(() => { (seen.props.editor!.onClose as (saved?: string) => void)(saved) })
+    render(<ToolExplorer />)
+    await start()
+    close()
+    expect(screen.queryByTestId('editor')).toBeNull()
+    expect(went).not.toHaveBeenCalled()
+
+    await start()
+    close('count_every_word')
+    expect(screen.queryByTestId('editor')).toBeNull()
+    expect(went).toHaveBeenCalledWith({ to: '/agents/tools/$name', params: { name: 'count_every_word' } })
+  })
+
+  it('goes back to the tools once a copy is deleted', () => {
+    params.name = 'write_file'
+    params.part = 'definition'
+    render(<ToolExplorer />)
+    act(() => { (seen.props.editor!.onDeleted as () => void)() })
+    expect(went).toHaveBeenCalledWith({ to: '/agents/tools' })
   })
 })

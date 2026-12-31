@@ -9,8 +9,8 @@ import {
   type PipelineRunMetadata, type ProjectMetadata, type AskWaiting,
 } from '../../platform/index.js';
 import { CapacityError, checkCapacity } from '../lib/cluster-capacity.js';
-import { gpuAskOf, gpuDeployRefusal } from '../lib/cluster-gpus.js';
-import { contextFitOf, planContext } from './context-plan.js';
+import { gpuAskOf, gpuDeployRefusal, gpusRequestedOf } from '../lib/cluster-gpus.js';
+import { contextFitOf, planContext, takeRequestedContext } from './context-plan.js';
 import type { ContextFit } from '../lib/context-fit.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { withSettingDefaults } from './app-job-args.js';
@@ -68,7 +68,6 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
         clusterId: target?.id ?? config.clusterId,
         strategy: config.strategy || 'helm',
         appType: config.appType,
-        modules: config.modules || [],
         storage: config.storage || {},
         publicAccess: 'private',
         ...definedFields({
@@ -108,7 +107,10 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
       }
     }
     if (config.gitappEnv) dep.gitappEnv = config.gitappEnv
-    if (dep.appType === 'immich' && config.immichGpu) dep.immichGpu = config.immichGpu
+    const gpusRequested = gpusRequestedOf(dep.appType ?? '', config as Record<string, unknown>)
+    const otherGpus = Object.entries(gpusRequested).some(([field, value]) => (dep as Record<string, unknown>)[field] !== value)
+    Object.assign(dep, gpusRequested)
+    if (otherGpus) takeRequestedContext(dep, config)
 
     await giveSavedToken(deps, dep, userId, servesModel(dep.appType) || servesModel(config.appType))
 

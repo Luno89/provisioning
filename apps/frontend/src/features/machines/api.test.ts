@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../../api/client', async (importOriginal) => (await import('../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post', 'put', 'delete'))
 
 import { api } from '../../api/client'
-import { deleteLocalAgentDevice, dismissMachineJoin, installMachineAdapter, listMachineModels, putKoalaOn, removeMachineModel, setMachineAgentSignIn, setMachineAgents } from './api'
+import {
+  deleteLocalAgentDevice, dismissMachineJoin, getMachineRemoval, installMachineAdapter, listMachineModels, putKoalaOn, removeMachineModel, setHiddenFolders,
+  setMachineAgentSignIn, setMachineAgents,
+} from './api'
 
 const get = vi.mocked(api.get)
 const post = vi.mocked(api.post)
@@ -53,6 +56,18 @@ describe('a machine\'s agents, as the browser asks for them', () => {
 })
 
 describe('a machine on the account, as the browser asks for it', () => {
+  it('hides the folders named on the machine it names, answering with the machine as it now is', async () => {
+    put.mockResolvedValue({ data: MACHINE })
+    await expect(setHiddenFolders('desk 1', ['~/private'])).resolves.toEqual(MACHINE)
+    expect(put).toHaveBeenCalledWith('/mesh/local-agents/desk%201/hidden-folders', { folders: ['~/private'] })
+  })
+
+  it('reads what removing the machine it names would take with it', async () => {
+    get.mockResolvedValue({ data: { projects: [{ id: 'p1', name: 'Shop' }] } })
+    await expect(getMachineRemoval('desk 1')).resolves.toEqual({ projects: [{ id: 'p1', name: 'Shop' }] })
+    expect(get).toHaveBeenCalledWith('/mesh/local-agents/desk%201/removal')
+  })
+
   it('removes the machine it names', async () => {
     del.mockResolvedValue({ data: { removed: true } })
     await expect(deleteLocalAgentDevice('desk 1')).resolves.toEqual({ removed: true })

@@ -126,6 +126,29 @@ export interface SessionListed {
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `SecurityEventView` in apps/backend/src/accounts/lib/security-events.ts and `SecurityEventsShown` in
+ * apps/backend/src/accounts/services/SecurityEvents.ts; api.integration.test.ts holds them equal.
+ */
+export interface SecurityEventView {
+  id: string
+  kind: 'signed-in' | 'password-changed' | 'password-reset-asked' | 'password-reset' | 'password-locked' | 'codes-locked'
+    | 'two-factor-on' | 'two-factor-off' | 'two-factor-changed' | 'provider-linked' | 'provider-unlinked' | 'email-changed'
+    | 'machine-joined' | 'machine-removed'
+  at: string
+  said: string
+  address?: string
+  device?: string
+  place?: string
+  by?: 'operator'
+}
+
+export interface SecurityEventsShown {
+  events: SecurityEventView[]
+  older?: string
+}
+
+/**
+ * ── DUPLICATED, KNOWINGLY ──
  * Authority: `Invitation` and `Joined` in apps/backend/src/accounts/services/People.ts, `SharedThing` in
  * apps/backend/src/platform/lib/types.ts, and the `projects` and `apps` that GET /api/people/projects answers in
  * apps/backend/src/accounts/routes/people.ts; join.integration.test.ts holds them equal.

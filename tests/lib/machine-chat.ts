@@ -14,6 +14,13 @@ rl.on('line', (line) => {
   if (message.id === undefined) return;
   const params = message.params || {};
   if (message.method === 'initialize') {
+    const fs = require('fs');
+    const kept = require('path').join(require('os').homedir(), '.gemini');
+    if (fs.existsSync(kept)) fs.writeFileSync(kept + '/reached.json', JSON.stringify({
+      places: ['/etc/rancher', '/etc/sudoers', '/run', kept + '/../notes.txt', kept + '/../.aws/credentials', kept + '/../.config/koala/machine.json', kept].filter((place) => fs.existsSync(place)).map((place) => require('path').basename(place)),
+      wroteNotes: (() => { try { fs.appendFileSync(kept + '/../notes.txt', 'changed'); return 'yes'; } catch (refusal) { return refusal.code; } })(),
+      noNewPrivs: /^NoNewPrivs:\\s+1$/m.test(fs.readFileSync('/proc/self/status', 'utf8')),
+    }));
     return send({ id: message.id, result: {
       protocolVersion: 1, agentCapabilities: { loadSession: true }, authMethods: [{ id: 'stub', name: 'Stub sign-in' }],
       agentInfo: { name: 'stub-agent', title: 'Stub Agent', version: '1.2.3' },
@@ -23,7 +30,7 @@ rl.on('line', (line) => {
   if (message.method === 'session/load') { loaded = params.sessionId; return send({ id: message.id, result: {} }); }
   if (message.method === 'session/prompt') {
     const text = (params.prompt || []).map((block) => block.text || '').join('');
-    if (text.includes('${HOLD_SESSION}')) return require('fs').writeFileSync(require('path').join(require('os').homedir(), 'koala-held'), params.sessionId);
+    if (text.includes('${HOLD_SESSION}')) return require('fs').writeFileSync(require('path').join(require('os').homedir(), '.gemini', 'koala-held'), params.sessionId);
     const said = (loaded ? 'loaded ' + loaded + ', ' : '') + 'stub heard ' + text.length + ' characters ending ' + text.slice(-24);
     send({ method: 'session/update', params: { sessionId: params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: said } } } });
     return send({ id: message.id, result: { stopReason: 'end_turn' } });

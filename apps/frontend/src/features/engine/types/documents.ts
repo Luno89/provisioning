@@ -15,4 +15,5 @@ export interface DocumentAddress {
   workspace: string;
   path: string;
   at?: string | undefined;
+  story?: string | undefined;
 }

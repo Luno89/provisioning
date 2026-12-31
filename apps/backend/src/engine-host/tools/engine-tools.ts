@@ -1,4 +1,4 @@
-import { createProcedureTools, type ProcedureSourceStore, type ProcedureScope } from '../registries/procedure-tools.js';
+import { createProcedureTools, type ProcedureScope, type ProcedureWriter } from '../registries/procedure-tools.js';
 import { createTaskTools, type TaskStore } from './task-tools.js';
 import { createVerdictTools } from './verdict-tools.js';
 import { createHandoverTools, type HandoverToolDeps } from './handover-tools.js';
@@ -24,7 +24,7 @@ export interface EngineToolDeps {
   registry: AgentRegistry;
   images: ImageBuilder;
   catalogue: ToolDefinition[];
-  procedures: ProcedureSourceStore;
+  procedures: ProcedureWriter;
   scope: ProcedureScope;
   tasks: TaskStore;
   accepted?: ((ownerId: string, task: import('./tasks.js').Task) => Promise<import('../check-needs.js').CheckNeedsOutcome | undefined>) | undefined;
@@ -51,7 +51,7 @@ const NO_HANDOVERS: HandoverToolDeps = { keep: async () => { throw new Error('th
 
 export function createEngineToolHandlers(deps: EngineToolDeps): Record<string, ToolHandler> {
   return {
-    ...createProcedureTools({ store: deps.procedures, scope: deps.scope }),
+    ...createProcedureTools({ procedures: deps.procedures, scope: deps.scope }),
     ...createTaskTools({ store: deps.tasks, binding: deps.binding, ...(deps.accepted ? { accepted: deps.accepted } : {}) }),
     ...createVerdictTools(),
     ...createHandoverTools(deps.handover ?? NO_HANDOVERS),

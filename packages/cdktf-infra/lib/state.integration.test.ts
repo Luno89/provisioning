@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { App, TerraformStack, Testing } from "cdktf";
 import { describe, expect, it } from "vitest";
+import { CONTACTS_NOBODY } from "./contacts-nobody.js";
 import { keepState } from "./state.js";
 
 const TERRAFORM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../bin/terraform");
@@ -23,7 +24,7 @@ describe("the kubernetes backend a stack is given, read by real Terraform", () =
     const work = await mkdtemp(path.join(tmpdir(), "kubernetes-backend-"));
     try {
       await writeFile(path.join(work, "cdk.tf.json"), Testing.synth(stack));
-      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, KUBERNETES_SERVICE_HOST: "127.0.0.1", KUBERNETES_SERVICE_PORT: "9", TF_IN_AUTOMATION: "true" };
+      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, KUBERNETES_SERVICE_HOST: "127.0.0.1", KUBERNETES_SERVICE_PORT: "9", TF_IN_AUTOMATION: "true", ...CONTACTS_NOBODY };
       const { code, said } = await init(work, env);
       expect(code).not.toBe(0);
       expect(said).toContain("Initializing the backend");

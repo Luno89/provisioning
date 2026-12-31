@@ -4,7 +4,7 @@ import { joinStatus } from './machine-joins'
 const now = new Date('2026-11-18T10:30:00.000Z')
 const join = { id: 'j1', stage: 'k3s', title: 'Installing k3s', at: '2026-11-18T10:00:00.000Z', expiresAt: '2026-11-18T11:00:00.000Z', joined: false }
 
-describe('how My Machines reads a join', () => {
+describe('how Machines reads a join', () => {
   it('is joining while it reports and its command still works', () => {
     expect(joinStatus({ ...join, state: 'started' }, now)).toBe('joining')
     expect(joinStatus({ ...join, state: 'done' }, now)).toBe('joining')

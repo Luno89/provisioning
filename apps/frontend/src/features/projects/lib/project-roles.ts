@@ -6,6 +6,7 @@ export const ACTION_SAID: Readonly<Record<GrantableAction, string>> = {
   propose: 'Propose changes to it',
   work: 'Work on its board and plans',
   'see-builds': 'See its builds and what is live',
+  'approve-designs': 'Approve designs',
   build: 'Build it',
   promote: 'Put its builds live',
   'see-secrets': 'See its secrets',

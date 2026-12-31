@@ -9,8 +9,8 @@ import { DownloadModelActivity, type DownloadModelArgs } from './activities/Down
 import { VerifyGpuRuntimeActivity, type VerifyGpuRuntimeArgs } from './activities/VerifyGpuRuntimeActivity.js';
 import { RunPipelineActivity, type RunPipelineArgs } from './activities/RunPipelineActivity.js';
 import {
-  ApplyAppSignInActivity, EnsureAppSignInActivity, RevokeAppClientsActivity,
-  type AppHttpAt, type AppSignInService, type ApplyAppSignInArgs, type EnsureAppSignInArgs, type RevokeAppClientsArgs,
+  AppCarriesSignInActivity, ApplyAppSignInActivity, EnsureAppSignInActivity, RevokeAppClientsActivity,
+  type AppCarriesSignInArgs, type AppHttpAt, type AppSignInService, type ApplyAppSignInArgs, type EnsureAppSignInArgs, type RevokeAppClientsArgs,
 } from './activities/AppSignInActivities.js';
 import { dependencyFetch } from '@koala/engine-core/http';
 import type { ClusterSteps } from './activities/cluster-steps.js';
@@ -62,6 +62,7 @@ export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, hugg
       RunPipelineActivity: (args: RunPipelineArgs) => RunPipelineActivity(args, steps),
       ProvisionPieceActivity: (run: ProvisionPieceRun) => ProvisionPieceActivity(run, { steps, place: setup.place, gpuReports: setup.gpuReports, lines: setup.lines, attempt: Context.current().info.attempt, signal: Context.current().cancellationSignal }),
       EnsureAppSignInActivity: (args: EnsureAppSignInArgs) => EnsureAppSignInActivity(args, setup.appSignIn),
+      AppCarriesSignInActivity: (args: AppCarriesSignInArgs) => AppCarriesSignInActivity(args, steps),
       ApplyAppSignInActivity: (args: ApplyAppSignInArgs) => ApplyAppSignInActivity(args, { ...steps, appHttp: setup.appHttp }, setup.appSignIn),
       RevokeAppClientsActivity: (args: RevokeAppClientsArgs) => RevokeAppClientsActivity(args, setup.appSignIn),
 });

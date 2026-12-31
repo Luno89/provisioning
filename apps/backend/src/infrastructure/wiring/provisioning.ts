@@ -21,8 +21,7 @@ export interface ProvisioningWiringDeps {
   io: SocketServer;
   runs: Pick<RunStarter, 'start'>;
   dependencies: DependencyWaits;
-  client: () => Pick<WorkflowClient, 'getHandle' | 'withAbortSignal'> | undefined;
-  connected: () => Promise<void>;
+  temporal: { isReady(): boolean; connected(): Promise<void>; client: { workflow: Pick<WorkflowClient, 'getHandle' | 'withAbortSignal'> } };
   root: ProvisionRoot;
   koala: { ownerId: string; clusterId: string; revision: number } | Off;
   cpu: (clusterId: string) => SetupCpuControl;
@@ -37,7 +36,7 @@ export function wireProvisioning(deps: ProvisioningWiringDeps): Provisioning | O
   }
   const provisioning = new Provisioning({
     store: deps.db.infrastructure,
-    runs: engineProvisionRuns({ runs: deps.runs, client: deps.client, connected: deps.connected, agent: PROVISION_AGENT }),
+    runs: engineProvisionRuns({ runs: deps.runs, client: () => (deps.temporal.isReady() ? deps.temporal.client.workflow : undefined), connected: () => deps.temporal.connected(), agent: PROVISION_AGENT }),
     dependencies: deps.dependencies,
     root: deps.root,
     koala,

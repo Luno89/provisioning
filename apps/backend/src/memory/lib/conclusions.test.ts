@@ -21,6 +21,23 @@ const conversation = (lastAt: string): Conversation => ({
   updatedAt: lastAt,
 });
 
+describe('what the memory keeper is handed of a message someone deleted or changed', () => {
+  it('hands over nothing of a deleted message, still counts it in how far the conversation got, and hands the changed words of an edited one', () => {
+    const base = conversation(ago(1000));
+    const changed: Conversation = { ...base, messages: [
+      { ...base.messages[0]!, content: '', deletedAt: ago(500) },
+      base.messages[1]!,
+      { ...base.messages[2]!, content: 'And trials last 14 days.', editedAt: ago(400) },
+    ] };
+    const conclusion = conversationConclusion(changed, 0, 'quiet')!;
+    expect(conclusion.message).not.toContain('person: \n');
+    expect(conclusion.message).not.toMatch(/person: $/m);
+    expect(conclusion.message).toContain('person: And trials last 14 days.');
+    expect(conclusion.message).toContain('(messages 1 to 3)');
+    expect(conclusion.runId).toBe('memory-conversation-c1-3');
+  });
+});
+
 describe('what a concluded conversation hands the memory keeper', () => {
   it('says why it concluded', () => {
     expect(conversationConclusion(conversation(ago(1000)), 0, 'quiet')!.message).toContain('it has gone quiet');
@@ -38,6 +55,14 @@ describe('what a concluded conversation hands the memory keeper', () => {
     expect(conclusion.message).toContain('[list_infrastructure gave: 2 clusters]');
     expect(conclusion.message).toContain('person: And trials last 7 days.');
     expect(conclusion.message).toContain('The runs that answered, which read_run can open: turn-2');
+  });
+
+  it('numbers each message as it stands in the conversation and says which part it handed over, so what is kept can name whose words it came from', () => {
+    const conclusion = conversationConclusion(conversation(ago(1000)), 1, 'quiet')!;
+    expect(conclusion.message).toContain('[2] koala: Noted.');
+    expect(conclusion.message).toContain('[3] person: And trials last 7 days.');
+    expect(conclusion.message).toContain('give the numbers of the messages it came from');
+    expect(conclusion.remembers).toEqual({ conversationId: 'c1', from: 1, through: 3 });
   });
 
   it('has nothing to conclude once everything is remembered', () => {

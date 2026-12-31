@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createAgentRegistry, createStoredAgentRegistry } from './registry.js';
-import { createAgentDirectory } from './agent-directory.js';
+import { directoryFromDatabase } from './agent-directory.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import type { HiddenVocabulary } from '../../engine/lib/extension-settings.js';
 import { createEndpointResolver, UnknownAgentError } from './endpoints.js';
 import {
@@ -31,11 +32,11 @@ const stored = (over: Partial<ProcedureSource> & { procedure: object }): Procedu
   ...over,
 });
 
-const directory = (records: readonly PersonaRecord[], hidden?: (ownerId: string) => Promise<HiddenVocabulary>) => createAgentDirectory({
-  records: { list: async () => [...records] },
-  grants: { list: async () => [], save: async () => undefined, remove: async () => undefined, removeAll: async () => 0 },
-  ...(hidden ? { hidden } : {}),
-});
+const directory = async (records: readonly PersonaRecord[], hidden?: (ownerId: string) => Promise<HiddenVocabulary>) => {
+  const db = memoryDatabase();
+  for (const record of records) await db.engine.saveEnginePersona(record);
+  return directoryFromDatabase(db, hidden ? { hidden } : {});
+};
 
 describe('agent registry', () => {
   it('resolves a seeded agent and the procedure it points at', async () => {
@@ -71,7 +72,7 @@ describe('agent registry', () => {
     const leftover = { ...toRecord(seededAgents().find((agent) => agent.slug === 'koala')!), name: 'Stale Koala' };
     const mine = { ...leftover, ownerId: 'user-1', name: 'My Koala' };
     const registry = createStoredAgentRegistry({
-      agents: directory([leftover, mine]),
+      agents: await directory([leftover, mine]),
       procedures: { list: async () => [] },
     });
 
@@ -86,7 +87,7 @@ describe('agent registry', () => {
     const hidden = { extensions: new Set(['grove']), operations: new Set<string>(), groups: new Set<string>(), tools: new Set(['claim_leaf', 'settle_leaf']), agents: new Set(['grove', 'grove-leaf']) };
     const hiddenFor = async (ownerId: string) => (ownerId === 'user-1' ? hidden : { ...hidden, extensions: new Set<string>(), tools: new Set<string>(), agents: new Set<string>() });
     const registry = createStoredAgentRegistry({
-      agents: directory([], hiddenFor),
+      agents: await directory([], hiddenFor),
       procedures: { list: async () => [] },
       tools: { list: async () => [...ENGINE_TOOL_SEEDS] },
       hidden: hiddenFor,
@@ -126,7 +127,7 @@ describe('agent registry', () => {
     };
     const usesIt = stored({ ownerId: 'user-1', procedure });
     const registry = createStoredAgentRegistry({
-      agents: directory([]),
+      agents: await directory([]),
       procedures: { list: async () => [usesIt] },
       published: async (ownerId) => (ownerId === 'user-1' ? [published, other] : []),
     });
@@ -136,7 +137,7 @@ describe('agent registry', () => {
 
     const off = { extensions: new Set(['loud']), operations: new Set<string>(), groups: new Set(['loud.shout@2', 'loud.whisper@1']), tools: new Set<string>(), agents: new Set<string>() };
     const switchedOff = createStoredAgentRegistry({
-      agents: directory([]),
+      agents: await directory([]),
       procedures: { list: async () => [usesIt] },
       published: async () => [published, other],
       hidden: async (ownerId) => (ownerId === 'user-1' ? off : { ...off, groups: new Set<string>() }),
@@ -147,7 +148,7 @@ describe('agent registry', () => {
   it("serves a user's own copy of a procedure to that user only", async () => {
     const copy = stored({ ownerId: 'user-1', procedure: { ...RESEARCH_V2, budget: { maxRounds: 9 } } });
     const registry = createStoredAgentRegistry({
-      agents: directory([]),
+      agents: await directory([]),
       procedures: { list: async () => [copy] },
     });
 
@@ -159,7 +160,7 @@ describe('agent registry', () => {
     const old = stored({ ownerId: 'user-1', procedure: { id: 'research', version: '1', initialStep: 'ask', nodes: [] } });
     const broken = stored({ id: 'half', ownerId: 'user-1', procedure: { ...RESEARCH_V2, id: 'half', flow: [] } });
     const registry = createStoredAgentRegistry({
-      agents: directory([]),
+      agents: await directory([]),
       procedures: { list: async () => [old, broken] },
     });
 

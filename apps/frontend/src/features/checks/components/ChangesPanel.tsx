@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type { AgentChange, PromptChange } from '../api'
 import { errorMessage } from '../../../api/client'
-import { lineDiff } from '../lib/line-diff'
+import { useTypedText } from '../../platform'
+import LineChanges from './LineChanges'
 import { fieldClass, primaryButton, quietButton, useChanges, useDecideChange } from '../shared'
 import WaitingPanel from './WaitingPanel'
 
@@ -19,6 +20,7 @@ function standing(change: PromptChange): string {
 function PromptChangeCard({ change }: { change: PromptChange }) {
   const { accept, dismiss } = useDecideChange()
   const [editing, setEditing] = useState<string>()
+  useTypedText(editing === undefined || editing === change.prompt ? undefined : `the new prompt for ${change.agent}`)
   const ready = change.status === 'ready'
 
   return (
@@ -28,11 +30,7 @@ function PromptChangeCard({ change }: { change: PromptChange }) {
         <span className="text-xs text-slate-500">{standing(change)}</span>
       </div>
       <p className="mt-1 text-xs text-slate-400">Why: {change.why}</p>
-      <pre aria-label={`What changes in ${change.agent}'s prompt`} className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-[var(--bark-900)] p-2 text-[11px]">
-        {lineDiff(change.currentPrompt, editing ?? change.prompt).filter((entry) => entry.kind !== 'same').map((entry, index) => (
-          <span key={index} className={`block ${entry.kind === 'added' ? 'text-emerald-300' : 'text-rose-300 line-through'}`}>{entry.kind === 'added' ? '+ ' : '− '}{entry.line}</span>
-        ))}
-      </pre>
+      <LineChanges label={`What changes in ${change.agent}'s prompt`} before={change.currentPrompt} after={editing ?? change.prompt} />
       {change.comparison && change.comparison.scenarios.length > 0 && (
         <ul className="mt-2 text-xs">
           {change.comparison.scenarios.map((entry) => (

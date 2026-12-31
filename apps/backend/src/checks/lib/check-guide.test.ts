@@ -13,6 +13,12 @@ describe('the guide a check writer works from', () => {
     }
   });
 
+  it('says where the person does what a stage action does, in the places the menu has: a workspace is edited in the project\'s Settings', () => {
+    const guide = renderCheckGuide();
+    expect(STAGE_ACTIONS.editWorkspace.means).toContain('as the person does in the project\'s Settings, under Workspace');
+    for (const gone of ['the Studio', 'Infrastructure']) expect(guide).not.toContain(gone);
+  });
+
   it('explains every part of a check, every expectation, stage action, script rule and lookup', () => {
     const guide = renderCheckGuide();
     for (const entries of Object.values(ALL)) {

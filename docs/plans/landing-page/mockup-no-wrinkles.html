@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No wrinkles here. Koala, at nowrinkles.dev (mockup, sample content)</title>
+<style>
+  :root {
+    --paper: #efe3c2;
+    --paper-deep: #e4d5ab;
+    --ink: #1f2a44;
+    --aqua: #3fa7a0;
+    --aqua-deep: #2c7f7a;
+    --tomato: #d9402b;
+    --butter: #f2c14e;
+    --fur: #8c96a3;
+    --fur-deep: #6f7987;
+    --lettering: "URW Bookman", "Bookman Old Style", "ITC Bookman", "Bookman", Georgia, serif;
+    --copy: "C059", "Century Schoolbook", "New Century Schoolbook", "Century Schoolbook L", Georgia, serif;
+    --label: "URW Gothic", "Century Gothic", "Futura", "Avant Garde", "Trebuchet MS", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--copy);
+    font-size: 19px;
+    line-height: 1.55;
+    background-image: radial-gradient(rgba(31, 42, 68, .055) 1px, transparent 1.2px);
+    background-size: 5px 5px;
+  }
+  a { color: inherit; }
+  a:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 3px solid var(--tomato);
+    outline-offset: 3px;
+  }
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: 12px; top: 12px; background: var(--butter); padding: 8px 12px; z-index: 5; }
+
+  .note {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--label);
+    font-size: 14px;
+    text-align: center;
+    padding: 7px 16px;
+  }
+
+  .sheet { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
+
+  .masthead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 22px 0 14px;
+    border-bottom: 3px double var(--ink);
+    font-family: var(--label);
+    font-size: 16px;
+  }
+  .masthead .name { font-family: var(--lettering); font-style: italic; font-weight: 700; font-size: 30px; text-decoration: none; }
+  .masthead nav { display: flex; gap: 22px; flex-wrap: wrap; }
+  .masthead nav a { text-decoration: none; border-bottom: 2px solid transparent; }
+  .masthead nav a:hover { border-bottom-color: var(--tomato); }
+
+  .ad {
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    gap: 44px;
+    align-items: center;
+    padding: 44px 0 30px;
+  }
+  .spokesman { position: relative; }
+  .spokesman svg { display: block; width: 100%; height: auto; }
+  .balloon {
+    position: absolute;
+    left: 0;
+    top: 2%;
+    width: 52%;
+    transform: rotate(-7deg);
+    background: #fffaf0;
+    border: 3px solid var(--ink);
+    border-radius: 50% / 46%;
+    padding: 22px 18px 24px;
+    text-align: center;
+    font-family: var(--lettering);
+    font-style: italic;
+    font-weight: 700;
+    font-size: clamp(26px, 3.6vw, 44px);
+    line-height: 1.02;
+    box-shadow: 6px 6px 0 var(--tomato);
+  }
+  .balloon::after {
+    content: "";
+    position: absolute;
+    right: 6%;
+    bottom: -26px;
+    border: 15px solid transparent;
+    border-top-color: var(--ink);
+    border-left-color: var(--ink);
+    transform: skewX(-18deg);
+  }
+
+  .pitch h1 {
+    font-family: var(--lettering);
+    font-weight: 700;
+    font-size: clamp(36px, 4.3vw, 56px);
+    line-height: 1.04;
+    margin: 0 0 18px;
+    letter-spacing: -.01em;
+    text-shadow: 3px 3px 0 rgba(63, 167, 160, .55);
+  }
+  .pitch p { margin: 0 0 16px; max-width: 34em; }
+  .pitch .lede { font-size: 22px; line-height: 1.45; }
+  .actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 24px; }
+  .press {
+    display: inline-block;
+    font-family: var(--label);
+    font-weight: 700;
+    font-size: 19px;
+    text-decoration: none;
+    color: #fffaf0;
+    background: var(--tomato);
+    border: 3px solid var(--ink);
+    border-radius: 999px;
+    padding: 12px 26px;
+    box-shadow: 5px 5px 0 var(--ink);
+    cursor: pointer;
+  }
+  .press:hover { transform: translate(2px, 2px); box-shadow: 3px 3px 0 var(--ink); }
+  .plain { font-family: var(--label); font-size: 17px; }
+
+  .iron { display: block; width: 100%; height: 46px; margin: 6px 0 0; }
+  .iron path { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+  .iron .still { display: none; }
+
+  section { padding: 54px 0; }
+  h2 {
+    font-family: var(--lettering);
+    font-weight: 700;
+    font-style: italic;
+    font-size: clamp(30px, 3.4vw, 44px);
+    line-height: 1.08;
+    margin: 0 0 10px;
+  }
+  .under { max-width: 38em; margin: 0 0 30px; }
+
+  .chores {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border: 3px solid var(--ink);
+    background: #fffaf0;
+  }
+  .chores > div { padding: 28px 30px 30px; }
+  .chores .before { background: var(--paper-deep); border-right: 3px solid var(--ink); }
+  .chores h3 { font-family: var(--label); font-size: 22px; margin: 0 0 12px; }
+  .chores ul { margin: 0; padding: 0; list-style: none; }
+  .chores li { padding: 7px 0 7px 30px; position: relative; border-bottom: 1px dashed rgba(31, 42, 68, .35); }
+  .chores li:last-child { border-bottom: 0; }
+  .chores .before li::before {
+    content: "";
+    position: absolute; left: 0; top: 15px; width: 20px; height: 10px;
+    background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10'%3E%3Cpath d='M1 5 L4 1 L7 9 L10 1 L13 9 L16 1 L19 5' fill='none' stroke='%231f2a44' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+  .chores .after li::before {
+    content: "";
+    position: absolute; left: 0; top: 19px; width: 20px; height: 3px; border-radius: 2px; background: var(--aqua-deep);
+  }
+  .chores .after p { margin: 0 0 12px; font-size: 21px; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; counter-reset: step; margin: 0; padding: 0; list-style: none; }
+  .steps li { counter-increment: step; position: relative; padding-top: 74px; }
+  .steps li::before {
+    content: counter(step);
+    position: absolute; left: 0; top: 0;
+    width: 58px; height: 58px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-family: var(--lettering); font-weight: 700; font-size: 30px;
+    color: var(--ink); background: var(--butter); border: 3px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--aqua);
+  }
+  .steps h3 { font-family: var(--label); font-size: 22px; line-height: 1.2; margin: 0 0 8px; }
+  .steps p { margin: 0; }
+
+  .office { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px; align-items: center; }
+  .office p { max-width: 32em; }
+  .set {
+    background: var(--aqua);
+    border: 3px solid var(--ink);
+    border-radius: 26px 26px 18px 18px;
+    padding: 20px 20px 14px;
+    box-shadow: 8px 8px 0 var(--ink);
+  }
+  .screen {
+    background: #fffaf0;
+    border: 3px solid var(--ink);
+    border-radius: 34px / 28px;
+    padding: 20px 22px;
+    font-family: var(--label);
+    font-size: 16px;
+    line-height: 1.4;
+  }
+  .screen .room { font-weight: 700; border-bottom: 2px solid var(--ink); padding-bottom: 8px; margin-bottom: 10px; }
+  .screen p { margin: 0 0 9px; max-width: none; }
+  .screen b { color: var(--aqua-deep); }
+  .screen .k b { color: var(--tomato); }
+  .knobs { display: flex; justify-content: space-between; align-items: center; padding: 12px 6px 0; font-family: var(--label); font-size: 13px; color: #fffaf0; }
+  .knobs i { display: inline-block; width: 20px; height: 20px; border-radius: 50%; background: var(--butter); border: 3px solid var(--ink); margin-left: 8px; }
+
+  .box { border: 3px solid var(--ink); background: #fffaf0; }
+  .box dl { margin: 0; display: grid; grid-template-columns: 15em 1fr; }
+  .box dt, .box dd { margin: 0; padding: 18px 24px; border-bottom: 1px dashed rgba(31, 42, 68, .4); }
+  .box dt { font-family: var(--label); font-weight: 700; background: var(--butter); border-right: 3px solid var(--ink); }
+  .box dl > :nth-last-child(-n+2) { border-bottom: 0; }
+
+  .small { font-size: 17px; columns: 2; column-gap: 40px; max-width: none; }
+  .small p { margin: 0 0 12px; break-inside: avoid; }
+
+  .coupon {
+    border: 3px dashed var(--ink);
+    background: #fffaf0;
+    padding: 34px 36px 36px;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 34px;
+    align-items: center;
+  }
+  .coupon .scissors { position: absolute; left: 26px; top: -17px; background: var(--paper); padding: 0 8px; font-size: 24px; line-height: 1; }
+  .coupon h2 { margin-bottom: 8px; }
+  .coupon p { margin: 0 0 10px; }
+  .coupon form { display: grid; gap: 12px; }
+  .coupon label { font-family: var(--label); font-weight: 700; font-size: 16px; }
+  .coupon input {
+    font: inherit; font-family: var(--label);
+    width: 100%; padding: 12px 14px;
+    border: 0; border-bottom: 3px solid var(--ink);
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .coupon .press { justify-self: start; border-radius: 999px; }
+
+  footer { border-top: 3px double var(--ink); padding: 20px 0 40px; font-family: var(--label); font-size: 15px; display: flex; flex-wrap: wrap; gap: 8px 26px; justify-content: space-between; }
+
+  @media (max-width: 800px) {
+    body { font-size: 18px; }
+    .ad, .office, .coupon, .chores { grid-template-columns: 1fr; }
+    .chores .before { border-right: 0; border-bottom: 3px solid var(--ink); }
+    .steps { grid-template-columns: 1fr; }
+    .box dl { grid-template-columns: 1fr; }
+    .box dt { border-right: 0; border-bottom: 0; padding-bottom: 8px; }
+    .small { columns: 1; }
+    .masthead nav { display: none; }
+    .balloon { width: 58%; }
+    section { padding: 40px 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .iron .moving { display: none; }
+    .iron .still { display: inline; }
+    .press:hover { transform: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the advertisement</a>
+<div class="note">Mockup with sample content, for the owner to react to. Nothing here is built. The address is nowrinkles.dev.</div>
+
+<div class="sheet">
+  <header class="masthead">
+    <a class="name" href="#main">Koala</a>
+    <nav aria-label="On this page">
+      <a href="#chores">What it takes off your hands</a>
+      <a href="#how">How it goes</a>
+      <a href="#people">Bring your people</a>
+      <a href="#box">In the box</a>
+    </nav>
+    <a href="#">Sign in</a>
+  </header>
+
+  <main id="main">
+    <div class="ad">
+      <div class="spokesman">
+        <div class="balloon">No wrinkles here.</div>
+        <svg viewBox="0 0 520 520" role="img" aria-labelledby="k-t k-d">
+          <title id="k-t">The koala</title>
+          <desc id="k-d">A grey koala in a red bow tie taps its perfectly smooth forehead with one paw. A small star shines where it taps.</desc>
+          <defs>
+            <pattern id="dots" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
+              <circle cx="2.2" cy="2.2" r="1.5" fill="#2c7f7a"/>
+            </pattern>
+          </defs>
+          <circle cx="285" cy="270" r="222" fill="#3fa7a0"/>
+          <circle cx="285" cy="270" r="222" fill="url(#dots)" opacity=".55"/>
+          <circle cx="297" cy="282" r="222" fill="none" stroke="#1f2a44" stroke-width="3"/>
+
+          <ellipse cx="290" cy="452" rx="112" ry="92" fill="#8c96a3" stroke="#1f2a44" stroke-width="4"/>
+          <ellipse cx="290" cy="462" rx="62" ry="62" fill="#e9e2d0"/>
+
+          <circle cx="182" cy="170" r="62" fill="#8c96a3" stroke="#1f2a44" stroke-width="4"/>
+          <circle cx="182" cy="170" r="35" fill="#f2c14e"/>
+          <circle cx="398" cy="170" r="62" fill="#8c96a3" stroke="#1f2a44" stroke-width="4"/>
+          <circle cx="398" cy="170" r="35" fill="#f2c14e"/>
+
+          <circle cx="290" cy="250" r="118" fill="#8c96a3" stroke="#1f2a44" stroke-width="4"/>
+          <path d="M214 196 Q 290 150 366 196" fill="none" stroke="#a9b2bd" stroke-width="10" stroke-linecap="round"/>
+
+          <circle cx="246" cy="246" r="10" fill="#1f2a44"/>
+          <circle cx="334" cy="246" r="10" fill="#1f2a44"/>
+          <circle cx="249" cy="243" r="3" fill="#fffaf0"/>
+          <circle cx="337" cy="243" r="3" fill="#fffaf0"/>
+          <path d="M226 224 Q 246 212 264 222" fill="none" stroke="#1f2a44" stroke-width="4" stroke-linecap="round"/>
+          <path d="M316 222 Q 334 212 354 224" fill="none" stroke="#1f2a44" stroke-width="4" stroke-linecap="round"/>
+          <ellipse cx="290" cy="286" rx="27" ry="38" fill="#1f2a44"/>
+          <ellipse cx="282" cy="270" rx="7" ry="11" fill="#55617a"/>
+          <path d="M252 330 Q 290 356 328 330" fill="none" stroke="#1f2a44" stroke-width="4" stroke-linecap="round"/>
+
+          <path d="M290 376 L 244 352 L 244 402 Z" fill="#d9402b" stroke="#1f2a44" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M290 376 L 336 352 L 336 402 Z" fill="#d9402b" stroke="#1f2a44" stroke-width="4" stroke-linejoin="round"/>
+          <circle cx="290" cy="377" r="11" fill="#d9402b" stroke="#1f2a44" stroke-width="4"/>
+
+          <path d="M378 430 C 470 380 462 236 372 178" fill="none" stroke="#1f2a44" stroke-width="44" stroke-linecap="round"/>
+          <path d="M378 430 C 470 380 462 236 372 178" fill="none" stroke="#6f7987" stroke-width="36" stroke-linecap="round"/>
+
+          <path d="M318 128 L 325 150 L 347 157 L 325 164 L 318 186 L 311 164 L 289 157 L 311 150 Z" fill="#f2c14e" stroke="#1f2a44" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M360 110 l 10 -16 M 382 132 l 18 -8 M 336 100 l 2 -18" stroke="#1f2a44" stroke-width="4" stroke-linecap="round"/>
+        </svg>
+      </div>
+
+      <div class="pitch">
+        <h1>Tell Koala what you&rsquo;re building. It does the pressing.</h1>
+        <p class="lede">Koala&rsquo;s agents plan your project, build it, ship it and keep it running, on computers you own. Your friends or your client are in the room while it happens.</p>
+        <p>No servers to fuss over, no deploy scripts and no certificates. A koala has a famously smooth brain, and yours keeps your operations the same way.</p>
+        <div class="actions">
+          <a class="press" href="#coupon">Ask for an invite</a>
+          <span class="plain">Already have an account? <a href="#">Sign in</a></span>
+        </div>
+      </div>
+    </div>
+
+    <svg class="iron" viewBox="0 0 1000 46" preserveAspectRatio="none" aria-hidden="true">
+      <path class="moving" d="M4 23 L 60 6 L 120 40 L 180 6 L 240 40 L 300 6 L 360 40 L 420 6 L 480 40 L 540 6 L 600 40 L 660 6 L 720 40 L 780 6 L 840 40 L 900 6 L 996 23">
+        <animate attributeName="d" dur="1.6s" begin="0.5s" fill="freeze" calcMode="spline" keySplines=".2 .7 .2 1" keyTimes="0;1"
+          values="M4 23 L 60 6 L 120 40 L 180 6 L 240 40 L 300 6 L 360 40 L 420 6 L 480 40 L 540 6 L 600 40 L 660 6 L 720 40 L 780 6 L 840 40 L 900 6 L 996 23;
+                  M4 23 L 60 23 L 120 23 L 180 23 L 240 23 L 300 23 L 360 23 L 420 23 L 480 23 L 540 23 L 600 23 L 660 23 L 720 23 L 780 23 L 840 23 L 900 23 L 996 23"/>
+      </path>
+      <path class="still" d="M4 23 L 996 23"/>
+    </svg>
+
+    <section id="chores" aria-labelledby="chores-h">
+      <h2 id="chores-h">What it takes off your hands</h2>
+      <p class="under">Getting software from an idea to something people can use is mostly chores. Here is the pile, and here is what is left of it.</p>
+      <div class="chores">
+        <div class="before">
+          <h3>The usual pile</h3>
+          <ul>
+            <li>Renting a server and keeping it patched</li>
+            <li>Writing the scripts that deploy to it</li>
+            <li>Addresses, certificates and sign-in for every app</li>
+            <li>A safe place for an agent to run code</li>
+            <li>Getting a client onto the thing without handing over the keys</li>
+            <li>Finding out it broke from the client</li>
+          </ul>
+        </div>
+        <div class="after">
+          <h3>With Koala</h3>
+          <p>You say what you want made.</p>
+          <ul>
+            <li>It runs on a computer you already own</li>
+            <li>Every app gets an address and one sign-in</li>
+            <li>Agents work in a sandbox and check each other</li>
+            <li>The people you invite see only what you shared</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="how" aria-labelledby="how-h">
+      <h2 id="how-h">How it goes</h2>
+      <p class="under">Three steps, and the first one takes a single command.</p>
+      <ol class="steps">
+        <li>
+          <h3>Add a computer</h3>
+          <p>Run one command on a Linux computer you own. It joins your account by dialling out, so your home router needs no changes.</p>
+        </li>
+        <li>
+          <h3>Say what you&rsquo;re making</h3>
+          <p>Start a project and describe it. Koala&rsquo;s agents plan the work, build it in a sandbox and have it checked before it counts as done.</p>
+        </li>
+        <li>
+          <h3>Open it at its own address</h3>
+          <p>The finished app runs on your computer and gets an address. You and the people you invite sign in once and use it.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="people" aria-labelledby="people-h">
+      <div class="office">
+        <div>
+          <h2 id="people-h">Bring your people</h2>
+          <p>A project is a room. Invite a friend or a client by email and they are in it with you and Koala: the talk, the board, the designs and the work as it happens.</p>
+          <p>They see that project and nothing else of yours. You can also share one finished app with someone who never needs to see how it was made.</p>
+        </div>
+        <div class="set" role="img" aria-label="A drawing of a project's talk on a television set. Dana, a client, asks for a booking page. Koala says the agents have planned four stories and started the first. You reply that it looks right.">
+          <div class="screen" aria-hidden="true">
+            <div class="room">Talk, in the project &ldquo;Dana&rsquo;s studio&rdquo;</div>
+            <p><b>Dana</b> Can people book a class from the front page?</p>
+            <p class="k"><b>Koala</b> Yes. I&rsquo;ve planned it as four stories and started the first. The board has them in order.</p>
+            <p><b>You</b> That looks right. Dana, the design is in Designs when you want to look.</p>
+            <p class="k"><b>Koala</b> The booking page is running at its address now.</p>
+          </div>
+          <div class="knobs"><span>A drawing for the mockup. The real page shows a screenshot.</span><span><i></i><i></i></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="box" aria-labelledby="box-h">
+      <h2 id="box-h">In the box</h2>
+      <p class="under">Koala also sets up the software you&rsquo;d otherwise install by hand, each on a computer you pick.</p>
+      <div class="box">
+        <dl>
+          <dt>Apps</dt>
+          <dd>Odoo, WordPress, Nextcloud, Audiobookshelf, Open WebUI and others</dd>
+          <dt>Your own AI models</dt>
+          <dd>vLLM and TabbyAPI, on a computer with a GPU</dd>
+          <dt>Coding agents that join in</dt>
+          <dd>Claude Code, Codex, Gemini, Antigravity and Goose, if they&rsquo;re on your computer</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section aria-labelledby="small-h">
+      <h2 id="small-h">The small print, in large print</h2>
+      <div class="small">
+        <p>You need a computer of your own running Linux: Fedora, Red Hat, Debian or Ubuntu and their relatives.</p>
+        <p>To run your own AI models you need a GPU. Without one, the computer still runs apps and agents.</p>
+        <p>Everything runs on your computers, so when one is switched off, what runs on it is off too. Koalas sleep about twenty hours a day. Yours sleeps when your computer does.</p>
+        <p>Accounts are by invite for now, and Koala is free while that is so.</p>
+      </div>
+    </section>
+
+    <section id="coupon" aria-labelledby="coupon-h">
+      <div class="coupon">
+        <span class="scissors" aria-hidden="true">&#9986;</span>
+        <div>
+          <h2 id="coupon-h">Ask for an invite</h2>
+          <p>Leave your email address and say in a line what you&rsquo;d like to build. We&rsquo;ll send an invite code when there&rsquo;s a place.</p>
+          <p class="plain">Have a code already? <a href="#">Create your account</a></p>
+        </div>
+        <form action="#" onsubmit="return false">
+          <label for="c-email">Your email address</label>
+          <input id="c-email" type="email" autocomplete="email" placeholder="you@example.com">
+          <label for="c-what">What you&rsquo;d like to build</label>
+          <input id="c-what" type="text" placeholder="A booking page for a friend's studio">
+          <button class="press" type="submit">Ask for an invite</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Koala, at nowrinkles.dev</span>
+    <span>This page sets no cookies and loads nothing from anyone else.</span>
+    <span><a href="#">Sign in</a></span>
+  </footer>
+</div>
+</body>
+</html>

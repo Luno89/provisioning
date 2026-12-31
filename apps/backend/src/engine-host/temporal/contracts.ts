@@ -1,4 +1,4 @@
-import type { Handover, RevokedBecause } from '../../engine/index.js';
+import type { Handover, RevokedBecause, RunContentNames } from '../../engine/index.js';
 import type { ModelReach } from '@koala/harness-types';
 import type {
   EngineEvent,
@@ -44,6 +44,7 @@ export interface RunTicket {
   inPlace?: boolean | undefined;
   modelReach?: ModelReach | undefined;
   sampling?: SamplingConfig | undefined;
+  copy?: string | undefined;
 }
 
 export type RunPlace = Omit<RunTicket, 'grantId'>;
@@ -192,6 +193,7 @@ export interface ResolveAgentArgs {
   handedDown?: boolean | undefined;
   turnId?: string | undefined;
   handedBy?: RunTicket | undefined;
+  forRun?: string | undefined;
 }
 
 export interface ResolvedAgentInfo {
@@ -199,6 +201,8 @@ export interface ResolvedAgentInfo {
   refused?: string | undefined;
   tools?: string[] | undefined;
   procedure?: Procedure | undefined;
+  contentNames?: RunContentNames | undefined;
+  copy?: string | undefined;
   callableAgents: string[];
   machine?: string | undefined;
   inPlace?: boolean | undefined;
@@ -249,6 +253,7 @@ export type TerminalOutcome = RunOutcome;
 export interface ProcedureRunInput {
   ticket: RunTicket;
   procedure: Procedure;
+  contentNames?: RunContentNames | undefined;
   inputs: Record<string, unknown>;
   projectId?: string | undefined;
   environment?: EnvironmentValue | undefined;
@@ -315,6 +320,9 @@ export interface RecordTracesArgs {
   agentSlug: string;
   procedureId: string;
   procedureVersion: string;
+  procedureContentName?: string | undefined;
+  agentContentName?: string | undefined;
+  copyContentName?: string | undefined;
   traces: NodeTrace[];
 }
 
@@ -339,6 +347,7 @@ export const ticketFor = (run: Pick<RunContext, 'identity' | 'launch'>): RunTick
   ...(run.launch.modelId ? { modelId: run.launch.modelId } : {}),
   ...(run.launch.inPlace ? { inPlace: true } : {}),
   ...(run.launch.sampling ? { sampling: run.launch.sampling } : {}),
+  ...(run.launch.copy ? { copy: run.launch.copy } : {}),
 });
 
 export const turnOf = (ticket: Pick<RunTicket, 'runId' | 'turnId'>): string => ticket.turnId ?? ticket.runId;
@@ -353,6 +362,7 @@ export const launchFor = (ticket: RunTicket, projectId?: string): RunLaunch => (
   ...(ticket.modelId ? { modelId: ticket.modelId } : {}),
   ...(ticket.inPlace ? { inPlace: true } : {}),
   ...(ticket.sampling ? { sampling: ticket.sampling } : {}),
+  ...(ticket.copy ? { copy: ticket.copy } : {}),
 });
 
 export function handleFor(environment: EnvironmentValue | undefined): EnvironmentHandleRef | undefined {

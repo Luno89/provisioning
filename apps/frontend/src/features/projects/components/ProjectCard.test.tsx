@@ -27,6 +27,13 @@ describe('ProjectCard', () => {
     expect(screen.getByText('shop-site')).toHaveAttribute('title', 'acme/shop-site')
   })
 
+  it('says nothing of the builds of a project whose builds the person may not see, rather than that there are none', () => {
+    const row: ProjectRow = { id: 'p1', name: 'shop', project: { id: 'p1', name: 'shop', giteaOwner: 'acme', giteaRepo: 'shop', can: ['see', 'message'] } }
+    render(<ProjectCard row={row} onOpen={vi.fn()} />)
+    expect(screen.getByText('shop')).toBeInTheDocument()
+    expect(screen.queryByText('No build yet')).toBeNull()
+  })
+
   it('marks a tree with no linked project as having no repository', () => {
     const row: ProjectRow = { id: 't1', name: 'widget', tree: { id: 't1', name: 'widget', branchCount: 0 } }
     render(<ProjectCard row={row} onOpen={vi.fn()} />)
@@ -52,43 +59,18 @@ describe('ProjectCard', () => {
     expect(onOpen).toHaveBeenCalled()
   })
 
-  it('badges a project whose leaves run on a local device, by name', () => {
+  it('says on which machine a folder project\'s files are kept, and claims nothing of where its work runs or of approvals', () => {
     const row: ProjectRow = {
       id: 'p1', name: 'demo',
       project: {
-        id: 'p1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo',
-        executionTarget: { kind: 'local-device', deviceId: 'dev-1' },
+        id: 'p1', name: 'demo',
+        executionTarget: { kind: 'local-device', deviceId: 'dev-1', path: 'notes' },
       },
     }
     render(<ProjectCard row={row} onOpen={vi.fn()} localAgents={[{ id: 'dev-1', name: 'My Laptop' }]} />)
 
-    expect(screen.getByText((_, el) => el?.textContent === 'Local machine: My Laptop')).toBeInTheDocument()
-  })
-
-  it('badges a project that requires approval', () => {
-    const row: ProjectRow = {
-      id: 'p1', name: 'demo',
-      project: {
-        id: 'p1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo',
-        executionTarget: { kind: 'local-device', deviceId: 'dev-1' }, executionApproval: 'plan',
-      },
-    }
-    render(<ProjectCard row={row} onOpen={vi.fn()} localAgents={[{ id: 'dev-1', name: 'My Laptop' }]} />)
-
-    expect(screen.getByText(/approval required/i)).toBeInTheDocument()
-  })
-
-  it('does not badge approval-required for a project running in auto mode', () => {
-    const row: ProjectRow = {
-      id: 'p1', name: 'demo',
-      project: {
-        id: 'p1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo',
-        executionTarget: { kind: 'local-device', deviceId: 'dev-1' }, executionApproval: 'auto',
-      },
-    }
-    render(<ProjectCard row={row} onOpen={vi.fn()} localAgents={[{ id: 'dev-1', name: 'My Laptop' }]} />)
-
-    expect(screen.getByText((_, el) => el?.textContent === 'Local machine: My Laptop')).toBeInTheDocument()
-    expect(screen.queryByText(/approval required/i)).not.toBeInTheDocument()
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Files on My Laptop · notes')).toHaveAttribute('title', 'This project\'s files are kept in a folder on this machine')
+    expect(screen.queryByText(/Local machine|approval required/)).toBeNull()
+    expect(screen.queryByTitle(/work runs/)).toBeNull()
   })
 })

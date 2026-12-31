@@ -102,6 +102,13 @@ describe('AppSignIn', () => {
     ]);
   });
 
+  it('sets up no app under an email that is no longer its owner\'s, and says what brings it back', async () => {
+    const { db, clients, service } = await setupSignIn();
+    await db.accounts.savePersonFromRoot({ id: 'bo', email: (await db.accounts.getUserById('u1'))!.email }, '2026-12-27T00:00:00.000Z');
+    await expect(service.ensure('dep-1')).rejects.toThrow('this Koala does not know its owner\'s email now that somebody else has the one it knew: sign in to this Koala again');
+    expect(clients.create).not.toHaveBeenCalled();
+  });
+
   it('registers an app-sso client on first ensure, persists credentials, renders the bundle, and updates hosts on re-run', async () => {
     const { clients, service } = await setupSignIn();
 
@@ -577,6 +584,16 @@ describe('what could not be done to someone\'s account in an app', () => {
       { person: { sub: 'cy', email: 'cy@example.org', formerEmails: ['cy@example.com'], everyEmailKept: true, account: 'a1', sharedEmails: ['cy@example.com'] }, known: ['owner@example.com', 'cy@example.org', 'cy@example.com'] },
       { person: { sub: 'dee', email: 'cy@example.com', othersAccounts: ['a1'] }, known: ['owner@example.com', 'cy@example.org', 'cy@example.com'] },
     ]);
+  });
+
+  it('hands the app no blank email for someone whose email another person has now', async () => {
+    const seen: unknown[] = [];
+    const { db, service, reach } = await koala([books()], {
+      audiobookshelf: { setUp: async () => undefined, admit: async (_http, _key, person, known) => { seen.push({ person, known }); return person.sub; } },
+    });
+    await db.accounts.savePersonFromRoot({ id: 'dee', email: 'cy@example.com' }, '2026-12-27T00:00:00.000Z');
+    await service.admitted({ ...asUser(removedAt), sub: 'dee', email: 'cy@example.com' }, reach.at);
+    expect(seen).toEqual([{ person: { sub: 'dee', email: 'cy@example.com', everyEmailKept: true, sharedEmails: ['cy@example.com'] }, known: ['owner@example.com', 'cy@example.com'] }]);
   });
 
   it('is forgotten with the app once it is removed', async () => {

@@ -9,7 +9,7 @@ interface Pin { kind: string; name: string; version: string; source?: string }
 const pins = (JSON.parse(readFileSync(new URL("../../../dependencies.pins.json", import.meta.url), "utf8")) as { components: Pin[] }).components;
 const pinned = (kind: string, name: string) => pins.find((pin) => pin.kind === kind && pin.name === name);
 
-interface Container { image: string; ports?: unknown[]; env?: unknown[]; resources?: unknown }
+interface Container { image: string; ports?: unknown[]; env?: unknown[]; resources?: unknown; readinessProbe?: unknown; livenessProbe?: unknown }
 interface Spec {
   type?: string;
   ports?: unknown[];
@@ -74,6 +74,17 @@ describe("the platform services Koala puts on the cluster it runs in", () => {
     expect(object(synth("crawl4ai"), "Deployment", "crawl4ai")?.spec?.template.spec.volumes).toEqual([{ name: "shm", emptyDir: { medium: "Memory", sizeLimit: "1Gi" } }]);
   });
 
+  it("hands Kubernetes each probe with every field it fills in itself, so a probe added to what an earlier release applied reads back as it was planned", () => {
+    const filled = { timeoutSeconds: 1, successThreshold: 1, failureThreshold: 3 };
+    expect(container(object(synth("egress"), "Deployment", "egress-proxy")).readinessProbe).toEqual({ tcpSocket: { port: 8888 }, periodSeconds: 1, ...filled });
+    expect(container(object(synth("qdrant"), "Deployment", "qdrant")).readinessProbe).toEqual({ httpGet: { path: "/readyz", port: 6333, scheme: "HTTP" }, periodSeconds: 10, ...filled });
+    expect(container(object(synth("quickwit"), "Deployment", "quickwit")).readinessProbe).toEqual({ httpGet: { path: "/health/readyz", port: 7280, scheme: "HTTP" }, periodSeconds: 10, ...filled });
+    expect(container(object(synth("tei"), "Deployment", "tei")).readinessProbe).toEqual({ httpGet: { path: "/health", port: 80, scheme: "HTTP" }, periodSeconds: 10, ...filled });
+    const mirror = container(object(synth("verdaccio"), "Deployment", "verdaccio"));
+    expect(mirror.livenessProbe).toEqual({ httpGet: { path: "/-/ping", port: 4873, scheme: "HTTP" }, initialDelaySeconds: 20, periodSeconds: 20, ...filled });
+    expect(mirror.readinessProbe).toEqual({ httpGet: { path: "/-/ping", port: 4873, scheme: "HTTP" }, initialDelaySeconds: 10, periodSeconds: 10, ...filled });
+  });
+
   it("makes each namespace before what goes in it", () => {
     const s = synth("searxng");
     const manifests = Object.entries(s.resource.kubernetes_manifest ?? {});
@@ -92,6 +103,12 @@ describe("the egress proxy", () => {
     expect(container(proxy).image).toMatch(/^docker\.io\/ubuntu\/squid@sha256:[0-9a-f]{64}$/);
     expect(proxy?.spec?.template.metadata.annotations).toEqual({ "koala.dev/egress-config": createHash("sha256").update(file).digest("hex").slice(0, 16) });
     expect(object(s, "Service", "egress-proxy")?.spec?.ports).toEqual([{ port: 8888, targetPort: 8888 }]);
+  });
+
+  it("says nothing in its config that Terraform would read as a template of its own and refuse", () => {
+    const config = object(synth("egress"), "ConfigMap", "squid-conf")?.data?.["squid.conf"];
+    expect(config).toContain("access_log stdio:/dev/stdout");
+    expect(config).not.toMatch(/[%$]\{/);
   });
 
   it("starts its grants empty and never overwrites the grants Koala wrote since", () => {

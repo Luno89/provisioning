@@ -1,10 +1,10 @@
 import { Router, type Request } from 'express';
-import { asyncRoute, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
+import { asyncRoute, fieldsOf, principalFrom, PROJECT_ASKS, trimmedText } from '../../platform/index.js';
 import { groveSeenBy } from '../lib/grove-view.js';
 import type { Leaf } from '../lib/leaves.js';
 import type { GroveRunService } from '../services/GroveRunService.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
-import { reachIn, type GroveStore } from './grove-reach.js';
+import { idOf, reachIn, userOf, type GroveStore } from './grove-reach.js';
 
 export interface LeavesRouterDeps {
   db: GroveStore;
@@ -12,16 +12,11 @@ export interface LeavesRouterDeps {
   deletion: Pick<GroveDeletionService, 'deleteLeaf'>;
 }
 
-const idOf = (req: Request): string => String(req.params.id ?? '');
-
-const userOf = (req: Request): { id: string } =>
-  (req as unknown as { user: { id: string } }).user;
-
 export function leavesRouter(deps: LeavesRouterDeps): Router {
   const router = Router();
 
   const workedLeaf = async (req: Request): Promise<{ ownerId: string; leaf: Leaf } | { status: 403 | 404; error: string }> => {
-    const reached = await reachIn(deps.db, req, { leaf: idOf(req) }, 'work', 'Leaf not found');
+    const reached = await reachIn(deps.db, req, { leaf: idOf(req) }, PROJECT_ASKS.workBoard,'Leaf not found');
     if ('status' in reached) return reached;
     const leaf = (await deps.db.getLeaves()).find((held) => held.id === idOf(req) && held.ownerId === reached.ownerId);
     return leaf ? { ownerId: reached.ownerId, leaf } : { status: 404, error: 'Leaf not found' };

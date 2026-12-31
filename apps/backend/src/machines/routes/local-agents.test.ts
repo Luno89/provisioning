@@ -4,11 +4,11 @@ import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { MachineService, MachineView } from '../services/MachineService.js';
 import { localAgentsRouter } from './local-agents.js';
 
-type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setAgentSignIn' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
+type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setHiddenFolders' | 'setAgentSignIn' | 'installAdapter' | 'goesWith' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
 
 let machines: ReturnType<typeof mock<Machines>>;
 
-const view = (id: string): MachineView => ({ id, name: id, rootDir: '/x', createdAt: 't', online: false, agents: [], manualAgents: [], agentSignIns: {} });
+const view = (id: string): MachineView => ({ id, name: id, rootDir: '/x', createdAt: 't', online: false, agents: [], manualAgents: [], agentSignIns: {}, hiddenFolders: [] });
 
 const PREFIX = '/api/mesh/local-agents';
 
@@ -53,6 +53,15 @@ describe('/api/mesh/local-agents', () => {
     expect(machines.setManualAgents).toHaveBeenLastCalledWith(PERSON.id, 'dev-theirs', undefined);
   });
 
+  it('keeps the folders the body hides on the machine the address names, and answers a refusal with its status and words', async () => {
+    machines.setHiddenFolders.mockResolvedValueOnce({ ok: true, value: { ...view('dev-hide'), hiddenFolders: ['~/clients'] } });
+    expect(await app.put('/api/mesh/local-agents/dev-hide/hidden-folders', { folders: ['~/clients'] })).toMatchObject({ status: 200, data: { hiddenFolders: ['~/clients'] } });
+    expect(machines.setHiddenFolders).toHaveBeenCalledWith(PERSON.id, 'dev-hide', ['~/clients']);
+    machines.setHiddenFolders.mockResolvedValueOnce({ ok: false, status: 404, error: 'no such machine' });
+    expect(await app.put('/api/mesh/local-agents/dev-theirs/hidden-folders')).toMatchObject({ status: 404, data: { error: 'no such machine' } });
+    expect(machines.setHiddenFolders).toHaveBeenLastCalledWith(PERSON.id, 'dev-theirs', undefined);
+  });
+
   it('keeps how the agent the address names signs in on the machine it names, and answers a refusal with its status and words', async () => {
     machines.setAgentSignIn.mockResolvedValueOnce({ ok: true, value: view('dev-sign') });
     expect(await app.put('/api/mesh/local-agents/dev-sign/agents/antigravity/sign-in', { method: 'oauth-personal' })).toMatchObject({ status: 200, data: { id: 'dev-sign' } });
@@ -74,9 +83,17 @@ describe('/api/mesh/local-agents', () => {
   it('removes a machine the person owns, and says when there is none', async () => {
     machines.remove.mockResolvedValueOnce(true);
     expect(await app.delete('/api/mesh/local-agents/dev-delete-me')).toMatchObject({ status: 200, data: { success: true } });
-    expect(machines.remove).toHaveBeenCalledWith(PERSON.id, 'dev-delete-me');
+    expect(machines.remove).toHaveBeenCalledWith(PERSON.id, 'dev-delete-me', expect.objectContaining({ address: expect.any(String) as string }));
     machines.remove.mockResolvedValueOnce(false);
     expect(await app.delete('/api/mesh/local-agents/dev-not-mine')).toMatchObject({ status: 404, data: { error: 'Device not found' } });
+  });
+
+  it('names every project that goes with a machine before it is removed, and says when there is no such machine', async () => {
+    machines.goesWith.mockResolvedValueOnce({ projects: [{ id: 'p1', name: 'laptop - koala' }, { id: 'p2', name: 'Notes' }] });
+    expect(await app.get('/api/mesh/local-agents/dev-1/removal')).toMatchObject({ status: 200, data: { projects: [{ id: 'p1', name: 'laptop - koala' }, { id: 'p2', name: 'Notes' }] } });
+    expect(machines.goesWith).toHaveBeenCalledWith(PERSON.id, 'dev-1');
+    machines.goesWith.mockResolvedValueOnce(undefined);
+    expect(await app.get('/api/mesh/local-agents/dev-not-mine/removal')).toMatchObject({ status: 404, data: { error: 'Device not found' } });
   });
 
   it('lists and removes downloaded models on a machine, forwarding the signed-in principal and refusals', async () => {

@@ -8,8 +8,8 @@ import { OWNER_ATTRIBUTE } from '../../platform/lib/workflow-owner.js';
 import type { AccessRevoked } from '../../platform/lib/revocations.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { DELETE_ACCOUNT_WORKFLOW, ROOT_REMOVAL_STEPS, ROOT_REMOVAL_WORKFLOW, removeAccountWorkflowId } from '../lib/account-removal.js';
-import { type UndeliveredLogout, AccountRemovalService, temporalRemovalWorkflows, type AccountRemovalWorkflows } from './AccountRemovalService.js';
+import { DELETE_ACCOUNT_WORKFLOW, OWNER_REMOVING, ROOT_REMOVAL_STEPS, ROOT_REMOVAL_WORKFLOW, removeAccountWorkflowId } from '../lib/account-removal.js';
+import { type UndeliveredLogout, AccountRemovalService, temporalKoalaRemovals, temporalRemovalWorkflows, type AccountRemovalWorkflows } from './AccountRemovalService.js';
 
 const principalFor = (user: Pick<UserMetadata, 'id' | 'roles'>): Principal => principalOf(user, { role: 'root' });
 
@@ -295,6 +295,14 @@ describe('Temporal\'s part in removing an account', () => {
     const client = mockDeep<Client>();
     client.workflow.getHandle.mockReturnValue({ describe: async () => { throw new Error('connection refused'); } } as never);
     await expect(found(client).state('id')).rejects.toThrow('connection refused');
+  });
+});
+
+describe('telling the Koala of an owner who is being removed', () => {
+  it('says to that Koala that its owner is being removed', () => {
+    const told: string[][] = [];
+    temporalKoalaRemovals(() => mockDeep<Client>(), (instanceId, event) => { told.push([instanceId, event]); }).tell('koala-1');
+    expect(told).toEqual([['koala-1', OWNER_REMOVING]]);
   });
 });
 

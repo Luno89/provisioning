@@ -85,6 +85,7 @@ describe('the activities the cluster worker serves', () => {
     const bundle = { secretName: 'odoo-sign-in', secretData: {}, env: [], mounts: [], afterReady: [{ kind: 'exec' as const, container: 'odoo', command: ['koala-sign-in-setup'] }] };
 
     expect(await activities.EnsureAppSignInActivity({ deploymentRecordId: 'dep-1' })).toEqual({});
+    expect(await activities.AppCarriesSignInActivity({ namespace: 'shop-1a2b3c', clusterId: 'machine-desk', reach: { clusterId: 'machine-desk', kind: 'koala' }, bundle })).toBe(true);
     await activities.ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', bundle, notUp: 'shop-a: CrashLoopBackOff' });
     await activities.RevokeAppClientsActivity({ deploymentRecordId: 'dep-1' });
 

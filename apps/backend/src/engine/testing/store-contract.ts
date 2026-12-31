@@ -4,7 +4,8 @@ import type { PersonaRecord, ToolDefinition, ToolGrant, WorkspaceDependency } fr
 import type { EngineEvent } from '@koala/agent-engine';
 import type { RunEffort } from '@koala/agent-engine/procedure';
 import type { AuthoredExtension } from '../lib/authored-extensions.js';
-import type { Conversation, ConversationMessage } from '../lib/conversations.js';
+import { type Conversation, type ConversationMessage, NoNoteToAskError } from '../lib/conversations.js';
+import type { DefinitionVersion, NewDefinitionVersion } from '../lib/definition-versions.js';
 import type { McpServerRecord } from '../lib/mcp-servers.js';
 import { MARK_MESSAGE_CHARS, type TurnLogEntry } from '../lib/turn-log.js';
 import type { PoisoningSignal } from '../lib/poisoning.js';
@@ -54,6 +55,8 @@ const tool = (name: string, ownerId?: string): ToolDefinition => ({
 
 const procedure = (id: string, ownerId?: string): ProcedureSource => ({ id, ...(ownerId ? { ownerId } : {}), version: '1', source: `{"id":"${id}"}`, updatedAt: at(0) });
 
+const kept = (id: string, over: Partial<NewDefinitionVersion> = {}): NewDefinitionVersion => ({ ownerId: 'owner-1', kind: 'procedure', id, name: 'contents-1', at: at(1), by: { kind: 'person', id: 'owner-1' }, changed: [], ...over });
+
 const image = (id: WorkspaceImageSpec['id'], ownerId?: string): WorkspaceImageSpec => ({
   id, ...(ownerId ? { ownerId } : {}), image: `koala/${id}:1`, summary: `${id} image`, available: ['git'], absent: [], packageAccess: { env: [], egress: [] },
 });
@@ -76,14 +79,113 @@ const extension = (id: string, ownerId = 'owner-1'): AuthoredExtension => ({ own
 
 export function engineStoreContract(make: () => Promise<EngineStore>): void {
   describe('conversations', () => {
-    it('keeps a conversation for its owner only, and replaces it whole when saved again', async () => {
+    it('keeps a new conversation for its owner only, and says when one is already there and leaves that one as it is', async () => {
       const store = await make();
-      await store.saveConversation(conversation({ modelId: 'model-a', messages: [said('hello', 1)] }));
+      expect(await store.saveConversation(conversation({ modelId: 'model-a', messages: [said('hello', 1)] }))).toBe(true);
       expect(await store.getConversation('owner-1', 'chat-1')).toEqual(conversation({ modelId: 'model-a', messages: [said('hello', 1)] }));
       expect(await store.getConversation('owner-2', 'chat-1')).toBeUndefined();
       expect(await store.getConversation('owner-1', 'never')).toBeUndefined();
-      await store.saveConversation(conversation({ title: 'Renamed' }));
-      expect(await store.getConversation('owner-1', 'chat-1')).toEqual(conversation({ title: 'Renamed' }));
+      expect(await store.saveConversation(conversation({ title: 'Renamed' }))).toBe(false);
+      expect(await store.getConversation('owner-1', 'chat-1')).toEqual(conversation({ modelId: 'model-a', messages: [said('hello', 1)] }));
+    });
+
+    it('keeps how far each person has read in each room, never moving back, answers what it was before, and forgets it with the room', async () => {
+      const store = await make();
+      await store.saveConversation(conversation());
+      const room = { personId: 'bo', conversationId: 'chat-1' };
+      expect(await store.markRoomRead({ ...room, through: 2, at: at(1) })).toBeUndefined();
+      const first = { id: 'bo:chat-1', ownerId: 'bo', conversationId: 'chat-1', through: 2, firstAt: at(1), seenAt: at(1) };
+      expect(await store.getRoomReads('bo')).toEqual([first]);
+      expect(await store.markRoomRead({ ...room, through: 5, at: at(2) })).toEqual(first);
+      expect(await store.markRoomRead({ ...room, through: 3, at: at(3) })).toEqual({ ...first, through: 5, seenAt: at(2) });
+      await store.markRoomRead({ personId: 'bo', conversationId: 'chat-2', through: 1, at: at(4) });
+      await store.markRoomRead({ personId: 'ann', conversationId: 'chat-1', through: 9, at: at(5) });
+      expect((await store.getRoomReads('bo')).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+        { ...first, through: 5, seenAt: at(3) },
+        { id: 'bo:chat-2', ownerId: 'bo', conversationId: 'chat-2', through: 1, firstAt: at(4), seenAt: at(4) },
+      ]);
+      await store.deleteConversation('chat-1');
+      expect((await store.getRoomReads('bo')).map((read) => read.conversationId)).toEqual(['chat-2']);
+      expect(await store.getRoomReads('ann')).toEqual([]);
+    });
+
+    it('opens a turn with what was asked, once, in a new conversation or one already there, and never in another person\'s', async () => {
+      const store = await make();
+      const asked = { ownerId: 'owner-1', conversationId: 'chat-1', runId: 'r1', message: '$title costs $5', now: at(1), messageId: 'm1' };
+      const opened = await store.openTurn({ ...asked, title: '$name' });
+      expect(opened).toEqual(conversation({ title: '$name', createdAt: at(1), updatedAt: at(1), liveTurn: { runId: 'r1', startedAt: at(1) }, messages: [{ id: 'm1', role: 'user', author: { kind: 'person', id: 'owner-1' }, content: '$title costs $5', at: at(1), runId: 'r1' }] }));
+      expect(await store.getConversation('owner-1', 'chat-1')).toEqual(opened);
+      expect(await store.openTurn({ ...asked, now: at(2) })).toEqual(opened);
+
+      const attachments = [{ fileId: 'f1', name: 'x.png' }];
+      const second = await store.openTurn({ ...asked, runId: 'r2', message: 'second', messageId: 'm2', askedBy: 'bo', attachments, now: at(3), title: 'Other' });
+      expect(second).toEqual({ ...opened, updatedAt: at(3), liveTurn: { runId: 'r2', startedAt: at(3) }, messages: [...opened.messages, { id: 'm2', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'second', at: at(3), runId: 'r2', attachments }] });
+      expect(await store.getConversation('owner-1', 'chat-1')).toEqual(second);
+
+      await expect(store.openTurn({ ...asked, ownerId: 'owner-2', runId: 'r3' })).rejects.toThrow('You have no conversation with that id.');
+      expect(await store.getConversation('owner-1', 'chat-1')).toEqual(second);
+    });
+
+    it('opens a turn on a message its author posted earlier, once, and refuses one that is not there or was asked already', async () => {
+      const store = await make();
+      const posted = (id: string, by: string, content: string): ConversationMessage => ({ id, role: 'user', author: { kind: 'person', id: by }, content, at: at(1) });
+      await store.saveConversation(conversation({ messages: [posted('m1', 'ann', 'does it match?'), posted('m2', 'bo', 'does it match?')] }));
+      const asked = { ownerId: 'owner-1', conversationId: 'chat-1', runId: 'r1', message: 'does it match?', asks: at(1), askedBy: 'bo', now: at(2) };
+      const opened = await store.openTurn(asked);
+      expect(opened).toEqual(conversation({ messages: [posted('m1', 'ann', 'does it match?'), { ...posted('m2', 'bo', 'does it match?'), runId: 'r1' }], liveTurn: { runId: 'r1', startedAt: at(2) }, updatedAt: at(2) }));
+      expect(await store.openTurn({ ...asked, now: at(3) })).toEqual(opened);
+      await expect(store.openTurn({ ...asked, runId: 'r2' })).rejects.toThrow(NoNoteToAskError);
+      await expect(store.openTurn({ ...asked, runId: 'r2', asks: at(9), askedBy: 'ann' })).rejects.toThrow(NoNoteToAskError);
+      await expect(store.openTurn({ ...asked, runId: 'r2', conversationId: 'never' })).rejects.toThrow(NoNoteToAskError);
+      expect(await store.getConversation('owner-1', 'chat-1')).toEqual(opened);
+      expect(await store.getConversation('owner-1', 'never')).toBeUndefined();
+    });
+
+    it('closes a turn with its reply, once, leaving another run\'s turn under way', async () => {
+      const store = await make();
+      await store.saveConversation(conversation({ messages: [said('hello', 1)], liveTurn: { runId: 'r1', startedAt: at(1) } }));
+      const closing = { ownerId: 'owner-1', conversationId: 'chat-1', runId: 'r1', now: at(2), reply: { id: 'a1', content: '$messages', at: at(2), reasoning: '$$ROOT', toolCalls: [{ id: 'c1', name: 'get_logs', args: '{"$x.y":1}', ok: true, digest: '$d' }] } };
+      const closed = await store.closeTurn(closing);
+      expect(closed).toEqual(conversation({ updatedAt: at(2), messages: [said('hello', 1), { ...closing.reply, role: 'assistant', runId: 'r1' }] }));
+      expect(await store.getConversation('owner-1', 'chat-1')).toEqual(closed);
+      expect(closed).not.toHaveProperty('liveTurn');
+      expect(await store.closeTurn({ ...closing, now: at(3) })).toEqual(closed);
+
+      await store.openTurn({ ownerId: 'owner-1', conversationId: 'chat-1', runId: 'r2', message: 'again', now: at(4) });
+      expect((await store.closeTurn({ ...closing, runId: 'r0', reply: { content: '', at: at(5) }, now: at(5) }))?.liveTurn).toEqual({ runId: 'r2', startedAt: at(4) });
+      expect(await store.closeTurn({ ...closing, conversationId: 'never' })).toBeUndefined();
+      expect(await store.closeTurn({ ...closing, ownerId: 'owner-2', runId: 'r2' })).toBeUndefined();
+      expect((await store.getConversation('owner-1', 'chat-1'))?.liveTurn?.runId).toBe('r2');
+    });
+
+    it('keeps with a closed turn a summary that covers more than the last, and each machine\'s session beside the others', async () => {
+      const store = await make();
+      await store.saveConversation(conversation({ messages: [said('hello', 1)] }));
+      const closing = (runId: string) => ({ ownerId: 'owner-1', conversationId: 'chat-1', runId, now: at(2), reply: { content: 'ok', at: at(2) } });
+      const first = await store.closeTurn({ ...closing('r1'), compaction: { summary: '$one', through: 2 }, session: { key: 'd1.local:gemini', id: '$s1' } });
+      expect(first).toMatchObject({ compaction: { summary: '$one', through: 2 }, machineSessions: { 'd1.local:gemini': '$s1' } });
+      const second = await store.closeTurn({ ...closing('r2'), compaction: { summary: 'less', through: 2 }, session: { key: 'd2', id: 's2' } });
+      expect(second).toMatchObject({ compaction: { summary: '$one', through: 2 }, machineSessions: { 'd1.local:gemini': '$s1', d2: 's2' } });
+      expect(await store.closeTurn({ ...closing('r3'), compaction: { summary: 'more', through: 3 } })).toMatchObject({ compaction: { summary: 'more', through: 3 }, machineSessions: { 'd1.local:gemini': '$s1', d2: 's2' } });
+    });
+
+    it('changes only the picks it is given, taking away one given as undefined', async () => {
+      const store = await make();
+      await store.saveConversation(conversation({ modelId: 'model-a', agentSlug: 'heron', messages: [said('hello', 1)] }));
+      expect(await store.changeConversation('owner-1', 'chat-1', { modelId: undefined, mcpServers: ['docs'], updatedAt: at(2) })).toEqual(conversation({ agentSlug: 'heron', mcpServers: ['docs'], messages: [said('hello', 1)], updatedAt: at(2) }));
+      expect(await store.getConversation('owner-1', 'chat-1')).not.toHaveProperty('modelId');
+      expect(await store.changeConversation('owner-2', 'chat-1', { modelId: 'x', updatedAt: at(3) })).toBeUndefined();
+      expect(await store.changeConversation('owner-1', 'never', { modelId: 'x', updatedAt: at(3) })).toBeUndefined();
+      expect((await store.getConversation('owner-1', 'chat-1'))?.updatedAt).toBe(at(2));
+    });
+
+    it('adds servers and namespaces to those a conversation has, each once', async () => {
+      const store = await make();
+      await store.saveConversation(conversation({ mcpServers: ['docs'] }));
+      expect(await store.addToConversation('owner-1', 'chat-1', { mcpServers: ['docs', 'gitea'] }, at(2))).toEqual(conversation({ mcpServers: ['docs', 'gitea'], updatedAt: at(2) }));
+      expect(await store.addToConversation('owner-1', 'chat-1', { platformNamespaces: ['traefik'] }, at(3))).toEqual(conversation({ mcpServers: ['docs', 'gitea'], platformNamespaces: ['traefik'], updatedAt: at(3) }));
+      expect(await store.addToConversation('owner-2', 'chat-1', { mcpServers: ['x'] }, at(4))).toBeUndefined();
+      expect(await store.addToConversation('owner-1', 'never', { mcpServers: ['x'] }, at(4))).toBeUndefined();
     });
 
     it('refuses to save over another person\'s conversation and leaves theirs as it was', async () => {
@@ -137,6 +239,61 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       const stored = await store.getConversation('owner-1', 'chat-1');
       expect(stored?.messages.map((message) => message.notice?.key)).toEqual(['tree-quiet:1', 'tree-quiet:2']);
       expect(stored?.updatedAt).toBe(at(4));
+    });
+
+    it('changes one message in place by its id: a reaction added once and taken away, the author\'s new words, and a deletion that leaves a line', async () => {
+      const store = await make();
+      const mine: ConversationMessage = { id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'first', at: at(1), attachments: [{ fileId: 'f1', name: 'x.png' }] };
+      const koalas: ConversationMessage = { id: 'm2', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'second', at: at(2) };
+      await store.saveConversation(conversation({ messages: [mine, koalas, { ...notice('tree-quiet:1', 3), id: 'm3' }], updatedAt: at(3) }));
+      const kept = async (id: string) => (await store.getConversation('owner-1', 'chat-1'))?.messages.find((message) => message.id === id);
+
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(true);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'react', emoji: '👍', by: 'cy' })).toBe(true);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm2', { kind: 'react', emoji: '🎉', by: 'ann' })).toBe(true);
+      expect((await kept('m1'))?.reactions).toEqual([{ emoji: '👍', by: 'ann' }, { emoji: '👍', by: 'cy' }]);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'unreact', emoji: '👍', by: 'ann' })).toBe(true);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'unreact', emoji: '👍', by: 'ann' })).toBe(false);
+      expect((await kept('m1'))?.reactions).toEqual([{ emoji: '👍', by: 'cy' }]);
+      expect((await kept('m2'))?.reactions).toEqual([{ emoji: '🎉', by: 'ann' }]);
+
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'edit', by: 'bo', content: 'first, again', at: at(7) })).toBe(true);
+      expect(await kept('m1')).toMatchObject({ ...mine, content: 'first, again', editedAt: at(7), reactions: [{ emoji: '👍', by: 'cy' }] });
+
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'delete', by: 'bo', at: at(8) })).toBe(true);
+      const gone = await kept('m1');
+      expect(gone).toMatchObject({ id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: '', at: at(1), deletedAt: at(8) });
+      expect(gone).not.toHaveProperty('attachments');
+      expect(gone).not.toHaveProperty('editedAt');
+      expect(gone?.reactions ?? []).toEqual([]);
+      const whole = await store.getConversation('owner-1', 'chat-1');
+      expect(whole?.messages.map((message) => message.id)).toEqual(['m1', 'm2', 'm3']);
+      expect(whole?.messages[1]).toMatchObject({ content: 'second' });
+      expect(whole?.updatedAt).toBe(at(3));
+    });
+
+    it('changes no message that is not the asker\'s to change, is deleted, is a notice, or is in another owner\'s conversation', async () => {
+      const store = await make();
+      const mine: ConversationMessage = { id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'first', at: at(1) };
+      const koalas: ConversationMessage = { id: 'm2', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'second', at: at(2) };
+      const deleted: ConversationMessage = { id: 'm4', role: 'user', author: { kind: 'person', id: 'bo' }, content: '', at: at(1), deletedAt: at(2) };
+      const before = [mine, koalas, { ...notice('tree-quiet:1', 3), id: 'm3' }, deleted, said('written with no id', 4)];
+      await store.saveConversation(conversation({ messages: before }));
+
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'edit', by: 'ann', content: 'not mine', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'delete', by: 'ann', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm2', { kind: 'edit', by: 'bo', content: 'not mine', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm2', { kind: 'delete', by: 'koala', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm3', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm3', { kind: 'delete', by: 'bo', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm4', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm4', { kind: 'edit', by: 'bo', content: 'back', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm4', { kind: 'delete', by: 'bo', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'never', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-2', 'chat-1', 'm1', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'never', 'm1', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect((await store.getConversation('owner-1', 'chat-1'))?.messages).toEqual(before);
     });
 
     it('allows a tool in a conversation once, saying whether the conversation was the owner\'s', async () => {
@@ -265,6 +422,13 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.whoseRun('never')).toBeUndefined();
     });
 
+    it('knows whose a run is from its start, before anything it did is recorded, so an answer given at once is taken', async () => {
+      const store = await make();
+      await store.saveRunGrant(grant('g1', { runId: 'turn-1', personId: 'cy', principal: { kind: 'person', id: 'cy', claims: [] } }));
+      expect(await store.whoseRun('turn-1')).toEqual({ ownerId: 'owner-1', askerId: 'cy' });
+      expect(await store.whoseRun('turn-2')).toBeUndefined();
+    });
+
     it('knows where a turn happens: whose it is, its conversation, and the project that conversation belongs to', async () => {
       const store = await make();
       await store.saveConversation({ id: 'channel-p1', ownerId: 'owner-1', projectId: 'p1', kind: 'channel', title: 'Shop', messages: [], createdAt: at(0), updatedAt: at(0) });
@@ -276,6 +440,24 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.turnPlace('turn-2')).toEqual({ ownerId: 'owner-1', conversationId: 'own-chat' });
       expect(await store.turnPlace('turn-3')).toEqual({ ownerId: 'owner-1' });
       expect(await store.turnPlace('never')).toBeUndefined();
+    });
+
+    it('knows a turn is about builds from when it started with them or was marked, through its grant\'s own saves, and marks its answer so', async () => {
+      const store = await make();
+      await store.saveConversation(conversation());
+      await store.saveRunGrant(grant('g1', { runId: 'turn-1', aboutBuilds: true }));
+      await store.saveRunGrant(grant('g2', { runId: 'turn-2' }));
+      await store.saveRunGrant(grant('g3', { runId: 'turn-3' }));
+      const read = (await store.getRunGrant('g2'))!;
+      await store.markTurnAboutBuilds('turn-2');
+      await store.markTurnAboutBuilds('never');
+      await store.saveRunGrant({ ...read, state: 'ended', endedAt: at(2) });
+      expect(await store.getRunGrant('g2')).toEqual({ ...read, state: 'ended', endedAt: at(2), aboutBuilds: true });
+      expect(await Promise.all(['turn-1', 'turn-2', 'turn-3', 'never'].map((turnId) => store.turnAboutBuilds(turnId)))).toEqual([true, true, false, false]);
+
+      const answer = (runId: string) => store.closeTurn({ ownerId: 'owner-1', conversationId: 'chat-1', runId, now: at(3), reply: { content: runId, at: at(3) } });
+      for (const runId of ['turn-1', 'turn-2', 'turn-3', 'never']) await answer(runId);
+      expect((await store.getConversation('owner-1', 'chat-1'))!.messages.map((message) => message.aboutBuilds)).toEqual([true, true, undefined, undefined]);
     });
 
     it('knows no one asked for a run whose grant it does not hold', async () => {
@@ -328,6 +510,16 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.getRunTraces('owner-2', 'run-1')).toEqual([]);
     });
 
+    it('keeps which copy a run works from, for its owner alone', async () => {
+      const store = await make();
+      const copy = { runId: 'run-1', ownerId: 'owner-1', copy: 'contents-1', agentSlug: 'koala', procedureId: 'chat' };
+      await store.saveCopyOfRun(copy);
+      await store.saveCopyOfRun(copy);
+      expect(await store.getCopyOfRun('owner-1', 'run-1')).toEqual(copy);
+      expect(await store.getCopyOfRun('owner-2', 'run-1')).toBeUndefined();
+      expect(await store.getCopyOfRun('owner-1', 'never')).toBeUndefined();
+    });
+
     it('keeps one effort per run and finds it by its run', async () => {
       const store = await make();
       await store.saveRunEffort(effort('run-1'));
@@ -358,7 +550,7 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
   });
 
   describe('handing runs to another owner', () => {
-    it('moves the named runs\' traces, turn log, effort, endings, grants and signals and counts what moved', async () => {
+    it('moves the named runs\' traces, copy, turn log, effort, endings, grants and signals and counts what moved', async () => {
       const store = await make();
       await store.saveRunTraces([trace('run-1', 1), trace('run-1', 2), trace('run-2', 1)]);
       await store.appendTurnLog(turn('run-1', 1, [started('run-1', 'koala')], { ownerId: 'space' }));
@@ -367,9 +559,11 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       await store.saveRunEffort(effort('run-1', { ownerId: 'space' }));
       await store.saveRunEnded({ runId: 'run-1', ownerId: 'space', ended: { how: 'finished', at: at(1) } });
       await store.saveRunGrant(grant('g1', { ownerId: 'space', runId: 'run-1' }));
+      await store.saveCopyOfRun({ runId: 'run-1', ownerId: 'space', copy: 'contents-1', agentSlug: 'koala', procedureId: 'chat' });
       await store.savePoisoningSignal(signal('s1', { ownerId: 'space', runId: 'run-1' }));
       await store.savePoisoningSignal(signal('s2', { ownerId: 'space', runId: 'run-2' }));
-      expect(await store.reownRuns('space', 'owner-1', ['run-1'])).toBe(8);
+      expect(await store.reownRuns('space', 'owner-1', ['run-1'])).toBe(9);
+      expect(await store.getCopyOfRun('owner-1', 'run-1')).toMatchObject({ copy: 'contents-1' });
       expect((await store.getRunTraces('owner-1', 'run-1')).map((found) => found.sequence)).toEqual([1, 2, 3, 4]);
       expect(await store.getTurnLog('owner-1', 'run-1', 0)).toHaveLength(2);
       expect(await store.findRunEffort('run-1')).toMatchObject({ ownerId: 'owner-1' });
@@ -627,6 +821,68 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.getWorkspaceImages('owner-1')).toHaveLength(2);
       expect(await store.getWorkspaceImages()).toHaveLength(3);
       expect(await store.getWorkspaceImages('')).toHaveLength(3);
+    });
+  });
+
+  describe('the versions of a person\'s definitions', () => {
+    it('numbers each one after the highest there has been, or the one it replaces when that is higher, and lists them newest first', async () => {
+      const store = await make();
+      expect(await store.addDefinitionVersion(kept('research', { name: 'one' }), 5)).toEqual({ ...kept('research', { name: 'one' }), number: 6 });
+      expect((await store.addDefinitionVersion(kept('research', { name: 'two', from: 'one', at: at(2) }), 1)).number).toBe(7);
+      expect((await store.addDefinitionVersion(kept('chat'), 0)).number).toBe(1);
+      expect((await store.addDefinitionVersion(kept('research', { kind: 'agent' }), 0)).number).toBe(1);
+      expect((await store.addDefinitionVersion(kept('research', { ownerId: 'owner-2' }), 0)).number).toBe(1);
+      expect((await store.getDefinitionVersions('owner-1', 'procedure', 'research')).map((version) => [version.number, version.name, version.from])).toEqual([[7, 'two', 'one'], [6, 'one', undefined]]);
+      expect(await store.getDefinitionVersions('owner-1', 'procedure', 'never')).toEqual([]);
+    });
+
+    it('goes on counting for something deleted, and says which definitions ever had a version and what the last was', async () => {
+      const store = await make();
+      await store.saveProcedure(procedure('chat', 'owner-1'));
+      await store.addDefinitionVersion(kept('chat', { name: '$first' }), 0);
+      await store.deleteProcedure('owner-1', 'chat');
+      expect(await store.getDefinitionHeads('owner-1', 'procedure')).toEqual([{ ownerId: 'owner-1', kind: 'procedure', id: 'chat', last: 1, name: '$first', at: at(1) }]);
+      expect((await store.addDefinitionVersion(kept('chat'), 0)).number).toBe(2);
+      expect(await store.getDefinitionHeads('owner-1', 'agent')).toEqual([]);
+      expect(await store.getDefinitionHeads('owner-2', 'procedure')).toEqual([]);
+    });
+
+    it('gives saves made at the same time a number each', async () => {
+      const store = await make();
+      await store.addDefinitionVersion(kept('chat'), 0);
+      const numbers = await Promise.all(Array.from({ length: 5 }, async () => (await store.addDefinitionVersion(kept('chat'), 0)).number));
+      expect(numbers.sort()).toEqual([2, 3, 4, 5, 6]);
+    });
+
+    it('keeps contents once under their name, never changed by another writing the same name, each person their own', async () => {
+      const store = await make();
+      const contents = { ownerId: 'owner-1', name: 'abc', kind: 'agent' as const, contents: '{"prompt":"one"}' };
+      await store.keepDefinitionContents(contents);
+      await store.keepDefinitionContents({ ...contents, contents: '{"prompt":"two"}' });
+      expect(await store.getDefinitionContents('owner-1', 'abc')).toEqual(contents);
+      expect(await store.getDefinitionContents('owner-2', 'abc')).toBeUndefined();
+    });
+
+    it('keeps many contents at once, each once under its name, and gives back those asked for by name', async () => {
+      const store = await make();
+      const one = (name: string, ownerId = 'owner-1') => ({ ownerId, name, kind: 'tool' as const, contents: `{"of":"${name}"}` });
+      await store.keepDefinitionContents(one('a'));
+      await store.keepAllDefinitionContents([{ ...one('a'), contents: '{"of":"another"}' }, one('b'), one('c'), one('a', 'owner-2')]);
+      await store.keepAllDefinitionContents([]);
+      expect((await store.getDefinitionContentsNamed('owner-1', ['a', 'c', 'gone'])).sort((x, y) => x.name.localeCompare(y.name))).toEqual([one('a'), one('c')]);
+      expect(await store.getDefinitionContentsNamed('owner-2', ['a', 'b'])).toEqual([one('a', 'owner-2')]);
+      expect(await store.getDefinitionContentsNamed('owner-1', [])).toEqual([]);
+    });
+
+    it('tells whoever follows them of each new version, whole', async () => {
+      const store = await make();
+      let heard!: (version: DefinitionVersion) => void;
+      const told = new Promise<DefinitionVersion>((resolve) => { heard = resolve; });
+      const watching = store.watchDefinitionVersions((version) => heard(version));
+      await watching.ready;
+      await store.addDefinitionVersion(kept('chat'), 0);
+      expect(await told).toEqual({ ...kept('chat'), number: 1 });
+      await watching.close();
     });
   });
 

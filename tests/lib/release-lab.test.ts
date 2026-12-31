@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bootstrapScript, rehearsedRootFrom, setupCodeFrom, standIn, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
+import { bootstrapScript, rehearsedRootFrom, setupCodeFrom, standIn, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, SELINUX_DENIALS, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
 
 describe('the release lab', () => {
   it('finds every platform piece\'s Terraform log a failure names, once each, so their tails can be read before the VMs go', () => {
@@ -34,6 +34,10 @@ describe('the release lab', () => {
       'rule family="ipv4" source address="10.77.0.0/24" port port="53" protocol="tcp" accept',
       'rule family="ipv4" source address="10.77.0.0/24" port port="3001" protocol="tcp" accept',
     ]);
+  });
+
+  it('has ausearch read root\'s audit log, not the pipe ssh gives it as its input, on which it finds nothing whatever was denied', () => {
+    expect(SELINUX_DENIALS).toBe('sudo ausearch --input-logs -m AVC,USER_AVC,SELINUX_ERR -ts boot');
   });
 
   it('reads the SELinux denials ausearch found, and none when it found nothing', () => {

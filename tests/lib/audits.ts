@@ -9,6 +9,10 @@ export const AUDIT_AFTER = 2;
 export interface Failure {
   at: string;
   why?: string;
+  stuck?: true;
+  branch?: string;
+  commit?: string;
+  passed?: string;
 }
 
 export type Failures = Record<string, Failure[]>;

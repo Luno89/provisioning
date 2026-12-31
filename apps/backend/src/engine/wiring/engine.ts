@@ -4,7 +4,6 @@ import { WorkflowNotFoundError } from '@temporalio/client';
 import { revokeRunSignal } from './run-revocation.js';
 import { runningRecordsOf } from './running-records.js';
 import type { Server as SocketServer } from 'socket.io';
-import type { PersonaRecord } from '@koala/agent-engine';
 import {
   type AccessRevocations, type Database, type SecretKey, servesTenants, decryptValue, type RoleConfig, startedFor, getTemporalClient,
   keepTrying, grovedTree, treeNotices, postedNotice, ownedBy,
@@ -21,6 +20,7 @@ import { providerServing, type ModelService, type TreeModelsService } from '../.
 import { restoringApp, type wireReleases } from '../../releases/index.js';
 import type { RegistryHosts } from '../../instances/index.js';
 import { hostedMcpUrl } from '../lib/mcp-hosted-url.js';
+import { conversationWorkspacesOf, documentReposOf } from '../lib/workspace-access.js';
 import { mcpReachFrom } from '../services/McpReach.js';
 import {
   treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, TreeTypeDescriptions,
@@ -41,7 +41,9 @@ import { WorkspaceBuildService } from '../services/WorkspaceBuildService.js';
 import { WorkspaceConclusionService, MemoryKeeperService, PracticeService, memoriesRouter, indexerFrom, searcherFrom, unindexerFrom, type MemoryIndexer, type MemoryIndexing, type MemorySearcher, type MemoryUnindexer } from '../../memory/index.js';
 import { AgentService } from '../services/AgentService.js';
 import { AgentChangeService } from '../services/AgentChangeService.js';
-import { ProcedureService } from '../services/ProcedureService.js';
+import type { ProcedureService } from '../services/ProcedureService.js';
+import { runCopiesFor } from '../services/RunCopies.js';
+import { DEFINITION_SAVED, followDefinitionSaves } from './definition-changes.js';
 import { AutoModeService } from '../services/AutoModeService.js';
 import { ApprovalService } from '../services/ApprovalService.js';
 import { DocumentService } from '../services/DocumentService.js';
@@ -49,11 +51,11 @@ import { WorkspaceImageService } from '../services/WorkspaceImageService.js';
 import type { ConversationNoticeService } from '../services/ConversationNoticeService.js';
 import type { ArtifactService, FileService, StoredFilesActivities } from '../../files/index.js';
 import {
-  createStoredToolCatalogue, createEngineHost, storesFromDatabase, createStoredAgentRegistry, directoryFromDatabase, createEndpointResolver, createRunStarter, notifyConversationMessage, startStreamWorker, streamWorkerRun, type StreamWorkerRun,
+  createStoredToolCatalogue, createEngineHost, storesFromDatabase, createStoredAgentRegistry, directoryFromDatabase, createEndpointResolver, createRunStarter, notifyConversationMessage, notifyKeptChanged, notifyMessageChanged, notifyRoomRead, startStreamWorker, streamWorkerRun, toWhoSeesBuilds, type StreamWorkerRun,
 } from '../../engine-host/index.js';
 import { createModelNodes, hostNodesFor } from '../../engine-host/nodes/index.js';
-import { createProcedureStore, stepNeedsReader } from '../../engine-host/registries/procedure-store.js';
-import { conversationBinding } from '../../engine-host/conversation-binding.js';
+import { stepNeedsReader } from '../../engine-host/registries/procedure-store.js';
+import { conversationBinding, conversationBound } from '../../engine-host/conversation-binding.js';
 import { createWorkspaceRepoResolver } from '../../engine-host/sandboxes/workspace-repos.js';
 import type { KoalasCluster } from '../../engine-host/sandboxes/kube.js';
 import { PRUNE_FIRST_DELAY_MS, PRUNE_INTERVAL_MS } from '../../engine-host/sandboxes/prune-images.js';
@@ -103,6 +105,7 @@ export interface EngineCore {
   agentDirectory: ReturnType<typeof directoryFromDatabase>;
   engineRegistry: ReturnType<typeof createStoredAgentRegistry>;
   conversationTurns: ConversationTurnService;
+  runCopies: ReturnType<typeof runCopiesFor>;
   engineRuns: ReturnType<typeof createRunStarter>;
   workspaceBuilds: WorkspaceBuildService;
   bench: { service?: BenchService };
@@ -150,7 +153,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
   const dependenciesOf = (ownerId: string) => workspaceDependencies.catalogue(ownerId);
   const bench: { service?: BenchService } = {};
   const agentsHolder: { service?: AgentService } = {};
-  const agentDirectory = directoryFromDatabase(db.engine, {
+  const agentDirectory = directoryFromDatabase(db, {
     stepNeeds: stepNeedsReader({ sources: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) }, published: (ownerId: string) => extensions.groups(ownerId) }),
     hidden: (ownerId: string) => extensions.hidden(ownerId),
     onChanged: (ownerId: string) => tellBench(bench, ownerId),
@@ -158,6 +161,8 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
   const engineRegistry = createStoredAgentRegistry({
     agents: agentDirectory,
     procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) },
+    tools: { list: (ownerId?: string) => db.engine.getEngineTools(ownerId) },
+    copies: { contents: db.engine },
     hidden: (ownerId: string) => extensions.hidden(ownerId),
     published: (ownerId: string) => extensions.groups(ownerId),
     accountDefault: async (ownerId: string) => accountDefaultOf(await db.accounts.getUserById(ownerId)),
@@ -185,13 +190,15 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
     }),
   });
   deps.revocations?.listen((revoked) => runGrants.revokeGrantsOf(revoked));
+  const runCopies = runCopiesFor(db.engine, { models: deps.models });
   const engineRuns = createRunStarter({
     registry: engineRegistry,
+    copies: runCopies,
     grants: runGrants,
     principal: async (ownerId) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(deps.role)),
     turns: conversationTurns,
     workflows: () => (temporalBridge.isReady() ? temporalWorkflowStarter(temporalBridge.client.workflow) : undefined),
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     machines: (ownerId, choice) => deps.machines.choiceProblem(ownerId, choice),
     models: deps.models,
   });
@@ -241,7 +248,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
   };
   const runningRecords = runningRecordsOf({ db, checks: deps.checks, agents: agentDirectory });
   return {
-    extensions, dependencyFollowers, workspaceDependencies, dependenciesOf, agentDirectory, engineRegistry, conversationTurns, engineRuns, workspaceBuilds,
+    extensions, dependencyFollowers, workspaceDependencies, dependenciesOf, agentDirectory, engineRegistry, conversationTurns, runCopies, engineRuns, workspaceBuilds,
     bench, agentsHolder, workspaceRepos, workspaceConclusions, memoryKeeper, reportMemory, concluded, modelsChanged, runningRecords, runGrants, runTokens: deps.runTokens,
   };
 }
@@ -283,6 +290,7 @@ export interface EngineWiring {
   procedureService: ProcedureService;
   autoModeService: AutoModeService;
   mcpCatalogue: McpServerService;
+  documentService: DocumentService;
 }
 
 export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> {
@@ -321,11 +329,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     ? async () => { throw new Error(`no memory can be searched here: ${memoryIndex.off}`); }
     : searcherFrom(memoryIndex);
   const evalHost = createEngineHost({
-    runGrants: {
-      check: (grantId, tool, projectId) => core.runGrants.check(grantId, tool, projectId),
-      grant: (id) => core.runGrants.grant(id),
-      keepHandover: (ownerId, runId, handover) => core.runGrants.keepHandover(ownerId, runId, handover),
-    },
+    runGrants: core.runGrants,
     dependencies: dependenciesOf,
     customizations: { drift: (...args) => deps.customizations.drift(...args), propose: (...args) => deps.customizations.propose(...args), exportItems: (...args) => deps.customizations.exportItems(...args) },
     treeModels: {
@@ -341,7 +345,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     treeExtras: treeExtrasFrom(db.projects, dependencyNamespaceFrom(db.infrastructure), ownNamespacesFrom(db.infrastructure)),
     ...(keptArtifacts ? { artifacts: { keep: (ownerId: string, runId: string, files: { name: string; bytes: Buffer }[]) => keptArtifacts.put(ownerId, runId, files) } } : {}),
     checks: httpCheckAccess(async (who) => bearerApi(`http://localhost:${deps.port}/api`, () => core.runTokens.bearerFor(who.grantId))),
-    documents: { push: (request) => projectRepos.pushDocuments(request), pull: (request) => projectRepos.pullDocuments(request), merge: (request) => projectRepos.mergeDocuments(request), pushBranch: (request) => projectRepos.pushBranch(request), pullBranch: (request) => projectRepos.pullBranch(request), deleteBranch: (request) => projectRepos.deleteBranch(request) },
+    documents: documentReposOf(projectRepos),
     repoFor: workspaceRepos,
     hidden: (ownerId: string) => extensions.hidden(ownerId),
     published: (ownerId: string) => extensions.groups(ownerId),
@@ -369,11 +373,9 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
   const toolNoteService = new PracticeService({ store: db.memory, indexing: memoryIndexing, category: 'tool_note' });
   const agentChanges = new AgentChangeService({
     store: db.checks,
-    savePrompt: async (ownerId, slug, prompt) => {
-      const current = await engineRegistry.agent(ownerId, slug);
-      if (!current || !agentsHolder.service) return { saved: false, problems: [`there is no agent called "${slug}"`] };
-      const saved = await agentsHolder.service.save(ownerId, { ...current, prompt });
-      return saved.saved ? { saved: true } : { saved: false, problems: saved.problems };
+    savePrompt: async (ownerId, slug, prompt, from) => {
+      if (!agentsHolder.service) throw new Error('the backend is still starting, so no agent can be saved yet');
+      return agentsHolder.service.savePrompt(ownerId, slug, prompt, from);
     },
     handOff: async (ownerId, message) => {
       const at = new Date().toISOString();
@@ -474,28 +476,15 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     setInterval(() => { void sweepImages('daily'); }, PRUNE_INTERVAL_MS).unref();
   }
 
-  const procedureService = new ProcedureService({
-    hidden: (ownerId: string) => extensions.hidden(ownerId),
-    published: (ownerId: string) => extensions.groups(ownerId),
-    procedures: createProcedureStore({ sources: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) }, published: (ownerId: string) => extensions.groups(ownerId) }),
-    sources: {
-      get: (ownerId, id) => db.engine.getProcedure(ownerId, id),
-      save: async (source) => {
-        await db.engine.saveProcedure(source);
-        if (source.ownerId) tellBench(bench, source.ownerId);
-      },
-      delete: (ownerId, id) => db.engine.deleteProcedure(ownerId, id),
-    },
-    known: async (ownerId) => ({
-      tools: await (async () => {
-        const hidden = await extensions.hidden(ownerId);
-        return new Set((await draftCatalogue.names(ownerId)).filter((name) => !hidden.tools.has(name)));
-      })(),
-      agents: new Set((await engineRegistry.agents(ownerId)).map((agent) => agent.slug)),
-    }),
-    effort: { list: (ownerId, procedureId) => db.engine.getRunEffort(ownerId, procedureId) },
-  });
+  const procedureService = evalHost.procedures;
   tenant.use('/api/procedures', proceduresRouter({ procedures: procedureService }));
+  if (servesTenants(role)) {
+    void followDefinitionSaves({
+      store: db.engine,
+      told: (ownerId, saved) => { io.to(`user:${ownerId}`).emit(DEFINITION_SAVED, saved); },
+      procedureSaved: (ownerId) => tellBench(bench, ownerId),
+    }).ready.catch((error: Error) => console.warn(`[versions] could not follow what is saved, so open pages show a save made elsewhere when they are next loaded, until the backend next starts: ${error.message}`));
+  }
 
   const autoModeService = new AutoModeService({ store: db, agentExists: async (ownerId, slug) => Boolean(await engineRegistry.agent(ownerId, slug)) });
   tenant.use('/api/engine', engineRouter({
@@ -511,7 +500,10 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
       standing: (ownerId?: string) => evalHost.workspaceImages.standing(ownerId),
       prune: async () => evalHost.imagePruner?.prune(),
     },
-    traces: { list: (ownerId: string, runId: string) => db.engine.getRunTraces(ownerId, runId) },
+    traces: {
+      list: (ownerId: string, runId: string) => db.engine.getRunTraces(ownerId, runId),
+      used: (ownerId: string, runId: string) => core.runCopies.usedByRun(ownerId, runId),
+    },
     endings: { list: (ownerId: string, runIds: readonly string[]) => core.runGrants.endings(ownerId, runIds) },
     tasks: {
       list: (ownerId: string) => db.projects.getTasks(ownerId),
@@ -539,13 +531,6 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
   tenant.use('/api/agents', agentsRouter({
     agents: agentsHolder.service = new AgentService({
       agents: agentDirectory,
-      records: {
-        save: async (record: PersonaRecord) => {
-          await db.engine.saveEnginePersona(record);
-          if (record.ownerId) tellBench(bench, record.ownerId);
-        },
-        remove: (ownerId: string | undefined, slug: string) => db.engine.deleteEnginePersona(ownerId, slug),
-      },
       tools: (ownerId: string) => draftCatalogue.list(ownerId),
       procedures: (ownerId: string) => engineRegistry.procedures(ownerId),
       published: (ownerId: string) => extensions.groups(ownerId),
@@ -560,12 +545,11 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
 
   tenant.use('/api/conversations', conversationsRouter({
     db,
-    workspaces: {
-      conclude: (ownerId: string, conversationId: string) => workspaceConclusions.conclude(ownerId, { kind: 'conversation', id: conversationId }),
-      ...(evalHost.conversationWorkspaces ? { state: (conversationId: string) => evalHost.conversationWorkspaces!.state(conversationId) } : {}),
-    },
+    workspaces: conversationWorkspacesOf(workspaceConclusions, evalHost.conversationWorkspaces),
     turns: conversationTurns,
     posted: notifyConversationMessage(io),
+    changed: notifyMessageChanged(io),
+    read: notifyRoomRead(io),
     binding: conversationBinding(db),
     ...attachable,
     ownedConversations,
@@ -581,7 +565,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     read: (userId, repo, path, ref) => projectRepos.readDocument(userId, repo, path, ref),
   });
   tenant.use('/api/documents', documentsRouter({ documents: documentService }));
-  tenant.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }));
+  tenant.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId), aboutBuilds: (turnId) => db.engine.turnAboutBuilds(turnId) }, projects: () => db.projects.getProjects() }));
   tenant.use('/api/memories', memoriesRouter({ db, temporalBridge, indexing: memoryIndexing }));
   const poisoning = new PoisoningService({
     store: db.engine,
@@ -633,7 +617,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
   tenant.use('/api/workspace-dependencies', workspaceDependenciesRouter({ dependencies: core.workspaceDependencies }));
   tenant.use('/api/mcp', mcpRouter({ mcp: new McpService({ store: db.engine, catalogue: (ownerId) => db.engine.getMcpServers(ownerId) }), catalogue: mcpCatalogue }));
 
-  return { poisoning, evalHost, level2Service, procedureService, autoModeService, mcpCatalogue };
+  return { poisoning, evalHost, level2Service, procedureService, autoModeService, mcpCatalogue, documentService };
 }
 
 export interface EngineStreamDeps {
@@ -676,6 +660,8 @@ export function startEngineStream(deps: EngineStreamDeps): StreamWorkerRun {
     const worker = await startStreamWorker({
       io,
       turnLogs: db.engine,
+      projects: () => db.projects.getProjects(),
+      tellWhoSeesBuilds: toWhoSeesBuilds(io, () => db.projects.getProjects()),
       deletions: {
         store: db.projects,
         titles: async (ownerId) => {
@@ -707,6 +693,8 @@ export function startEngineStream(deps: EngineStreamDeps): StreamWorkerRun {
           const settled = event.kind === 'run-ended'
             ? await core.runGrants.runEnded(event)
             : undefined;
+          const keptIn = settled?.grant?.remembers?.projectId;
+          if (keptIn) notifyKeptChanged(io)(event.ownerId, keptIn);
           const revokedBecause = settled?.ending.ended?.how === 'revoked' ? settled.ending.ended.revokedBecause : undefined;
           if (event.kind === 'run-ended' && event.depth === 0 && revokedBecause) {
             deps.postNotice('a run ended on revocation', (async () => {

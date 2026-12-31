@@ -34,7 +34,7 @@ export const WORKSPACE_TOOLS: ToolDefinition[] = [
         pip: { ...NAMES, description: 'Python packages.' },
         npm: { ...NAMES, description: 'Node packages, installed globally.' },
         languages: { ...NAMES, description: 'Languages the workspace should have: node, python, go.' },
-        needs: { ...NAMES, description: 'Dependencies the workspace should have, by name: koala-e2e (Playwright, Chromium and the runner browser test checks use), playwright, jq, node, python, go, and the person\'s own (list them in the Studio under Dependencies). Odoo workspaces have koala-e2e already.' },
+        needs: { ...NAMES, description: 'Dependencies the workspace should have, by name: koala-e2e (Playwright, Chromium and the runner browser test checks use), playwright, jq, node, python, go, and the person\'s own (list them on Agents, under Tools, then Dependencies). Odoo workspaces have koala-e2e already.' },
         env: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'string' } }, required: ['name', 'value'] }, description: 'Plain environment values, never a credential.' },
         script: { type: 'string', description: 'Shell commands to run at the end of the image build, for what no package manager has. The person approves it before it runs.' },
         treeId: { type: 'string', description: 'The tree. Leave out when working in one, or in a chat about one.' },

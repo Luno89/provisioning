@@ -3,13 +3,16 @@ import { failureOf } from '@koala/engine-core/failures';
 import { hashPassword } from '../../platform/lib/auth.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { heardSecurity } from '../testing/security.js';
 import { AuthService as KeyedAuthService, type CodeMail } from './AuthService.js';
+import { SecurityEvents } from './SecurityEvents.js';
 
 const CODE_KEY = 'the-data-key-codes-are-kept-with';
+const FROM = { address: '198.51.100.4', device: 'Firefox on Linux' };
 
 class AuthService extends KeyedAuthService {
-  constructor(db: ReturnType<typeof memoryDatabase>, options: Omit<ConstructorParameters<typeof KeyedAuthService>[1], 'codeKey'> = {}) {
-    super(db, { codeKey: CODE_KEY, ...options });
+  constructor(db: ReturnType<typeof memoryDatabase>, options: Partial<ConstructorParameters<typeof KeyedAuthService>[1]> = {}) {
+    super(db, { codeKey: CODE_KEY, security: undefined, happenings: undefined, ...options });
   }
 }
 
@@ -91,28 +94,54 @@ describe('AuthService', () => {
   });
 
   describe('passwords', () => {
-    it('locks an account after ten wrong passwords from strangers, tells its person once by email and push, and keeps the locked browser\'s own count apart', async () => {
-      const mailed: Array<{ to: string; subject: string; text: string }> = [];
-      const pushed: Array<{ ownerId: string; title: string; body: string }> = [];
-      const authService = new AuthService(memoryDatabase(), {
-        mail: { available: () => ({ ok: true as const }), toAddress: async (to, message) => { mailed.push({ to, subject: message.subject, text: message.text ?? '' }); } },
-        push: { toPerson: async (ownerId, message) => { pushed.push({ ownerId, ...message }); toldByPush(); return 1; } },
-      });
+    const telling = () => {
+      const { happened, happenings } = heardSecurity();
+      const pushed: Array<{ ownerId: string; title: string; body: string; tag?: string | undefined }> = [];
       let toldByPush!: () => void;
       const pushedOnce = new Promise<void>((done) => { toldByPush = done; });
+      const authService = new AuthService(memoryDatabase(), {
+        happenings,
+        push: { toPerson: async (ownerId, message) => { pushed.push({ ownerId, ...message }); toldByPush(); return 1; } },
+      });
+      return { authService, happened, pushed, pushedOnce };
+    };
+
+    it('locks an account after ten wrong passwords from strangers, tells its person once by email and push, and keeps the locked browser\'s own count apart', async () => {
+      const { authService, happened, pushed, pushedOnce } = telling();
       const user = someone('user-7', { twoFactorEnabled: false, passwordHash: await hashPassword('the-real-password-1') });
       const answers: string[] = [];
-      for (let n = 0; n < 11; n += 1) answers.push((await authService.checkPassword(user.email, user, 'not-the-password-1', undefined, '198.51.100.4')).kind);
+      for (let n = 0; n < 11; n += 1) answers.push((await authService.checkPassword(user.email, user, 'not-the-password-1', undefined, FROM)).kind);
       expect(answers.slice(0, 10)).toEqual(Array(10).fill('wrong'));
       expect(answers[10]).toBe('locked');
       await pushedOnce;
-      expect(mailed).toEqual([expect.objectContaining({ to: 'user-7@example.com', subject: 'Your Koala account is locked to other browsers' })]);
-      expect(mailed[0]!.text).toContain('10 times from 198.51.100.4');
+      expect(happened).toEqual([{ ownerId: 'user-7', kind: 'password-locked', ...FROM }]);
       expect(pushed).toEqual([expect.objectContaining({ ownerId: 'user-7', title: 'Your account is locked to other browsers' })]);
+      expect(pushed[0]!.body).toContain('10 times from 198.51.100.4');
       expect(await authService.checkPassword(user.email, user, 'the-real-password-1', { account: user.email, id: 'own-browser' })).toEqual({ kind: 'ok' });
       for (let n = 0; n < 10; n += 1) await authService.checkPassword(user.email, user, 'not-the-password-1', { account: user.email, id: 'own-browser' });
-      expect(mailed).toHaveLength(1);
+      expect(happened).toHaveLength(1);
       expect(pushed).toHaveLength(1);
+    });
+
+    it('tells the account\'s person once, by email and push, when wrong codes lock its codes', async () => {
+      const { authService, happened, pushed, pushedOnce } = telling();
+      for (let n = 0; n < 4; n += 1) expect((await authService.checkCode('user-17', 'sign-in', '000000', FROM)).kind).toBe('wrong');
+      expect(happened).toEqual([]);
+      for (let n = 0; n < 3; n += 1) expect((await authService.checkCode('user-17', 'sign-in', '000000', FROM)).kind).toBe('locked');
+      await pushedOnce;
+      expect(happened).toEqual([{ ownerId: 'user-17', kind: 'codes-locked', ...FROM }]);
+      expect(pushed).toEqual([expect.objectContaining({ ownerId: 'user-17', tag: 'codes-locked' })]);
+    });
+
+    it('counts a wrong code asked for before a risky change with the browser it came from', async () => {
+      const { happened, happenings } = heardSecurity();
+      const authService = new AuthService(memoryDatabase(), { happenings });
+      const user = someone('user-18');
+      for (let n = 0; n < 5; n += 1) await authService.confirmProblem(user, { code: '000000' }, undefined, FROM);
+      expect(happened).toEqual([{ ownerId: 'user-18', kind: 'codes-locked', ...FROM }]);
+      const changing = someone('user-19');
+      for (let n = 0; n < 5; n += 1) await authService.passwordChangeProblem(changing, { code: '000000' }, undefined, FROM);
+      expect(happened.at(-1)).toEqual({ ownerId: 'user-19', kind: 'codes-locked', ...FROM });
     });
 
     it('answers a sign-in for an account that does not exist as it answers a wrong password', async () => {
@@ -129,24 +158,24 @@ describe('AuthService', () => {
       expect(await authService.checkPassword(user.email, user, 'the-real-password-1', undefined)).toEqual({ kind: 'ok' });
     });
 
-    it('tells a locked account\'s person by whichever way works when the other fails', async () => {
-      const toAddress = vi.fn(async () => { throw new Error('smtp down'); });
+    it('writes a lock down for its email even when the push about it fails', async () => {
+      const { happened, happenings } = heardSecurity();
       const toPerson = vi.fn(async () => { throw new Error('no subscription'); });
-      const authService = new AuthService(memoryDatabase(), { mail: { available: () => ({ ok: true as const }), toAddress }, push: { toPerson } });
+      const authService = new AuthService(memoryDatabase(), { happenings, push: { toPerson } });
       const warn = vi.spyOn(authService['logger'], 'warn');
-      await authService.tellLocked(someone('user-14'), undefined);
-      expect(toAddress.mock.calls[0]).toEqual(['user-14@example.com', expect.anything()]);
-      expect(String((toAddress.mock.calls[0] as unknown as [string, { text: string }])[1].text)).toContain('from an address we could not tell');
-      expect(toPerson).toHaveBeenCalledWith('user-14', expect.objectContaining({ tag: 'account-locked' }));
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('was not told by email'));
+      await authService.tellLocked('user-14', 'password-locked', undefined);
+      expect(happened).toEqual([{ ownerId: 'user-14', kind: 'password-locked' }]);
+      expect(toPerson).toHaveBeenCalledWith('user-14', expect.objectContaining({ tag: 'account-locked', body: expect.stringContaining('from an address we could not tell') as string }));
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('was not told by push'));
     });
 
-    it('does not email a locked account\'s person when the server sends no email', async () => {
+    it('writes a lock down where the server sends no email, so the email waits instead of being lost', async () => {
       const mail = unavailable('no mail here');
-      const authService = new AuthService(memoryDatabase(), { mail });
-      await authService.tellLocked(someone('user-15'), '198.51.100.4');
+      const { happened, happenings } = heardSecurity();
+      const authService = new AuthService(memoryDatabase(), { mail, happenings });
+      await authService.tellLocked('user-15', 'password-locked', FROM);
       expect(mail.toAddress).not.toHaveBeenCalled();
+      expect(happened).toEqual([{ ownerId: 'user-15', kind: 'password-locked', ...FROM }]);
     });
   });
 
@@ -367,9 +396,10 @@ describe('AuthService', () => {
     it('mails in the background, saying so in the log when it does not arrive', async () => {
       const authService = new AuthService(memoryDatabase(), { mail: { available: () => ({ ok: true as const }), toAddress: async () => { throw new Error('smtp down'); } } });
       const warn = vi.spyOn(authService['logger'], 'warn');
-      authService.mailInBackground('ann@example.com', { subject: 'Hello', text: 'x' });
-      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[AuthService] "Hello" did not reach ann@example.com: smtp down'));
-      expect(() => new AuthService(memoryDatabase()).mailInBackground('ann@example.com', { subject: 'Hello', text: 'x' })).not.toThrow();
+      expect(await authService.mailInBackground('ann@example.com', { subject: 'Hello', text: 'x' })).toEqual({ ok: false, why: 'smtp down' });
+      expect(warn).toHaveBeenCalledWith('[AuthService] "Hello" did not reach ann@example.com: smtp down');
+      expect(await new AuthService(memoryDatabase()).mailInBackground('ann@example.com', { subject: 'Hello', text: 'x' })).toEqual({ ok: false, why: 'this server was given no way to send email' });
+      expect(await new AuthService(memoryDatabase(), { mail: { available: () => ({ ok: true as const }), toAddress: async () => undefined } }).mailInBackground('ann@example.com', { subject: 'Hello', text: 'x' })).toEqual({ ok: true });
     });
   });
 
@@ -431,9 +461,32 @@ describe('AuthService', () => {
     it('joins an existing account by its confirmed address, remembering the link', async () => {
       const db = memoryDatabase();
       await db.accounts.saveUser(someone('ann', { email: 'new@example.com', twoFactorEnabled: false }));
-      const answer = await new AuthService(db).signInWithProvider(person, undefined, accept);
+      const { recorded, security } = heardSecurity();
+      const authService = new AuthService(db, { security });
+      const answer = await authService.signInWithProvider(person, undefined, accept, FROM);
       expect(answer).toMatchObject({ kind: 'signed-in', user: { id: 'ann' } });
       expect((await db.accounts.getUserById('ann'))?.signInLinks).toEqual([{ issuer: person.issuer, subject: 'sub-1' }]);
+      expect(recorded).toEqual([{ ownerId: 'ann', kind: 'provider-linked', provider: person.provider, ...FROM }]);
+      await authService.signInWithProvider(person, undefined, accept, FROM);
+      expect(recorded).toHaveLength(1);
+    });
+
+    it('links no provider it could not write down, so the next sign-in links it and tells of it', async () => {
+      const db = memoryDatabase();
+      await db.accounts.saveUser(someone('ann', { email: 'new@example.com', twoFactorEnabled: false }));
+      vi.spyOn(db.accounts, 'addSecurityEvent').mockRejectedValueOnce(new Error('the store refused the write'));
+      const authService = new AuthService(db, { security: new SecurityEvents({ db }) });
+      await expect(authService.signInWithProvider(person, undefined, accept, FROM)).rejects.toThrow('the store refused the write');
+      expect((await db.accounts.getUserById('ann'))?.signInLinks).toBeUndefined();
+      expect(await authService.signInWithProvider(person, undefined, accept, FROM)).toMatchObject({ kind: 'signed-in' });
+      expect((await db.accounts.securityEventsOf('ann', { limit: 5 })).map((event) => event.kind)).toEqual(['provider-linked']);
+    });
+
+    it('says nothing of a link made with the account itself', async () => {
+      const { recorded, security } = heardSecurity();
+      const authService = new AuthService(memoryDatabase(), { security });
+      await authService.signInWithProvider(person, 'invite-1', accept, FROM);
+      expect(recorded).toEqual([]);
     });
 
     it('refuses an account being removed', async () => {

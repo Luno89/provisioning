@@ -48,7 +48,7 @@ async function synced(given: SyncConfigArgs) {
     patched(APP_SIGN_IN_SYNC_PATCH),
     args,
     async () => {
-      if (args.appType === 'immich' && patched(GPUS_READIED_ON_SYNC_PATCH)) await readyGpus(args);
+      if (patched(GPUS_READIED_ON_SYNC_PATCH)) await readyGpus(args);
       return patched(MODELS_READY_ON_SYNC_PATCH) ? readyModel(args) : false;
     },
     async (next) => {
@@ -61,5 +61,6 @@ async function synced(given: SyncConfigArgs) {
       }
       return result;
     },
+    { signInOnly: args.signInOnly },
   );
 }

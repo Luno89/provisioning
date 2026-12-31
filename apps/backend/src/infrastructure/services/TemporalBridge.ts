@@ -689,7 +689,7 @@ export class TemporalBridge {
     for (const dependency of ASKS_WAIT_ON) states.whenAnswering(dependency, () => this.startAsked().catch((err: Error) => console.warn(`[TemporalBridge] ${err.message}`)))
   }
 
-  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string>; withSettings?: boolean; removeModel?: boolean } = {}): Promise<WorkflowDeal> {
+  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string>; withSettings?: boolean; removeModel?: boolean; signInOnly?: boolean } = {}): Promise<WorkflowDeal> {
     const dep = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep) throw new Error(`DeploymentMetadata not found (${action})`)
     const { workflowId, waiting } = startedDeployOf(await this.appJobs.ask(dep, action, given))
@@ -711,6 +711,7 @@ export class TemporalBridge {
     return this.appJob(deploymentId, dep.asked.action, {
       ...(dep.asked.newStorage ? { newStorage: dep.asked.newStorage } : {}),
       ...(dep.asked.removeModel ? { removeModel: true } : {}),
+      ...(dep.asked.signInOnly ? { signInOnly: true } : {}),
     })
   }
 
@@ -734,6 +735,10 @@ export class TemporalBridge {
 
   async syncConfig(deploymentId: string): Promise<WorkflowDeal> {
     return this.appJob(deploymentId, 'app-sync-config')
+  }
+
+  async syncSignIn(deploymentId: string): Promise<WorkflowDeal> {
+    return this.appJob(deploymentId, 'app-sync-config', { signInOnly: true })
   }
 
   async updateConfigAndSync(deploymentId: string, patch: Partial<DeploymentMetadata>): Promise<WorkflowDeal> {

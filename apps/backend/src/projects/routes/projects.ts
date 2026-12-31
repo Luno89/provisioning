@@ -1,17 +1,17 @@
 import { Router, type Request, type Response } from 'express';
-import { allowed, asyncRoute, fieldsOf, principalFrom, projectActionsOf, projectResource, trimmedText } from '../../platform/index.js';
-import type { Database, LocalEgressRule, LocalAgentDeviceMetadata, PartialInfo, PipelineRunMetadata, ProjectMetadata } from '../../platform/index.js';
+import { allowed, asyncRoute, fieldsOf, principalFrom, PROJECT_ASKS, projectResource } from '../../platform/index.js';
+import type { Database, PipelineRunMetadata, ProjectMetadata } from '../../platform/index.js';
 import { isWorkspaceLanguage, WorkspaceImageService } from '../../engine/index.js';
-import { v4 as uuidv4 } from 'uuid';
 import { rollupProjectStatus, deploymentForProject } from '../lib/project-status.js';
+import { projectView } from '../lib/project-view.js';
 import { namesTargetCluster, targetClusterProblem } from '../lib/project-shipping.js';
-import { validateLocalEgressRules } from '../../infrastructure/index.js';
 import type { ClusterService, TemporalBridge } from '../../infrastructure/index.js';
 import type { ProjectRemovalService } from '../services/ProjectRemovalService.js';
 import type { ProjectRepoService } from '../services/ProjectRepoService.js';
 import type { ProjectChannelService } from '../services/ProjectChannelService.js';
 import type { GiteaService } from '../services/GiteaService.js';
 import type { ProjectReach } from '../lib/project-reach.js';
+import { idOf, userOf } from './grove-reach.js';
 import { reachedIn } from './reached.js';
 
 export interface ProjectsRouterDeps {
@@ -26,34 +26,9 @@ export interface ProjectsRouterDeps {
   removal?: Pick<ProjectRemovalService, 'preview' | 'remove' | 'deleted' | 'restore' | 'purgeNow'> | undefined;
 }
 
-type ExecutionTarget = NonNullable<ProjectMetadata['executionTarget']>;
-
 const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 
-const approvalOf = (value: unknown): 'auto' | 'plan' | undefined =>
-  (value === 'auto' || value === 'plan' ? value : undefined);
-
-const localTarget = (deviceId: string, path: string | undefined, egress: unknown): ExecutionTarget => ({
-  kind: 'local-device',
-  deviceId,
-  ...(path ? { path } : {}),
-  ...(Array.isArray(egress) && egress.length ? { egress: egress as LocalEgressRule[] } : {}),
-});
-
 const BUILD_ACTIONS = ['build', 'promote'] as const;
-
-const idOf = (req: Request): string => String(req.params.id ?? '');
-
-const userOf = (req: Request): { id: string; email: string } =>
-  (req as unknown as { user: { id: string; email: string } }).user;
-
-const claimedByAnotherProject = (
-  projects: readonly ProjectMetadata[], deviceId: string, path: string | undefined, excludeProjectId?: string,
-): boolean =>
-  projects.some((p) => p.id !== excludeProjectId
-    && p.executionTarget?.kind === 'local-device'
-    && p.executionTarget.deviceId === deviceId
-    && (p.executionTarget.path ?? '') === (path ?? ''));
 
 export function projectsRouter(deps: ProjectsRouterDeps): Router {
   const {
@@ -61,8 +36,6 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
     giteaService, channels, clusterService,
   } = deps;
   const reached = reachedIn(deps.projectReach);
-  const ownDevice = async (req: Request, deviceId: string): Promise<LocalAgentDeviceMetadata | undefined> => (await db.machines.getLocalAgentDevices())
-    .find((d) => d.id === deviceId && allowed(principalFrom(req), 'see', { kind: 'record', noun: 'machine', ownerId: d.ownerId }));
   const router = Router();
 
   router.get('/deleted', asyncRoute(async (req, res) => {
@@ -89,15 +62,11 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
     const principal = principalFrom(req);
     const mine = projects.filter((p) => !p.removal && allowed(principal, 'see', projectResource(p)));
     const [runs, deployments] = await Promise.all([db.releases.getPipelineRuns(), db.infrastructure.getDeployments()]);
-    res.json(mine.map((p) => ({
-      ...p,
-      ...rollupProjectStatus(p, runs, deploymentForProject(p, deployments)),
-      can: projectActionsOf(principal, projectResource(p)),
-    })));
+    res.json(mine.map((p) => projectView(p, principal, rollupProjectStatus(p, runs, deploymentForProject(p, deployments)))));
   }));
 
   router.get('/:id/runs', asyncRoute(async (req, res) => {
-    const project = await reached(req, res, 'see-builds');
+    const project = await reached(req, res, PROJECT_ASKS.readBuilds);
     if (!project) return;
     const runs = (await db.releases.getPipelineRuns())
       .filter((r) => r.projectId === req.params.id)
@@ -123,108 +92,32 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
   router.post('/', asyncRoute(async (req, res) => {
     try {
       const body = fieldsOf(req.body);
-      const { createRepo, autoDeployOnBuild, language: language_, executionTargetEgress } = body;
+      const { createRepo, autoDeployOnBuild, language: language_ } = body;
       const name = textOf(body.name);
       const giteaRepo = textOf(body.giteaRepo);
       const targetClusterId = textOf(body.targetClusterId);
-      const executionTargetDeviceId = textOf(body.executionTargetDeviceId);
-      const executionApproval = approvalOf(body.executionApproval);
       if (!name) return res.status(400).json({ error: 'name is required' });
       const deployable = namesTargetCluster(body.targetClusterId) && Boolean(targetClusterId && await clusterService.getById(targetClusterId, principalFrom(req), 'deploy-to'));
       const clusterProblem = targetClusterProblem(body.targetClusterId, deployable);
       if (clusterProblem) return res.status(400).json({ error: clusterProblem });
-      if (!giteaRepo && !executionTargetDeviceId) {
-        return res.status(400).json({ error: 'giteaRepo is required unless the project runs on a registered local machine' });
-      }
-
-      const path = trimmedText(body.executionTargetPath);
-
-      let executionTarget: ExecutionTarget | undefined;
-      if (executionTargetDeviceId) {
-        const owned = await ownDevice(req, executionTargetDeviceId);
-        if (!owned) return res.status(400).json({ error: 'Unknown local execution device' });
-
-        if (claimedByAnotherProject(await db.projects.getProjects(), executionTargetDeviceId, path)) {
-          return res.status(409).json({ error: 'That machine (at that path) is already the execution target for another project.' });
-        }
-
-        const egressError = validateLocalEgressRules(executionTargetEgress);
-        if (egressError) return res.status(400).json({ error: egressError });
-
-        executionTarget = localTarget(owned.id, path, executionTargetEgress);
-      }
+      if (!giteaRepo) return res.status(400).json({ error: 'giteaRepo is required' });
 
       const language = isWorkspaceLanguage(await new WorkspaceImageService(db).list(userOf(req).id), language_) ? language_ : undefined;
-      const extra = {
-        ...(executionTarget ? { executionTarget } : {}),
-        ...(executionTarget && executionApproval ? { executionApproval } : {}),
-      };
-
-      const project = giteaRepo
-        ? await projectRepoService.createProject(userOf(req).id, {
-          name,
-          repo: giteaRepo,
-          ...(createRepo ? {} : { existing: true }),
-          ...(language ? { language } : {}),
-          ...(targetClusterId ? { targetClusterId } : {}),
-          autoDeployOnBuild: autoDeployOnBuild === true,
-          description: `Provisioning project: ${name}`,
-          extra,
-        })
-        : await db.projects.saveProjectInfo({
-          id: uuidv4(),
-          name,
-          ownerId: userOf(req).id,
-          ...(language ? { language } : {}),
-          appType: 'local',
-          ...extra,
-          autoDeployOnBuild: false,
-          createdAt: new Date().toISOString(),
-        });
+      const project = await projectRepoService.createProject(userOf(req).id, {
+        name,
+        repo: giteaRepo,
+        ...(createRepo ? {} : { existing: true }),
+        ...(language ? { language } : {}),
+        ...(targetClusterId ? { targetClusterId } : {}),
+        autoDeployOnBuild: autoDeployOnBuild === true,
+        description: `Provisioning project: ${name}`,
+      });
       await channels?.ensure(project);
       deps.changed(userOf(req).id);
-      res.status(201).json(project);
+      res.status(201).json(projectView(project, principalFrom(req)));
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
-  }));
-
-  router.patch('/:id', asyncRoute(async (req, res) => {
-    const project = await reached(req, res, 'change');
-    if (!project) return;
-
-    const body = fieldsOf(req.body);
-    const { executionTargetEgress } = body;
-    const executionApproval = approvalOf(body.executionApproval);
-    const patch: PartialInfo<ProjectMetadata> = { id: project.id };
-
-    if (body.executionTargetDeviceId !== undefined) {
-      const executionTargetDeviceId = body.executionTargetDeviceId ? String(body.executionTargetDeviceId) : undefined;
-      if (executionTargetDeviceId) {
-        const owned = await ownDevice(req, executionTargetDeviceId);
-        if (!owned) return res.status(400).json({ error: 'Unknown local execution device' });
-
-        const path = trimmedText(body.executionTargetPath);
-
-        if (claimedByAnotherProject(await db.projects.getProjects(), executionTargetDeviceId, path, project.id)) {
-          return res.status(409).json({ error: 'That machine (at that path) is already the execution target for another project.' });
-        }
-
-        const egressError = validateLocalEgressRules(executionTargetEgress);
-        if (egressError) return res.status(400).json({ error: egressError });
-
-        patch.executionTarget = localTarget(owned.id, path, executionTargetEgress);
-      } else {
-        patch.executionTarget = { kind: 'k8s' };
-      }
-    }
-
-    if (executionApproval) {
-      patch.executionApproval = executionApproval;
-    }
-
-    const updated = await db.projects.saveProjectInfo(patch);
-    res.json(updated);
   }));
 
   const buildableRun = async (req: Request, res: Response, action: 'build' | 'promote' = 'build'): Promise<{ project: ProjectMetadata; run: PipelineRunMetadata } | undefined> => {

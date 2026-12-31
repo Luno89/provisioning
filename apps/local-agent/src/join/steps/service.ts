@@ -48,7 +48,7 @@ export const plistText = (ctx: JoinContext): string => `<?xml version="1.0" enco
 async function bundleInstalledAt(ctx: JoinContext): Promise<number> {
   const file = path.join(ctx.agentDir, BUNDLE_FILE);
   const at = await ctx.host.modified(file);
-  if (at === undefined) throw new Error(`${file} is not there, so this agent was not installed by the command from My Machines: run that command`);
+  if (at === undefined) throw new Error(`${file} is not there, so this agent was not installed by the command from Machines: run that command`);
   return Math.floor(at / 1000);
 }
 

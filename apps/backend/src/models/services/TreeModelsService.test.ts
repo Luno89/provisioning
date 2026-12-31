@@ -63,7 +63,7 @@ describe('the models a tree works with', () => {
   it('refuses a machine whose agent is not ready, a machine that is not yours, and an agent whose procedure has no machine path', async () => {
     const { service } = await setUp();
     expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'machine:dev-1:gemini' })).toEqual({ ok: false, status: 400, error: 'Gemini CLI on OZ-001 is not ready: Google refuses personal sign-ins' });
-    expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'machine:dev-9:antigravity' })).toEqual({ ok: false, status: 400, error: 'that machine is not one of yours any more; pick another on My Machines or in the model list' });
+    expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'machine:dev-9:antigravity' })).toEqual({ ok: false, status: 400, error: 'that machine is not one of yours any more; pick another on Machines or in the model list' });
     expect(await service.set('u1', 't1', { agent: 'leaf-judge', modelId: 'machine:dev-1:antigravity' })).toEqual({ ok: false, status: 400, error: 'Leaf judge\'s procedure has no way to hand its work to a machine; give it a Where It Runs step, or choose one of your models' });
   });
 
@@ -79,7 +79,7 @@ describe('the models a tree works with', () => {
     const { service } = await setUp();
     expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'openrouter-x' })).toEqual({ ok: false, status: 400, error: 'There is no model openrouter-x among yours' });
     expect(await service.set('u1', 't1', { agent: 'grove', modelId: 'tabby' })).toEqual({ ok: false, status: 400, error: 'grove asks no model anything in this tree\'s work, so it has no model to choose' });
-    expect(await service.set('u1', 't1', { agent: 'planner', modelId: 'tabby' })).toEqual({ ok: false, status: 400, error: 'Planner always runs on its machine; change where it runs in the Studio' });
+    expect(await service.set('u1', 't1', { agent: 'planner', modelId: 'tabby' })).toEqual({ ok: false, status: 400, error: 'Planner always runs on its machine; change where it runs on Agents' });
     expect(await service.set('u2', 't1', { agent: 'executor', modelId: 'tabby' })).toEqual({ ok: false, status: 404, error: 'Tree not found' });
   });
 
@@ -97,7 +97,7 @@ describe('the models a tree works with', () => {
     expect(await service.describe('u1', 't1')).toBe([
       'Models in this tree\'s work:',
       '- Leaf judge (leaf-judge): Tabby (id tabby), chosen for this tree',
-      '- Planner (planner): always on its machine, set in the Studio',
+      '- Planner (planner): always on its machine, set on Agents',
       '- Executor (executor): its own, Tabby (id tabby)',
     ].join('\n'));
   });
@@ -155,7 +155,7 @@ describe('what Koala is told of the models', () => {
     expect(await service.describe('u1', 't1')).toBe([
       'Models in this tree\'s work:',
       '- Leaf judge (leaf-judge): deleted-model, chosen for this tree but no longer among the person\'s models, so its runs fail until another is chosen',
-      '- Planner (planner): always on its machine, set in the Studio',
+      '- Planner (planner): always on its machine, set on Agents',
       '- Executor (executor): gemini on a machine (id machine:dev-1:gemini), chosen for this tree, but that machine or its agent can no longer do the work, so its runs fail until another is chosen',
     ].join('\n'));
   });

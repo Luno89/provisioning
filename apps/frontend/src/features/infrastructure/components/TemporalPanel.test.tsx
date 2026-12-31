@@ -15,7 +15,9 @@ vi.mock('../api/temporal', async (importOriginal) => ({
   cancelWorkflow: vi.fn(),
 }));
 
-const COUNTS = { total: 2, running: 1, completed: 1, failed: 0, timedOut: 0 };
+const wentBack = vi.fn();
+
+const COUNTS ={ total: 2, running: 1, completed: 1, failed: 0, timedOut: 0 };
 
 const renderPanel = (
   workflows: temporalApi.WorkflowSummary[],
@@ -29,13 +31,21 @@ const renderPanel = (
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return { client, ...render(
     <QueryClientProvider client={client}>
-      <TemporalPanel />
+      <TemporalPanel onBack={wentBack} />
     </QueryClientProvider>,
   ) };
 };
 
 describe('TemporalPanel', () => {
   beforeEach(() => { vi.clearAllMocks(); useShellStore.setState({ user: null }); });
+
+  it('is Everything that ran, beneath Home, and goes back there', async () => {
+    renderPanel([]);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Everything that ran' })).toBeInTheDocument();
+    expect(screen.queryByText('Temporal Workflows')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
+    expect(wentBack).toHaveBeenCalled();
+  });
 
   it('lists the workflows it was given', async () => {
     renderPanel([

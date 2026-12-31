@@ -1,8 +1,19 @@
-# Collaborators: inviting people to a project
+# Collaborators: inviting people to a project (done, but for step 5, which was left for later)
+
+**Where it stands, 2026-12-30** (main at `2444fcdc8`):
+
+- **Built as written:** steps 1 and 2, inviting, joining, signing in and removing (`7995af6ed`, `2f336f400`, 2026-12-19).
+- **Built through the login plan, in a wider form:** step 3, what a collaborator may do, is now a role the owner can edit per project
+  (`7a7461f08`), and step 4, landing in the project's apps, follows what is shared with the person (`0f9c23b4d`), both 2026-12-20. Where
+  this plan says one fixed collaborator permission, `docs/plans/koala-login.md` is what holds. Since the redesign, People is a tab of
+  the project and root's list of projects is Shared with you.
+- **Not built:** step 5, a collaborator's own Koala cloning the project's repository.
+- **The open questions at the end are answered:** the owner took all the recommendations (register, `collaborators`).
+- **Live:** `collaborators-live` last passed on 2026-12-28 and failed on 2026-12-30, after the redesign merged.
 
 Step 0 of bringing back project sharing, without the hub. The register's decision is `collaborators` in
-`tests/alignment/decisions.ts`; `sharing` now says the hub stays archived and points here. Nothing below is built yet: this is
-the change list for the owner's sign-off before code (CLAUDE.md rule 6).
+`tests/alignment/decisions.ts`; `sharing` now says the hub stays archived and points here. This was the change list for the owner's
+sign-off before code (CLAUDE.md rule 6), and reads as it was then.
 
 The owner, 2026-12-18: "lets start working on features, I want to be able to invite people to projects, so if I make a custom odoo project I want to invite the owner to the project and have them be able to message and see progress", then "I think the colaborator role is the most important right now, you can audit what was done before and see how that was going", and on the design: "Yeah I think your recomendations and first pass are exactly what I was looking for".
 Their answers the same minute: "Collaborator only (Recommended)", "Yes, my default model (Recommended)", "Yes, the project's apps (Recommended)".

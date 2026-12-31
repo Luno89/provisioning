@@ -82,7 +82,7 @@ export const onlineWith = (server: string) => (state: TailscaleState): Judged<tr
 
 export function addressGiven(state: TailscaleState): Judged<string> {
   if (!state.answering) return { waiting: state.why };
-  if (WILL_NOT_JOIN.has(state.backend)) return { hopeless: `Tailscale is ${state.backend}, so it will not join by itself; run the command from My Machines again` };
+  if (WILL_NOT_JOIN.has(state.backend)) return { hopeless: `Tailscale is ${state.backend}, so it will not join by itself; run the command from Machines again` };
   const address = state.addresses.find((one) => isIPv4(one));
   return address ? { done: address } : { waiting: 'Tailscale has given this machine no address yet' };
 }

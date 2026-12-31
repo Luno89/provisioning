@@ -4,7 +4,7 @@ import { errorMessage } from '../../../api/client'
 import { useCreateMyJoinCode, useDismissMachineJoin, useMyMachines, useMyMachinesLive, usePutKoalaOn, type MachineJoinView } from '../api'
 import { joinStatus } from '../lib/machine-joins'
 import { installShown, type InstallShown } from '../lib/koala-install'
-import { waitingSaid } from '../../infrastructure'
+import { waitingSaid } from '../../apps'
 import { unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 

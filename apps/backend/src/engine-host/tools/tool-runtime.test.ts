@@ -11,7 +11,7 @@ import { createServerTools } from './server-tools.js';
 import { runsFingerprint, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { asPerson, projectResource } from '../../platform/lib/permissions.js';
+import { asPerson, COLLABORATOR_ROLE, projectResource } from '../../platform/lib/permissions.js';
 import { projectResolver } from '../../engine/lib/project-resolver.js';
 
 const GRANTS = grantsOver(memoryDatabase().engine);
@@ -156,7 +156,7 @@ describe('tool runtime', () => {
     const tools = createToolRuntime({
     registry: registry(),
       environments: sourceFor(driver),
-      grants: { check: (grantId, tool, projectId) => { asked.push([grantId, tool, projectId]); return grants.check(grantId, tool, projectId); }, grant: (grantId) => grants.grant(grantId) },
+      grants: { check: (grantId, tool, projectId) => { asked.push([grantId, tool, projectId]); return grants.check(grantId, tool, projectId); }, grant: (grantId) => grants.grant(grantId), tellsBuilds: (turnId) => grants.tellsBuilds(turnId) },
     });
     const ran = await tools.run(args({ ticket: { runId: 'run-1', depth: 0, ownerId: 'user-1', agentSlug: 'executor', trigger: 'user', grantId: live.id } }));
     expect(ran.ok).toBe(true);
@@ -165,6 +165,26 @@ describe('tool runtime', () => {
     expect(refused.digest).toContain('access was revoked because they signed out everywhere, so it may not use run_command');
     expect(backend.exec).toHaveBeenCalledTimes(1);
     expect(asked).toEqual([[live.id, 'run_command', undefined], [gone.id, 'run_command', undefined]]);
+  });
+
+  it('has the whole turn known as about builds before a tool that reads builds runs, by the turn a child run belongs to, and never for a call it refuses or a tool that reads none', async () => {
+    const engine = memoryDatabase().engine;
+    const grants = grantsOver(engine);
+    const known: boolean[] = [];
+    const project = { kind: 'project' as const, id: 'p1', ownerId: 'user-1', roles: [{ id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] as const }] };
+    const tools = createToolRuntime({
+      grants, registry: registry(), environments: sourceFor(sandbox().driver), resources: { project: async () => ({ project }) },
+      handlers: { get_project_url: async ({ caller }) => { known.push(await engine.turnAboutBuilds(caller.runId === 'child' ? 'turn-1' : caller.runId!)); return { ok: true, digest: 'here' }; } },
+    });
+    const turn = async (runId: string, name: string, personId = 'user-1', child?: string) => {
+      const grant = await grants.issue({ ownerId: 'user-1', runId, startedBy: 'person', principal: personId === 'user-1' ? asPerson('user-1') : { kind: 'person', id: personId, claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'reviewer' }] } });
+      const outcome = await tools.run(args({ name, arguments: name === 'read_file' ? '{"path":"a.ts"}' : '{"projectId":"p1"}', ticket: { runId: child ?? runId, ...(child ? { turnId: runId } : {}), depth: child ? 1 : 0, ownerId: 'user-1', agentSlug: 'executor', trigger: 'user', grantId: grant.id } }));
+      return [outcome.ok, await engine.turnAboutBuilds(runId)];
+    };
+    expect(await turn('turn-1', 'get_project_url', 'user-1', 'child')).toEqual([true, true]);
+    expect(known).toEqual([true]);
+    expect(await turn('turn-2', 'read_file')).toEqual([true, false]);
+    expect(await turn('turn-3', 'get_project_url', 'cy')).toEqual([false, false]);
   });
 
   it('hands the run\'s grant to a platform tool, so what it reaches it reaches as the run', async () => {
@@ -293,7 +313,7 @@ describe('tool runtime', () => {
     const watch = { beforeCall: vi.fn(async () => undefined), afterCall: vi.fn(async () => undefined) };
     const check = vi.fn((id: string, tool: string, projectId: string | undefined) => GRANTS.check(id, tool, projectId));
     const { backend, driver } = sandbox();
-    const tools = createToolRuntime({ registry: registry(), environments: sourceFor(driver), watch, grants: { check, grant: (id) => GRANTS.grant(id) } });
+    const tools = createToolRuntime({ registry: registry(), environments: sourceFor(driver), watch, grants: { check, grant: (id) => GRANTS.grant(id), tellsBuilds: (turnId) => GRANTS.tellsBuilds(turnId) } });
     for (const given of ['{not json', 'null', '[1,2]', '"npm test"', '42']) {
       const outcome = await tools.run(args({ arguments: given }));
       expect(outcome).toMatchObject({ ok: false, digest: matching(/arguments for "run_command" must be one JSON object/) });
@@ -424,7 +444,7 @@ const COLLABORATOR_GRANT = await GRANTS.issue({ ownerId: 'user-1', runId: 'run-c
 
 describe('a tool call in a run a collaborator asked for', () => {
   const handlers = { save_memory: vi.fn(async () => ({ ok: true, digest: 'saved' })), get_project_url: vi.fn(async () => ({ ok: true, digest: 'https://shop' })) };
-  const resources = { project: vi.fn(async (_owner: string, refs: Record<string, unknown>) => (refs.projectId === undefined || refs.projectId === 'p1' ? { project: projectResource({ id: 'p1', ownerId: 'user-1', roles: [] }) } : { outside: 'projectId' })) };
+  const resources = { project: vi.fn(async (_owner: string, refs: Record<string, unknown>) => (refs.projectId === undefined || refs.projectId === 'p1' ? { project: projectResource({ id: 'p1', ownerId: 'user-1', roles: [COLLABORATOR_ROLE] }) } : { outside: 'projectId' })) };
   const asked = (over: Partial<ToolCallArgs> = {}) => args({ ...over, ticket: { ...args().ticket, runId: 'run-cy', grantId: COLLABORATOR_GRANT.id, projectId: 'p1' } });
 
   it('runs what the project allows them and refuses the rest before anything runs, saying Koala answers a collaborator', async () => {

@@ -27,6 +27,14 @@ describe('the room where something writes', () => {
     expect(commands.ran[0]).toMatchObject({ command: 'du', args: ['-x', '-a', '-b', '-d', '1', '/tmp'] });
   });
 
+  it('says instead what the one asking knows uses the room, where its files may not be read, and the command that frees some', async () => {
+    const commands = du('');
+    const step = await roomStep({ id: 'room', for: 'a build', path: '/var/lib/docker', needs: 6 * GB, free: async () => 5 * GB, using: async () => 'Docker\'s images (37 GB)', frees: 'npm run images:sweep' });
+    const failure = await stepFailureOf(runSteps([step], { commands }, memoryReporter()));
+    expect(failure.why).toBe('only 5.0 GB is free in /var/lib/docker, and 6.0 GB is needed for a build; using it: Docker\'s images (37 GB); npm run images:sweep frees what Koala left there and no longer uses');
+    expect(commands.ran).toEqual([]);
+  });
+
   it('writes sizes the way people read them', () => {
     expect([bytes(512), bytes(1536), bytes(30 * MB), bytes(1.25 * GB)]).toEqual(['512 B', '1.5 KB', '30.0 MB', '1.3 GB']);
   });

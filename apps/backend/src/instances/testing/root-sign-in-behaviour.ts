@@ -23,7 +23,7 @@ import type { BrowserSessions } from '../../platform/services/BrowserSessions.js
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { rootWebFor } from './root-web.js';
 import type { InstanceService } from '../services/InstanceService.js';
-import { unwatchedMachineTokens } from './registration-code.js';
+import { unwatchedMachineTokens, unwatchedSignIns } from './registration-code.js';
 import {
   SESSION_ID_COOKIE, cookieOf, remember, rootSigning, servedThroughRoot, sessionIdOf, signInThroughRoot, type Jar, type Served, type ThroughRoot,
 } from './through-root.js';
@@ -334,13 +334,13 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     const next = reachedElsewhere.headers.get('location')!;
     expect(next.startsWith('/') || new URL(next).origin === world.root.url, `root sent a browser that reached it as ${other} to ${next}`).toBe(true);
     const { landed } = await world.signInAs('u1');
-    expect([landed.status, landed.headers.get('location')]).toEqual([302, '/#/chat']);
+    expect([landed.status, landed.headers.get('location')]).toEqual([302, '/#/']);
   });
 
   it('takes its owner from root\'s session to their instance with the claims root issued, checked there without a call to root', async () => {
     await world.signIn.register();
     const { instanceJar, landed } = await world.signInAs('u1');
-    expect([landed.status, landed.headers.get('location')]).toEqual([302, '/#/chat']);
+    expect([landed.status, landed.headers.get('location')]).toEqual([302, '/#/']);
     expect([...instanceJar.keys()]).toEqual([SESSION_ID_COOKIE]);
     expect(await world.heldPerson(instanceJar)).toMatchObject({ sub: 'u1', email: 'u1@example.com', claims: [{ role: 'person' }, { role: 'operator' }, { role: 'instance-owner' }] });
     const me = await world.whoami(instanceJar);
@@ -361,6 +361,30 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect([stranger.landed.status, stranger.landed.headers.get('location')]).toEqual([302, `${world.root.url}/#/projects-on?refused=1`]);
     expect(await world.heldPerson(stranger.instanceJar)).toBeUndefined();
     expect((await world.whoami(stranger.instanceJar)).status).toBe(401);
+  });
+
+  it('writes down at root which Koala was signed in to, by whom and from where, and nothing of someone it turned away', async () => {
+    await world.signIn.register();
+    const signedIn = async (id: string) => (await world.rootDb.accounts.securityEventsOf(id, { limit: 10 }))
+      .map((event) => `${event.device} signed in to ${event.koala ? `${event.koala.instanceId} of ${event.koala.ownerId}` : 'root'}${event.newBrowser ? ', a new browser' : ''}`).sort();
+    await world.signInAs('u1');
+    expect(await signedIn('u1')).toEqual(['A browser on a device signed in to inst-u1 of u1', 'A browser on a device signed in to root']);
+    await world.signInAs('u2');
+    expect(await signedIn('u2')).toEqual(['A browser on a device signed in to root']);
+    await joinedProject(world, 'u2', 'p1');
+    await world.signInAs('u2');
+    expect(await signedIn('u2')).toEqual(['A browser on a device signed in to inst-u1 of u1', 'A browser on a device signed in to root', 'A browser on a device signed in to root, a new browser']);
+    expect((await world.rootDb.accounts.securityMails()).map((mail) => mail.to)).toEqual(['u2@example.com']);
+  });
+
+  it('writes down a sign-in to a Koala that root let through without asking, since the browser was signed in there already', async () => {
+    await world.signIn.register();
+    const { rootJar } = await world.signInAs('u1');
+    const toKoala = async () => (await world.rootDb.accounts.securityEventsOf('u1', { limit: 10 })).filter((event) => event.koala).length;
+    expect(await toKoala()).toBe(1);
+    await world.signInAs('u1', world.instance, rootJar);
+    expect(await toKoala()).toBe(2);
+    expect(await world.rootDb.accounts.securityMails()).toEqual([]);
   });
 
   it('signs in someone on a project of this Koala with a claim for that project alone, and a removal from it ends their session here at once', async () => {
@@ -504,6 +528,44 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(await world.instanceDb.accounts.getUserById('u1')).toBeTruthy();
   });
 
+  it('tells a Koala someone had already left that their account was removed, and not of a sign-out that no longer concerns it', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    await world.signInAs('u2');
+    const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
+    await world.provider.removedFrom(member!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    await world.rootDb.instances.oidcForgetAccount('u2');
+    expect(world.heard).toEqual([having({ personId: 'u2', because: 'removed-from-project' })]);
+
+    await world.provider.revoke({ personId: 'u2', at: world.revokedAt(), because: 'signed-out-everywhere' });
+    await world.provider.deliverLogouts();
+    expect(world.heard).toHaveLength(1);
+
+    await world.provider.revoke({ personId: 'u2', at: world.revokedAt(), because: 'account-removed' });
+    await world.provider.deliverLogouts();
+    expect(world.heard).toEqual([having({ because: 'removed-from-project' }), having({ personId: 'u2', because: 'account-removed' })]);
+  });
+
+  it('signs in someone who took an email another person had here, whose record keeps it as a former one until root says their new one', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    const owner = await world.signInAs('u1');
+    const renamed = async (id: string, email: string): Promise<void> => world.rootDb.accounts.saveUser({ ...(await world.rootDb.accounts.getUserById(id))!, email });
+    await renamed('u1', 'moved@example.com');
+    await renamed('u2', 'u1@example.com');
+
+    const taker = await world.signInAs('u2');
+
+    expect(taker.landed.status).toBe(302);
+    expect((await world.whoami(taker.instanceJar)).status).toBe(200);
+    expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u1@example.com' });
+    expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: '', formerEmails: ['u1@example.com'], everyEmailKept: true });
+
+    expect(await world.sessions.renewOf('u1', world.signIn)).toEqual({ renewed: [sessionIdOf(owner.instanceJar)], ended: [], kept: [] });
+    expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: 'moved@example.com', formerEmails: ['u1@example.com'], everyEmailKept: true });
+  });
+
   it('renews the tokens it holds through root once they run out, as the same session, and the session ends once root has revoked it', async () => {
     await world.signIn.register();
     const { instanceJar } = await world.signInAs('u1');
@@ -580,7 +642,7 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
   });
 
   const signedInAgainAt = async (instanceJar: Jar, rootJar: Jar, password: string): Promise<{ asked: URL; back: Response }> => {
-    const started = await fetch(`${world.instance.url}/api/auth/oidc/start?confirm=1&next=${encodeURIComponent('/infrastructure')}`, { redirect: 'manual', headers: { cookie: cookieOf(instanceJar) } });
+    const started = await fetch(`${world.instance.url}/api/auth/oidc/start?confirm=1&next=${encodeURIComponent('/home')}`, { redirect: 'manual', headers: { cookie: cookieOf(instanceJar) } });
     remember(instanceJar, started);
     expect(started.status, await started.clone().text()).toBe(302);
     const atRoot = async (url: URL, body?: unknown): Promise<Response> => {
@@ -624,7 +686,7 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
     const { asked, back } = await signedInAgainAt(instanceJar, rootJar, SIGN_IN_PASSWORD);
     expect(asked.origin).toBe(new URL(world.root.url).origin);
     expect(asked.searchParams.get('again')).toBe('1');
-    expect([back.status, back.headers.get('location')]).toEqual([302, '/#/infrastructure']);
+    expect([back.status, back.headers.get('location')]).toEqual([302, '/#/home']);
     expect(sessionIdOf(instanceJar)).toBe(id);
     const held = await world.heldConfirmation(instanceJar);
     expect(held?.until).toBeGreaterThan(Date.now() + 4 * 60_000);
@@ -729,7 +791,7 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
 export async function logoutKeptFromAPrivateAddress<S extends Served>(world: SignInWorld<S>, reach: InstanceReach): Promise<void> {
   await world.signIn.register();
   const { instanceJar } = await world.signInAs('u1');
-  const strict = new RootProvider({ issuer: `${world.root.url}/oidc`, signing: rootSigning, cookieKey: 'cookie-key-for-the-round-trip', proxied: false, reach, web: rootWebFor(world.root.url), dataKey: 'a'.repeat(64), machineTokens: unwatchedMachineTokens }, world.rootDb);
+  const strict = new RootProvider({ issuer: `${world.root.url}/oidc`, signing: rootSigning, cookieKey: 'cookie-key-for-the-round-trip', proxied: false, reach, web: rootWebFor(world.root.url), dataKey: 'a'.repeat(64), machineTokens: unwatchedMachineTokens, signIns: unwatchedSignIns }, world.rootDb);
   await strict.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
   await strict.deliverLogouts();
   const [waiting] = await world.rootDb.instances.pendingLogouts();
@@ -840,6 +902,7 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await joinedProject(world, 'u2', 'p1');
     const { instanceJar, rootJar } = await world.signInAs('u2');
     expect(await signInToApp(shop, rootJar)).toEqual({ claims: having({ sub: 'u2', email: 'u2@example.com', koala_role: 'admin' }) });
+    expect((await world.rootDb.accounts.securityEventsOf('u2', { limit: 10 })).map((event) => event.koala?.app).filter((app) => app)).toEqual(['dep-shop']);
     expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }] });
   });
 

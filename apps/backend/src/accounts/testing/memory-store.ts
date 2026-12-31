@@ -11,9 +11,14 @@ import { RESET_CODES_SENT, type PasswordReset } from '../lib/password-reset.js';
 import type { TwoFactorCode } from '../lib/second-factor.js';
 import type { RememberedBrowser } from '../lib/remembered-browsers.js';
 import { SIGN_UP_CODES_SENT, type PendingSignUp } from '../lib/sign-up.js';
-import { FIRST_ADMIN_INVITE, shareMatches, type AccountsStore, type SharesOf } from '../store.js';
+import type { SecurityEvent, SecurityMail } from '../lib/security-events.js';
+import type { Watching } from '../../platform/lib/change-streams.js';
+import { FIRST_ADMIN_INVITE, seenBrowserId, shareMatches, type AccountsStore, type BrowserSeen, type EventsPage, type MailTried, type SharesOf } from '../store.js';
 
-const duplicateEmail = (): Error => Object.assign(new Error('E11000 duplicate key error: email'), { code: 11000 });
+const duplicateKey = (key: string): Error => Object.assign(new Error(`E11000 duplicate key error: ${key}`), { code: 11000 });
+const duplicateEmail = (): Error => duplicateKey('email');
+
+interface SeenBrowserRow { ownerId: string; browser: string; firstAt: string; lastAt: string }
 
 type Loose = Record<string, unknown>;
 
@@ -27,6 +32,9 @@ export class MemoryAccountsStore implements AccountsStore {
   private readonly passwordResets: Map<string, Omit<PasswordReset, 'id'>>;
   private readonly twoFactorCodes: Map<string, Omit<TwoFactorCode, 'id'>>;
   private readonly rememberedBrowsers: Map<string, Omit<RememberedBrowser, 'id'>>;
+  private readonly events: MemoryRecords<SecurityEvent>;
+  private readonly mailsWaiting: MemoryRecords<SecurityMail>;
+  private readonly seen: Map<string, SeenBrowserRow>;
   private limits: InviteLimits | undefined;
 
   constructor(private readonly collections: Collections = new Map()) {
@@ -35,12 +43,15 @@ export class MemoryAccountsStore implements AccountsStore {
     this.passwordResets = collectionIn<Omit<PasswordReset, 'id'>>(collections, 'passwordResets');
     this.twoFactorCodes = collectionIn<Omit<TwoFactorCode, 'id'>>(collections, 'twoFactorCodes');
     this.rememberedBrowsers = collectionIn<Omit<RememberedBrowser, 'id'>>(collections, 'rememberedBrowsers');
+    this.events = new MemoryRecords(collectionIn<SecurityEvent>(collections, 'securityEvents'));
+    this.mailsWaiting = new MemoryRecords(collectionIn<SecurityMail>(collections, 'securityMails'));
+    this.seen = collectionIn<SeenBrowserRow>(collections, 'seenBrowsers');
   }
 
   async ensureIndexes(): Promise<void> {}
 
   private putUser(user: UserMetadata): void {
-    if (this.users.all().some((other) => other.id !== user.id && other.email === user.email)) throw duplicateEmail();
+    if (user.email !== '' && this.users.all().some((other) => other.id !== user.id && other.email === user.email)) throw duplicateEmail();
     this.users.put(asStored(user));
   }
 
@@ -57,10 +68,13 @@ export class MemoryAccountsStore implements AccountsStore {
   }
 
   async savePersonFromRoot(person: Pick<UserMetadata, 'id' | 'email'>, at: string): Promise<void> {
+    for (const other of this.users.all()) {
+      if (other.id !== person.id && other.email === person.email) this.users.put({ ...other, formerEmails: [other.email, ...(other.formerEmails ?? [])], email: '' });
+    }
     const held = this.users.get(person.id);
     this.putUser({
       ...(held ?? { twoFactorEnabled: false, everyEmailKept: true, createdAt: at }),
-      ...(held && held.email !== person.email ? { formerEmails: [held.email, ...(held.formerEmails ?? [])].filter((email) => email !== person.email) } : {}),
+      ...(held && held.email !== person.email ? { formerEmails: [held.email, ...(held.formerEmails ?? [])].filter((email) => email !== '' && email !== person.email) } : {}),
       id: person.id, email: person.email, emailVerified: true,
     });
   }
@@ -72,7 +86,7 @@ export class MemoryAccountsStore implements AccountsStore {
 
   async getUserByEmail(email: string): Promise<UserMetadata | undefined> {
     const wanted = email.trim().toLowerCase();
-    return this.userWhere((user) => user.email === wanted);
+    return wanted ? this.userWhere((user) => user.email === wanted) : undefined;
   }
 
   async getUserBySignInLink(issuer: string, subject: string): Promise<UserMetadata | undefined> {
@@ -175,6 +189,64 @@ export class MemoryAccountsStore implements AccountsStore {
     for (const name of ACCOUNT_DATA.byId) count(name, removeKeys(this.collections, name, [ownerId]));
     count(ACCOUNT_DATA.last, removeKeys(this.collections, ACCOUNT_DATA.last, [ownerId]));
     return removed;
+  }
+
+  async addSecurityEvent(event: SecurityEvent): Promise<void> {
+    if (this.events.get(event.id)) throw duplicateKey('_id');
+    this.events.put(event);
+  }
+
+  async hasSecurityEvent(id: string): Promise<boolean> {
+    return this.events.get(id) !== undefined;
+  }
+
+  private eventsWhere(matches: (event: SecurityEvent) => boolean, page: EventsPage): SecurityEvent[] {
+    const older = ({ at, id }: SecurityEvent): boolean => !page.before || at < page.before.at || (at === page.before.at && id < page.before.id);
+    const newestFirst = (a: SecurityEvent, b: SecurityEvent): number => (a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1);
+    return this.events.all().filter((event) => matches(event) && older(event)).sort(newestFirst).slice(0, page.limit);
+  }
+
+  async securityEventsOf(ownerId: string, page: EventsPage): Promise<SecurityEvent[]> {
+    return this.eventsWhere((event) => event.ownerId === ownerId, page);
+  }
+
+  async signInsTo(instanceId: string, page: EventsPage): Promise<SecurityEvent[]> {
+    return this.eventsWhere((event) => event.kind === 'signed-in' && event.koala?.instanceId === instanceId && event.ownerId !== event.koala.ownerId, page);
+  }
+
+  async queueSecurityMail(mail: SecurityMail): Promise<void> {
+    if (this.mailsWaiting.get(mail.id)) throw duplicateKey('_id');
+    this.mailsWaiting.put(mail);
+  }
+
+  async securityMails(): Promise<SecurityMail[]> {
+    return this.mailsWaiting.all().sort((a, b) => a.event.at.localeCompare(b.event.at) || a.id.localeCompare(b.id));
+  }
+
+  async securityMailTried(id: string, tried: MailTried): Promise<void> {
+    this.mailsWaiting.change(id, (mail) => ({
+      ...mail, attempts: mail.attempts + 1, lastTriedAt: tried.at, lastError: tried.error,
+      ...(tried.refusedUntil ? { refused: true, expiresAt: tried.refusedUntil } : {}),
+    }));
+  }
+
+  async securityMailSent(id: string): Promise<void> {
+    this.mailsWaiting.delete(id);
+  }
+
+  watchNewSecurityMails(on: () => void): Watching {
+    const stop = this.mailsWaiting.watch((mail) => { if (mail.attempts === 0) on(); });
+    return { ready: Promise.resolve(), close: async () => { stop(); } };
+  }
+
+  async browserSeen(ownerId: string, browser: string): Promise<BrowserSeen> {
+    if (this.seen.has(seenBrowserId(ownerId, browser))) return 'known';
+    return this.ids('seenBrowsers', ownerId).length ? 'new' : 'first';
+  }
+
+  async rememberSeenBrowser(ownerId: string, browser: string, at: string): Promise<void> {
+    const id = seenBrowserId(ownerId, browser);
+    this.seen.set(id, { ownerId, browser, firstAt: this.seen.get(id)?.firstAt ?? at, lastAt: at });
   }
 
   private ownedBy(name: string, ownerId: string): string[] {

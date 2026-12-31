@@ -59,7 +59,7 @@ async function followKoala(args: JoinArgs, token: () => Promise<string>, deps: J
   const release = deps.onInterrupt?.(() => { watching.abort(new Error('the person stopped watching')); });
   try {
     const end = await followInstall({ rootUrl: args.url, token, fetch: deps.host.fetch, say, section, interrupted: watching.signal, ...(deps.followReopening ? { reopening: deps.followReopening } : {}) });
-    if (end === 'interrupted') say('Putting Koala on this machine carries on; My Machines shows it');
+    if (end === 'interrupted') say('Putting Koala on this machine carries on; Machines shows it');
     return end;
   } finally {
     release?.();
@@ -163,7 +163,7 @@ export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<
     goOn();
     if (notSetUp) {
       await keepAgentsNotSetUp(ctx, notSetUp);
-      say(`The coding agents are not set up: ${notSetUp}. My Machines shows them so; run this command again to set them up.`);
+      say(`The coding agents are not set up: ${notSetUp}. Machines shows them so; run this command again to set them up.`);
     }
     const { service } = plan;
     if (service) {
@@ -178,7 +178,7 @@ export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<
       say(`${deps.node} ${path.join(deps.agentDir, 'agent.mjs')}`);
     }
     section('Done');
-    say('This machine shows on My Machines in a moment, with the coding agents it found.');
+    say('This machine shows on Machines in a moment, with the coding agents it found.');
     return 0;
   } catch (err) {
     const signal = stoppedBy;

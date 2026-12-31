@@ -2,11 +2,11 @@ import { create } from 'zustand'
 import { parseHash, formatHash, shouldReplace, resolveView, type Route } from '../lib/route'
 
 export const PLATFORM_VIEWS = [
-  'projects', 'vps-catalog', 'mesh',
-  'accounts', 'temporal', 'settings',
+  'projects', 'machines',
+  'settings',
 ] as const
 
-export const KOALA_VIEWS = ['chat', 'studio', 'infrastructure'] as const
+export const KOALA_VIEWS = ['home', 'activity', 'chat', 'apps', 'models', 'agents'] as const
 
 export const KNOWN_VIEWS = [...PLATFORM_VIEWS, ...KOALA_VIEWS] as const
 
@@ -36,11 +36,12 @@ interface ShellState {
   view: ViewName
   setView: (view: ViewName, path?: string[]) => void
 
-  koalaOpen: boolean
-  setKoalaOpen: (open: boolean | ((open: boolean) => boolean)) => void
-
   projectsOpen: boolean
   setProjectsOpen: (open: boolean | ((open: boolean) => boolean)) => void
+
+  moreOpen: boolean
+  toggleMore: () => void
+  closeMore: () => void
 
   user: AppUser | null
   setUser: (user: AppUser | null) => void
@@ -71,7 +72,7 @@ let lastRoute: Route | undefined = parseHash(window.location.hash)
 let nextNotificationId = 0
 
 export const useShellStore = create<ShellState>((set) => ({
-  view: resolveView(parseHash(window.location.hash)?.view, KNOWN_VIEWS, 'chat') as ViewName,
+  view: resolveView(parseHash(window.location.hash)?.view, KNOWN_VIEWS, 'home') as ViewName,
 
   setView: (view, path = []) => set((state) => {
     const current = parseHash(window.location.hash)
@@ -89,15 +90,14 @@ export const useShellStore = create<ShellState>((set) => ({
     return { view }
   }),
 
-  koalaOpen: true,
-  setKoalaOpen: (open) => set((s) => ({
-    koalaOpen: typeof open === 'function' ? open(s.koalaOpen) : open,
-  })),
-
   projectsOpen: true,
   setProjectsOpen: (open) => set((s) => ({
     projectsOpen: typeof open === 'function' ? open(s.projectsOpen) : open,
   })),
+
+  moreOpen: false,
+  toggleMore: () => set((s) => ({ moreOpen: !s.moreOpen })),
+  closeMore: () => set((s) => (s.moreOpen ? { moreOpen: false } : s)),
 
   user: null,
   setUser: (user) => set({ user }),
@@ -130,7 +130,7 @@ export function startHistorySync(): () => void {
     const route = parseHash(window.location.hash)
     lastRoute = route
     useShellStore.setState({
-      view: resolveView(route?.view, KNOWN_VIEWS, 'infrastructure') as ViewName,
+      view: resolveView(route?.view, KNOWN_VIEWS, 'home') as ViewName,
     })
   }
   window.addEventListener('popstate', onPop)

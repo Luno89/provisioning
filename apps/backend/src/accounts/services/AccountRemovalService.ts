@@ -9,6 +9,7 @@ import {
   KOALA_REMOVAL_QUERY,
   KOALA_REMOVAL_SIGNAL,
   MACHINE_REMOVALS_QUERY,
+  OWNER_REMOVING,
   REMOVAL_PROGRESS_QUERY,
   type MachineRemoval,
   DELETE_ACCOUNT_WORKFLOW,
@@ -103,9 +104,9 @@ export interface KoalaRemovals {
   machines(workflowId: string): Promise<MachineRemoval[]>;
 }
 
-export function temporalKoalaRemovals(client: () => Client | Promise<Client>, tell: (instanceId: string) => void): KoalaRemovals {
+export function temporalKoalaRemovals(client: () => Client | Promise<Client>, tellInstance: (instanceId: string, event: string) => void): KoalaRemovals {
   return {
-    tell,
+    tell: (instanceId) => tellInstance(instanceId, OWNER_REMOVING),
     async told(workflowId, progress) {
       try {
         await (await client()).workflow.getHandle(workflowId).signal(KOALA_REMOVAL_SIGNAL, progress);

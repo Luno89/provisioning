@@ -44,6 +44,10 @@ export class ProjectPeopleAtRoot {
     return this.root('GET', '/people', '');
   }
 
+  signIns<T>(before: string | undefined): Promise<AtRoot<T>> {
+    return this.root('GET', '/people', before === undefined ? '/sign-ins' : `/sign-ins?${new URLSearchParams({ before }).toString()}`);
+  }
+
   removeEverywhere<T>(personId: string): Promise<AtRoot<T>> {
     return this.root('DELETE', '/people', apiPath`/${personId}`);
   }
@@ -68,8 +72,8 @@ export class ProjectPeopleAtRoot {
     return this.root('GET', '/projects', apiPath`/${projectId}/people`);
   }
 
-  invite<T>(projectId: string, projectName: string, email: unknown): Promise<AtRoot<T>> {
-    return this.root('POST', '/projects', apiPath`/${projectId}/people`, { email, projectName });
+  invite<T>(projectId: string, projectName: string, email: unknown, as?: string): Promise<AtRoot<T>> {
+    return this.root('POST', '/projects', apiPath`/${projectId}/people`, { email, projectName, ...(as === undefined ? {} : { as }) });
   }
 
   withdraw<T>(projectId: string, inviteId: string): Promise<AtRoot<T>> {

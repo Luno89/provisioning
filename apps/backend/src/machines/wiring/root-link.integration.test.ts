@@ -6,6 +6,7 @@ import { linkToRoot, type Koala, type RootLink } from '../../../../local-agent/s
 import { testDatabase } from '../../platform/lib/test-database.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { machineClientsAt, machineSignInKey, machineTokenAt } from '../../instances/testing/registration-code.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MachineAccounts, type MachineRemovals } from '../services/MachineAccounts.js';
 import { wireMachineAccounts } from './accounts.js';
 import { closedAfterEach, until } from '../testing/wiring-world.js';
@@ -38,7 +39,7 @@ async function root(clock: () => Date, koala: { url: string; audience: string } 
   await sockets.watched.ready;
   accounts = new MachineAccounts({
     ...(removals ? { removals } : {}),
-    store: db.machines, clients: machineClientsAt(db), settings: { url: 'http://root.test' },
+    store: db.machines, security: new SecurityEvents({ db }), clients: machineClientsAt(db), settings: { url: 'http://root.test' },
     koala: { of: async () => koala ?? undefined, machineAddress: async () => undefined },
     followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },

@@ -172,6 +172,31 @@
       "released": "2026-10-01T12:28:59Z"
     },
     {
+      "kind": "image",
+      "name": "semgrep/semgrep",
+      "version": "1.188.0-nonroot",
+      "sha256": "04b2b602cba39cfa1fefc2b860cab08cbed0037ac665cbdeaad4b2da9e0c1368",
+      "source": "docker.io/semgrep/semgrep:1.188.0-nonroot",
+      "where": "the merge lane's scan of Koala's own code for vulnerabilities (docs/plans/semgrep.md), run as the person with no network",
+      "github": "semgrep/semgrep",
+      "released": "2026-12-02T23:44:24Z"
+    },
+    {
+      "kind": "data",
+      "name": "semgrep-rules",
+      "version": "8eb1ac1eaf0926a8b0434a68552f74edcda40db4",
+      "sha256": "8ed3ded7ad8380329d56ac54885f25654b08bf70db3027523c14d8dc7fcfd8c2",
+      "source": "https://github.com/semgrep/semgrep-rules/archive/8eb1ac1eaf0926a8b0434a68552f74edcda40db4.tar.gz",
+      "fetch": "tree:semgrep-rules-8eb1ac1eaf0926a8b0434a68552f74edcda40db4",
+      "ciTool": true,
+      "usedIn": [
+        "scripts/ci-tools.sh"
+      ],
+      "where": "the rules the Semgrep scan runs, fetched and checked by their sha256, never committed: the Semgrep Rules License lets them be used, not passed on (docs/plans/semgrep.md)",
+      "github": "semgrep/semgrep-rules",
+      "released": "2026-12-05T20:59:20Z"
+    },
+    {
       "kind": "binary",
       "name": "zizmor",
       "version": "1.30.1",
@@ -2205,13 +2230,13 @@
       "source": "docker.io/library/fedora:44",
       "uses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
-          "pattern": "FEDORA = 'fedora:([0-9]+)@sha256"
+          "file": "tests/lib/distributions.ts",
+          "pattern": "image: 'fedora:([0-9]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
+          "file": "tests/lib/distributions.ts",
           "pattern": "fedora:[0-9]+@sha256:([0-9a-f]{64})"
         }
       ]
@@ -2225,13 +2250,13 @@
       "source": "docker.io/library/ubuntu:24.04",
       "uses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
-          "pattern": "UBUNTU = 'ubuntu:([0-9.]+)@sha256"
+          "file": "tests/lib/distributions.ts",
+          "pattern": "image: 'ubuntu:([0-9.]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
+          "file": "tests/lib/distributions.ts",
           "pattern": "ubuntu:[0-9.]+@sha256:([0-9a-f]{64})"
         }
       ]
@@ -2245,13 +2270,13 @@
       "source": "docker.io/library/almalinux:10",
       "uses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
-          "pattern": "ALMALINUX = 'almalinux:([0-9]+)@sha256"
+          "file": "tests/lib/distributions.ts",
+          "pattern": "image: 'almalinux:([0-9]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
+          "file": "tests/lib/distributions.ts",
           "pattern": "almalinux:[0-9]+@sha256:([0-9a-f]{64})"
         }
       ]
@@ -2265,13 +2290,13 @@
       "source": "docker.io/library/debian:13",
       "uses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
-          "pattern": "DEBIAN = 'debian:([0-9]+)@sha256"
+          "file": "tests/lib/distributions.ts",
+          "pattern": "image: 'debian:([0-9]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
+          "file": "tests/lib/distributions.ts",
           "pattern": "debian:[0-9]+@sha256:([0-9a-f]{64})"
         }
       ]
@@ -2684,6 +2709,22 @@
       ]
     },
     {
+      "kind": "binary",
+      "name": "bubblewrap",
+      "version": "0.6.1",
+      "where": "what coding agents and their commands run inside on a machine: the oldest version Koala uses, since each distribution's own package decides which one it is and updates it",
+      "source": "https://github.com/containers/bubblewrap/releases",
+      "usedIn": [
+        "apps/local-agent/src/join/pins.ts"
+      ],
+      "uses": [
+        {
+          "file": "apps/local-agent/src/join/pins.ts",
+          "pattern": "BUBBLEWRAP_VERSION = '([0-9.]+)'"
+        }
+      ]
+    },
+    {
       "kind": "image",
       "name": "docker",
       "version": "27-cli",
@@ -2980,7 +3021,7 @@
       "source": "ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4, published by the dependency image workflow from docker/odoo (Odoo 20.0 with the koala_oidc addon, koala-sign-in-setup, koala-account and PyJWT)",
       "uses": [
         {
-          "file": "packages/cdktf-infra/constructs/odoo-native.ts",
+          "file": "packages/cdktf-infra/lib/odoo-database.ts",
           "pattern": "ODOO_IMAGE = \"ghcr\\.io/luno89/nowrinkles/odoo:([\\w.-]+)@sha256"
         },
         {
@@ -2990,7 +3031,7 @@
       ],
       "shaUses": [
         {
-          "file": "packages/cdktf-infra/constructs/odoo-native.ts",
+          "file": "packages/cdktf-infra/lib/odoo-database.ts",
           "pattern": "ODOO_IMAGE = \"ghcr\\.io/luno89/nowrinkles/odoo:[\\w.-]+@sha256:([0-9a-f]{64})\""
         },
         {

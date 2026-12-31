@@ -35,15 +35,15 @@ describe('the server and the UI naming the same state', () => {
 });
 
 describe('a leaf\'s documents', () => {
-  it('are the files its claim recorded, each read at the commit it claimed', () => {
-    expect(leafDocuments({ claim: { evidence: 'x', at: 'now', commit: 'c0ffee', files: ['src/a.ts', 'notes.md'] } }, 't1')).toEqual([
-      { workspace: 'tree-t1', path: 'src/a.ts', at: 'c0ffee' },
-      { workspace: 'tree-t1', path: 'notes.md', at: 'c0ffee' },
+  it('are the files its claim recorded, each read at the commit it claimed, through the story that wrote them', () => {
+    expect(leafDocuments({ id: 'l1', claim: { evidence: 'x', at: 'now', commit: 'c0ffee', files: ['src/a.ts', 'notes.md'] } }, 't1')).toEqual([
+      { workspace: 'tree-t1', path: 'src/a.ts', at: 'c0ffee', story: 'l1' },
+      { workspace: 'tree-t1', path: 'notes.md', at: 'c0ffee', story: 'l1' },
     ]);
   });
 
   it('are none before a claim, or when the claim has no commit', () => {
-    expect(leafDocuments({}, 't1')).toEqual([]);
-    expect(leafDocuments({ claim: { evidence: 'x', at: 'now', files: ['a.md'] } }, 't1')).toEqual([]);
+    expect(leafDocuments({ id: 'l1' }, 't1')).toEqual([]);
+    expect(leafDocuments({ id: 'l1', claim: { evidence: 'x', at: 'now', files: ['a.md'] } }, 't1')).toEqual([]);
   });
 });

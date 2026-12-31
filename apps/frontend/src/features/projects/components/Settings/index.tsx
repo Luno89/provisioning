@@ -5,7 +5,7 @@ import { nothingRead } from '../../../../shared/lib/unread'
 import { AutoModeSwitch, ProjectMcpServers } from '../../../engine'
 import { useTreeAutoMode } from '../../../engine'
 import { useProjectWork } from '../../hooks/useProjectWork'
-import { useRouteSync } from '../../hooks/useRouteSync'
+import { NO_REPOSITORY, hasRepository } from '../../shared'
 import { TreeModels } from '../Workspace/TreeModels'
 import { ProjectRelease } from '../../../releases'
 import { LiveCustomizations } from '../../../releases'
@@ -15,9 +15,8 @@ import { TreeDeletePanel } from '../Workspace/TreeDeletePanel'
 import { ProjectDeletePanel } from '../Workspace/ProjectDeletePanel'
 import { TreeWorkspaceFilePanel } from '../Workspace/TreeWorkspaceFilePanel'
 import { TreeSandboxPanel } from '../Workspace/TreeSandboxPanel'
-import { canOn } from '../../../platform'
-import { ProjectPeople } from './ProjectPeople'
-import { ProjectRoles } from './ProjectRoles'
+import { FilesPlace } from '../Workspace/FilesPlace'
+import { PointsSwitch } from '../Board/Points'
 
 function Section({ title, children, danger = false }: { title: string; children: ReactNode; danger?: boolean }) {
   return (
@@ -45,7 +44,6 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
 }) {
   const { tree, project, reading, unread } = useProjectWork({ treeId, projectId })
   const imported = useClientImport(project?.id)
-  useRouteSync(treeId ? { kind: 'tree', treeId, page: 'settings' } : projectId ? { kind: 'project', projectId, page: 'settings' } : undefined)
 
   if (nothingRead(unread)) return <ReadFailed unread={unread} className="px-3 py-6" />
   if (reading) return <Reading label="Reading its settings…" className="px-3 py-6" />
@@ -76,14 +74,19 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
             <TreeSandboxPanel treeId={tree.id} />
           </Section>
         )}
-        {project && canOn(project, 'invite') && (
-          <Section title="People">
-            <ProjectPeople projectId={project.id} />
+        {project && (
+          <Section title="Points on stories">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-slate-400">{project.usesPoints
+                ? 'On: each story can carry points, and the board, the backlog and the epics show them and their totals.'
+                : 'Off: the board, the backlog and the epics count stories and show no points.'}</p>
+              <PointsSwitch project={project} />
+            </div>
           </Section>
         )}
-        {project && canOn(project, 'change') && (
-          <Section title="Roles">
-            <ProjectRoles projectId={project.id} />
+        {project?.executionTarget?.kind === 'local-device' && (
+          <Section title="Where its files are kept">
+            <FilesPlace folder={project.executionTarget} />
           </Section>
         )}
         {project && (
@@ -93,7 +96,7 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
         )}
         {project && (
           <Section title="Releases">
-            <ProjectRelease projectId={project.id} />
+            {hasRepository(project) ? <ProjectRelease projectId={project.id} /> : <p className="text-slate-400" data-testid="no-repository">{NO_REPOSITORY}</p>}
           </Section>
         )}
         {project && imported.unread && (
@@ -106,7 +109,7 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
             <ClientImport projectId={project.id} view={imported.view} />
           </Section>
         )}
-        {project && (
+        {project && hasRepository(project) && (
           <Section title="Made in the live app">
             <LiveCustomizations projectId={project.id} />
           </Section>

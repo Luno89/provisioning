@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
-import { ExternalAgentSessions, type ExternalAgentSessionsOptions } from './external-agents.js';
+import { ExternalAgentSessions, workspaceLine, type ExternalAgentSessionsOptions } from './external-agents.js';
+import type { Reach } from './confinement.js';
 import { IdleGate } from './idle-gate.js';
 import { scriptedProgram } from './testing/scripted-agent.js';
 import type { AgentScript } from './acp-script-agent.js';
@@ -54,9 +55,10 @@ afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
 const onMachine = (script: AgentScript, options: Partial<ExternalAgentSessionsOptions> = {}) => {
   const streams = recordingProcesses((run) => (run.command === LAUNCH.command ? { converses: scriptedProgram(script) } : undefined));
+  const reaches: Reach[] = [];
   const gate = new IdleGate();
   const told: string[][] = [];
-  const sessions = new ExternalAgentSessions({ rootDir: path.join(dir, 'root'), launches: { scripted: LAUNCH }, streams, gate, onRunsChanged: (runIds) => told.push(runIds), ...options });
+  const sessions = new ExternalAgentSessions({ rootDir: path.join(dir, 'root'), launches: { scripted: LAUNCH }, confined: (reach) => { reaches.push(reach); return streams; }, gate, onRunsChanged: (runIds) => told.push(runIds), ...options });
   const step = (key: string, op: ExternalAgentStepArgs['op'], workflowId?: string) => sessions.step({ key, agent: 'scripted', op }, () => undefined, workflowId);
   const untilSettled = async (key: string, first: ExternalAgentStepResult) => {
     const events = [...first.events];
@@ -68,10 +70,37 @@ const onMachine = (script: AgentScript, options: Partial<ExternalAgentSessionsOp
     return { ...result, events };
   };
   const stoppedWith = () => streams.recorded.map((recorded) => recorded.stoppedWith);
-  return { sessions, gate, told, step, untilSettled, stoppedWith };
+  return { sessions, gate, told, step, untilSettled, stoppedWith, reaches };
 };
 
 const said = (result: ExternalAgentStepResult): string => result.events.flatMap((event) => (event.type === 'text' ? [event.delta] : [])).join('');
+
+describe('what a coding agent is told of the machine', () => {
+  it('is its folder, that it may read the rest of the home but not write there, and what to do with a secret it comes across', () => {
+    expect(workspaceLine('/home/ada/koala/shop')).toBe('Your folder is /home/ada/koala/shop. Run every command from it (cd into it first) and keep every file you write inside it; nothing outside it is yours to change. You can read the rest of the person\'s home, except the places Koala knows keep secrets and the folders the person hid. A secret kept anywhere else can be read: do not look for one, and never print or send one you come across.');
+  });
+});
+
+describe('the folder a session works in', () => {
+  it('is all of the machine\'s work the agent is let reach, beside its own sign-in folder', async () => {
+    const { sessions, reaches } = onMachine({ name: 'scripted', version: '1', turns: [{ steps: [{ say: 'ok' }] }] });
+    sessions.setLaunches({ codex: LAUNCH }, []);
+    expect(await sessions.step({ key: 'k', agent: 'codex', op: { kind: 'open', brief: 'go', path: 'koala-trees/shop' } })).toMatchObject({ state: 'ended' });
+    expect(reaches).toEqual([{ workspace: path.join(dir, 'root', 'koala-trees', 'shop'), keeps: [path.join(os.homedir(), '.codex')], hides: [] }]);
+    await sessions.closeAll();
+  });
+
+  it('is refused when it is a link that leads out of the machine\'s folder, starting nothing', async () => {
+    const { step, reaches } = onMachine({ name: 'scripted', version: '1', turns: [] });
+    await mkdir(path.join(dir, 'root'));
+    await mkdir(path.join(dir, 'elsewhere'));
+    await symlink(path.join(dir, 'elsewhere'), path.join(dir, 'root', 'shop'));
+    expect(failure(await step('k', { kind: 'open', brief: 'go', path: 'shop' }))).toBe('shop is outside this machine\'s folder');
+    expect(failure(await step('k', { kind: 'open', brief: 'go', path: 'shop/inner' }))).toBe('shop/inner is outside this machine\'s folder');
+    expect(await readdir(path.join(dir, 'elsewhere'))).toEqual([]);
+    expect(reaches).toEqual([]);
+  });
+});
 
 const ASKS_TO_PUSH: AgentScript = { name: 'scripted', version: '1', turns: [{ steps: [{ tool: { id: 'push', title: 'git push', kind: 'execute', input: { command: 'git push' } }, ask: true, output: 'pushed' }, { say: 'Pushed.' }] }] };
 
@@ -205,7 +234,7 @@ describe('a session that reaches the machine while its agent is being checked', 
   it('ends asking the person to choose how the agent signs in when the check opened no session', async () => {
     const { sessions, step } = await waiting({ name: 'scripted', version: '1', turns: [] });
     sessions.setLaunches({ scripted: LAUNCH }, [{ ...READY, signIn: [{ id: 'chat-gpt', name: 'ChatGPT' }], noSession: 'Authentication required' }]);
-    expect(failure(await step('run-1:node:1', { kind: 'continue' }))).toBe('choose how Scripted signs in on this machine, on My Machines');
+    expect(failure(await step('run-1:node:1', { kind: 'continue' }))).toBe('choose how Scripted signs in on this machine, on Machines');
   });
 
   it('ends with the reason when the check finds the agent cannot run', async () => {

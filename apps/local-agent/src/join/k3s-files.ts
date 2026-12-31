@@ -9,6 +9,7 @@ export const K3S_FIREWALL_DROPIN = '/etc/systemd/system/k3s.service.d/koala-fire
 export const K3S_SUDOERS = '/etc/sudoers.d/koala-k3s';
 export const K3S_UNIT = '/etc/systemd/system/k3s.service';
 export const NVIDIA_CDI_MARKER = '/etc/koala/nvidia-cdi';
+export const BUBBLEWRAP_MARKER = '/etc/koala/bubblewrap';
 export const K3S_INOTIFY = '/etc/sysctl.d/90-koala-inotify.conf';
 
 export const INOTIFY_LEAST = { 'fs.inotify.max_user_instances': 512, 'fs.inotify.max_user_watches': 524288 } as const;
@@ -88,6 +89,10 @@ if [ -f ${NVIDIA_CDI_MARKER} ]; then
     dnf) dnf remove -y nvidia-container-toolkit nvidia-container-toolkit-base libnvidia-container-tools libnvidia-container1 && rm -f /etc/yum.repos.d/koala-nvidia-container-toolkit.repo /etc/pki/rpm-gpg/KOALA-NVIDIA-CONTAINER-TOOLKIT ;;
   esac
   rm -f ${NVIDIA_CDI_MARKER} /var/run/cdi/nvidia.yaml
+fi
+if [ -f ${BUBBLEWRAP_MARKER} ]; then
+  rpm -e bubblewrap 2>/dev/null || dpkg -r bubblewrap 2>/dev/null || echo "bubblewrap stays: something else here needs it"
+  rm -f ${BUBBLEWRAP_MARKER}
 fi
 systemctl daemon-reload
 rm -f ${K3S_RESET} ${K3S_UNINSTALL}

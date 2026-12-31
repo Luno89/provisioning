@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDER_TOOLS } from '@koala/agent-engine';
 import { INSTALLED_EXTENSIONS } from '../../extensions/installed.js';
-import { asPerson, COLLABORATOR_ROLE, projectResource, ruleFor, type Actions, type Principal } from '../../platform/lib/permissions.js';
-import { accessOf, accessProblem, offerable, OWN_TOOL_ACCESS, resourceFor, sourceOf, TOOL_ACCESS, TOOL_SOURCES, withheldWhy } from './tool-access.js';
+import { asPerson, COLLABORATOR_ROLE, PROJECT_ASKS, projectResource, ruleFor, type Actions, type Principal } from '../../platform/lib/permissions.js';
+import { accessOf, accessProblem, callTellsOfBuilds, offerable, OWN_TOOL_ACCESS, resourceFor, sourceOf, TOOL_ACCESS, TOOL_SOURCES, withheldWhy } from './tool-access.js';
 
 const owner: Principal = { kind: 'person', id: 'owner', claims: [{ role: 'person' }, { role: 'operator' }] };
 const someoneElse = asPerson('cy');
@@ -83,9 +83,51 @@ describe('what a call is refused in a run a collaborator asked for', () => {
     expect(accessProblem('search_web', TOOL_ACCESS.search_web!, collaborator, 'owner', {}, {})).toBeUndefined();
   });
 
+  it('asks of a tool what the page showing the same thing asks', () => {
+    const asked = Object.fromEntries(Object.entries(TOOL_ACCESS).flatMap(([name, access]) => (access.on === 'project' ? [[name, access.action]] : [])));
+    expect(asked).toMatchObject({
+      get_project_pipeline: PROJECT_ASKS.readBuilds, project_releases: PROJECT_ASKS.readBuilds, get_project_url: PROJECT_ASKS.readBuilds,
+      app_drift: PROJECT_ASKS.readLiveChanges, propose_adopt_customizations: PROJECT_ASKS.adoptLiveChanges,
+      read_project_path: PROJECT_ASKS.readFiles, list_files: PROJECT_ASKS.readFiles, read_stored_file: PROJECT_ASKS.readFiles,
+      store_file: PROJECT_ASKS.changeFiles, remove_stored_file: PROJECT_ASKS.changeFiles,
+      read_tree: PROJECT_ASKS.readBoard, ready_leaves: PROJECT_ASKS.readBoard,
+      run_tree: PROJECT_ASKS.workBoard, settle_leaf: PROJECT_ASKS.workBoard, propose_points: PROJECT_ASKS.workBoard,
+      show_design: 'ask',
+    });
+  });
+
+  it('tells nothing of the builds, the releases or where the app runs to someone whose role does not let them see those', () => {
+    const narrowed: Principal = { kind: 'person', id: 'cy', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', minus: ['see-builds'] }] };
+    for (const tool of ['get_project_pipeline', 'project_releases', 'get_project_url']) {
+      expect(accessProblem(tool, TOOL_ACCESS[tool]!, narrowed, 'owner', {}, theirs), tool)
+        .toBe(`Koala is answering a collaborator on this project, so it may not use ${tool} here: Your role on this project does not let you see its builds and what is live.`);
+      expect(offerable(TOOL_ACCESS[tool]!, narrowed, 'owner', P1), tool).toBe(false);
+      expect(accessProblem(tool, TOOL_ACCESS[tool]!, collaborator, 'owner', {}, theirs), tool).toBeUndefined();
+    }
+  });
+
+  it('leaves what was changed in the live app to the owner, as its page does', () => {
+    expect(accessProblem('app_drift', TOOL_ACCESS.app_drift!, collaborator, 'owner', {}, theirs))
+      .toBe('Koala is answering a collaborator on this project, so it may not use app_drift here: Only the owner can change this project.');
+    expect(accessProblem('app_drift', TOOL_ACCESS.app_drift!, owner, 'owner', {}, theirs)).toBeUndefined();
+  });
+
   it('says why a tool was held back from the run', () => {
     expect(withheldWhy(collaborator, 'owner')).toBe('it reaches beyond the project the collaborator who asked is on');
     expect(withheldWhy(owner, 'owner')).toBe('it reaches beyond what this run may do');
+  });
+});
+
+describe('which calls tell of builds', () => {
+  it('is a call of a tool that reads builds or what is live, and no other, whatever its arguments mention', () => {
+    expect(['project_releases', 'get_project_url', 'get_project_pipeline', 'app_drift'].map((name) => callTellsOfBuilds({ name, args: '{}' }))).toEqual([true, true, true, true]);
+    expect(['read_tree', 'search_web', 'store_file'].map((name) => callTellsOfBuilds({ name, args: 'koala.project_releases' }))).toEqual([false, false, false]);
+  });
+
+  it('is also a coding agent\'s call of such a tool through Koala\'s own server, however that agent writes its name, and never its other work', () => {
+    const called = (title: string) => callTellsOfBuilds({ name: 'claude-code.other', args: title });
+    expect(['mcp__koala__project_releases {"projectId":"p1"}', 'koala_project_releases', 'koala.get_project_url', 'koala/app_drift {}'].map(called)).toEqual([true, true, true, true]);
+    expect(['mcp__koala__read_tree {"note":"koala.app_drift"}', 'grep koala.project_releases src'].map(called)).toEqual([false, false]);
   });
 });
 

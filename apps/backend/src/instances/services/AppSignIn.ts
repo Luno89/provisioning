@@ -133,6 +133,7 @@ export class AppSignIn {
 
     const owner = dep.ownerId ? await this.deps.db.accounts.getUserById(dep.ownerId) : undefined;
     if (!owner) throw new Error(`deployment ${dep.name} has no owner account for OIDC sign-in`);
+    if (!owner.email) throw new Error(`${dep.name}'s sign-in cannot be set up: this Koala does not know its owner's email now that somebody else has the one it knew: sign in to this Koala again`);
 
     let clientId = dep.ssoClientId;
     let clientSecret = dep.ssoClientSecret ? this.plainSecret(dep.ssoClientSecret) : undefined;

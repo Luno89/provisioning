@@ -3,15 +3,11 @@ import { mock } from 'vitest-mock-extended';
 import { type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { AppService } from './AppService.js';
-import type { BuilderService } from './BuilderService.js';
 import type { ClusterService } from './ClusterService.js';
-import type { InfrastructureService } from './InfrastructureService.js';
 import type { ClusterAccess } from './ClusterAccess.js';
-import type { Server as SocketServer } from 'socket.io';
 
 const at = 'then';
 const cluster: ClusterMetadata = { id: 'c1', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo' };
-const toldTo = (told: string[]): SocketServer => ({ to: (room: string) => ({ emit: (event: string) => { told.push(`${room} ${event}`); return true; } }) }) as unknown as SocketServer;
 const namespaceList = (names: string[]): string => JSON.stringify({ items: names.map((name) => ({ metadata: { name } })) });
 const claim = (name: string, namespace: string, size: string) => ({ kind: 'PersistentVolumeClaim', metadata: { name, namespace }, spec: { storageClassName: 'local-path', resources: { requests: { storage: size } } } });
 const app = (over: Partial<DeploymentMetadata> & Pick<DeploymentMetadata, 'id' | 'name'>): DeploymentMetadata => ({ clusterId: 'c1', strategy: 'helm', ownerId: 'bo', status: 'running', createdAt: at, ...over }) as DeploymentMetadata;
@@ -24,9 +20,8 @@ function setup(namespaces: string[] = []) {
   access.kubeconfigOf.mockResolvedValue('/tmp/kubeconfig');
   access.kubectl.mockResolvedValue(namespaceList(namespaces));
   Object.assign(clusters, { access });
-  const infra = mock<InfrastructureService>();
-  const apps = new AppService(db, infra, clusters, mock<BuilderService>());
-  return { db, clusters, infra, apps, access };
+  const apps = new AppService(db, clusters);
+  return { db, clusters, apps, access };
 }
 
 describe('AppService.getById', () => {
@@ -138,47 +133,3 @@ describe('reading an app on its cluster', () => {
   });
 });
 
-describe('updating an Odoo app\'s modules', () => {
-  const odoo = app({ id: 'd1', name: 'shop', appType: 'odoo', deploymentId: 'shop1a2b', namespace: 'shop-1a2b3c', webRepo: 'library/odoo', webTag: '18.0', dbRepo: 'library/postgres', dbTag: '16' });
-
-  it('builds the modules on the image the app records and applies them to the app\'s own stack, its disk left at the size the machine holds', async () => {
-    const { db, infra, apps, access } = setup();
-    access.kubectl.mockResolvedValue(JSON.stringify({ items: [claim('odoo-pg-pvc', 'shop-1a2b3c', '30Gi')] }));
-    const builder = mock<BuilderService>();
-    builder.buildCustomImage.mockResolvedValue('registry/shop:mods');
-    const updating = new AppService(db, infra, (apps as unknown as { clusters: ClusterService }).clusters, builder);
-    const applied = new Promise<unknown[]>((settle) => {
-      infra.deploy.mockImplementation(async (...args: unknown[]) => {
-        expect(access.kubectl).toHaveBeenLastCalledWith('c1', ['delete', 'configmap', '-n', 'shop-1a2b3c', '-l', 'koala.dev/web-named-from=route-before', '--ignore-not-found']);
-        settle(args);
-        return { stdout: '', logFile: '' };
-      });
-    });
-    await db.infrastructure.saveDeploymentInfo({ ...odoo, storage: { db: '10Gi' } });
-    const told: string[] = [];
-    await updating.updateModules('d1', ['sale'], 'bo', toldTo(told));
-    expect(told).toContain('user:bo deployment-updated');
-    const [stack, options] = await applied as [string, { env: Record<string, string> }];
-    expect(stack).toBe('app-desk-shop1a2b');
-    expect(options.env).toMatchObject({ DEPLOYMENT_ID: 'shop1a2b', APP_TYPE: 'odoo', DB_IMAGE_TAG: '16', STORAGE_DB: '30Gi' });
-    expect(builder.buildCustomImage).toHaveBeenCalledWith('library/odoo:18.0', ['sale'], 'odoo', expect.anything());
-  });
-
-  it('refuses an app recorded without its stack id, changing nothing', async () => {
-    const { db, infra, apps } = setup();
-    const { deploymentId: _stack, ...unrecorded } = odoo;
-    await db.infrastructure.saveDeploymentInfo(unrecorded as DeploymentMetadata);
-    await expect(apps.updateModules('d1', ['sale'], 'bo', toldTo([]))).rejects.toThrow('cannot be destroyed, resized or changed through Koala');
-    expect((await apps.getById('d1', 'bo'))?.status).toBe('running');
-    expect(infra.deploy).not.toHaveBeenCalled();
-  });
-
-  it('refuses an app that records no image to build its modules on, rather than guessing one', async () => {
-    const { db, infra, apps } = setup();
-    const { webTag: _tag, ...untagged } = odoo;
-    await db.infrastructure.saveDeploymentInfo(untagged as DeploymentMetadata);
-    await expect(apps.updateModules('d1', ['sale'], 'bo', toldTo([]))).rejects.toThrow('shop records no image to build its modules on');
-    expect((await apps.getById('d1', 'bo'))?.status).toBe('running');
-    expect(infra.deploy).not.toHaveBeenCalled();
-  });
-});

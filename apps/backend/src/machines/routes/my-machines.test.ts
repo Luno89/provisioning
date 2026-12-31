@@ -51,6 +51,7 @@ describe('/api/my-machines on root', () => {
     accounts.remove.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     const site = await routes();
     expect((await site.request('DELETE', '/api/my-machines/desk')).status).toBe(200);
+    expect(accounts.remove).toHaveBeenCalledWith('test-user', 'desk', expect.objectContaining({ address: expect.any(String) as string }));
     expect((await site.request('DELETE', '/api/my-machines/nope')).status).toBe(404);
   });
 });

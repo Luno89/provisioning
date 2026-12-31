@@ -1,7 +1,73 @@
 {
-  "lockfile": "c5913909c9b654536f9bd50b51d3cab252d2392324cc2eca4381448f699c19c4",
-  "commit": "39f117bce9a176c219c8cba9762d4ea55b51b004",
-  "at": "2026-12-28T03:56:26.747Z",
-  "due": [],
-  "waiting": []
+  "lockfile": "d6bf6c5f8a18e92ca800517f5a8fc38314a3c5a0763c7ab51fb4d02c4f46f71b",
+  "commit": "0cae6a93d2cd5ca684adc2114dfb2e42b78769b4",
+  "at": "2026-12-31T05:00:15.853Z",
+  "due": [
+    {
+      "vulnerability": {
+        "id": "GHSA-rx28-c24h-x234",
+        "name": "ws",
+        "version": "8.23.1",
+        "fixed": [
+          "5.2.9",
+          "6.2.8",
+          "7.5.15",
+          "8.23.2"
+        ]
+      },
+      "fix": "8.23.2",
+      "publishedAt": "2026-12-09T20:45:29.909Z",
+      "takeOn": "2026-12-23"
+    },
+    {
+      "vulnerability": {
+        "id": "GHSA-w7p6-25gg-jppr",
+        "name": "ws",
+        "version": "8.23.1",
+        "fixed": [
+          "5.2.9",
+          "6.2.8",
+          "7.5.15",
+          "8.23.2"
+        ]
+      },
+      "fix": "8.23.2",
+      "publishedAt": "2026-12-09T20:45:29.909Z",
+      "takeOn": "2026-12-23"
+    }
+  ],
+  "waiting": [
+    {
+      "vulnerability": {
+        "id": "GHSA-25qv-j4h4-x525",
+        "name": "ws",
+        "version": "8.23.1",
+        "fixed": [
+          "5.2.10",
+          "6.2.9",
+          "7.5.16",
+          "8.23.4"
+        ]
+      },
+      "fix": "8.23.4",
+      "publishedAt": "2026-12-18T17:26:21.695Z",
+      "takeOn": "2027-01-01"
+    },
+    {
+      "vulnerability": {
+        "id": "GHSA-8862-65x6-997w",
+        "name": "ws",
+        "version": "8.23.1",
+        "fixed": [
+          "5.2.10",
+          "6.2.9",
+          "7.5.16",
+          "8.23.4"
+        ]
+      },
+      "fix": "8.23.4",
+      "publishedAt": "2026-12-18T17:26:21.695Z",
+      "takeOn": "2027-01-01"
+    }
+  ]
 }

@@ -35,7 +35,7 @@ const consistentRecords = (paths: readonly string[]): StoredFileRecord[] => {
 
 describe('the constants stored files are kept by', () => {
   it('keeps every kind of place files can belong to, and the bucket, folder type and timings', () => {
-    expect(STORED_SCOPE_KINDS).toEqual(['project', 'person', 'conversation', 'run']);
+    expect(STORED_SCOPE_KINDS).toEqual(['project', 'person', 'conversation', 'run', 'design', 'gifs']);
     expect(STORED_FILES_BUCKET).toBe('koala');
     expect(FOLDER_TYPE).toBe('inode/directory');
     expect(TOUCH_EVERY_MS).toBe(30_000);

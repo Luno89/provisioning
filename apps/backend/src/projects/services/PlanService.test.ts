@@ -114,10 +114,10 @@ describe('approving a plan', () => {
     const { db, adopter, settled, service } = setUp();
     await db.projects.savePlanProposal(proposal());
     adopter.adoptPlan.mockResolvedValueOnce(undefined);
-    expect(await service.approve('ann', 'p1')).toEqual({ ok: false, status: 503, error: 'Temporal is not reachable, so the plan could not be built. It is still waiting for approval.' });
+    expect(await service.approve('ann', 'p1')).toEqual({ ok: false, status: 503, error: 'Temporal is not reachable, so the plan could not be built. It is still waiting for approval.', why: 'Temporal is not reachable' });
     expect((await db.projects.getPlanProposal('ann', 'p1'))?.status).toBe('proposed');
     adopter.adoptPlan.mockRejectedValueOnce(new Error('no worker'));
-    expect(await service.approve('ann', 'p1')).toEqual({ ok: false, status: 503, error: 'The plan could not be built: no worker. It is still waiting for approval.' });
+    expect(await service.approve('ann', 'p1')).toEqual({ ok: false, status: 503, error: 'The plan could not be built: no worker. It is still waiting for approval.', why: 'no worker' });
     expect((await db.projects.getPlanProposal('ann', 'p1'))?.status).toBe('proposed');
     expect(settled).toEqual([]);
   });

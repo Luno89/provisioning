@@ -23,7 +23,7 @@ import { RootClient } from '../instances/services/RootClient.js';
 import { InstanceReach } from '../instances/services/InstanceReach.js';
 import { oidcProviderRouter } from '../instances/routes/oidc-provider.js';
 import { generateIdentityKey, identityKeysFrom } from '../instances/lib/identity-token.js';
-import { unwatchedMachineTokens } from '../instances/testing/registration-code.js';
+import { unwatchedMachineTokens, unwatchedSignIns } from '../instances/testing/registration-code.js';
 import { TEST_DATA_KEY } from '../platform/lib/test-database.js';
 
 const CHART = 'the chart root released';
@@ -59,7 +59,7 @@ async function rootServing(given?: string, newData?: number, chart: string | Buf
     },
   });
   settings.rootUrl = harness.url('');
-  held.provider = new RootProvider({ issuer: harness.url('/oidc'), signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'self-upgrade-provider-cookies', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(harness.url('')), dataKey: createHash('sha256').update('self-upgrade-provider-data').digest('hex'), machineTokens: unwatchedMachineTokens }, harness.db);
+  held.provider = new RootProvider({ issuer: harness.url('/oidc'), signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'self-upgrade-provider-cookies', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(harness.url('')), dataKey: createHash('sha256').update('self-upgrade-provider-data').digest('hex'), machineTokens: unwatchedMachineTokens, signIns: unwatchedSignIns }, harness.db);
   held.oidc = oidcProviderRouter({ provider: held.provider, auth: { sessionHandle: (_req, _res, next) => next(), sessionOf: async () => undefined, endSession: async () => undefined, clearSession: () => undefined }, interactions: Router() });
   const joined = await koalaPlacedAndUp(service!, harness.db, TEST_USER.id, { id: 'box', name: 'box', meshIp: '100.64.0.9' }, 'luno');
   const clientKey = generateIdentityKey();

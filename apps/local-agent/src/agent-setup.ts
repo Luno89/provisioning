@@ -32,7 +32,12 @@ async function wanted(agent: FoundAgent, choice: AdapterChoice, io: SetupIo, ask
 }
 
 export async function setUpAgents(choice: AdapterChoice, deps: SetupDeps, io: SetupIo): Promise<FoundAgent[]> {
+  const refused = await deps.discovery.refused();
   const first = await discoverAgents(deps.discovery, NO_AGENT_SETTINGS);
+  if (refused) {
+    io.fail(`Koala runs no coding agent here: ${refused}`);
+    return first.agents;
+  }
   const asking = { possible: true };
   const installed: string[] = [];
   const declined: FoundAgent[] = [];
@@ -51,7 +56,7 @@ export async function setUpAgents(choice: AdapterChoice, deps: SetupDeps, io: Se
       else io.fail(`${agent.adapter} was not installed: ${outcome.output}`);
     }
   }
-  if (declined.length) io.note(`Install ${declined.map((agent) => agent.title).join(', ')} later with Install adapter on My Machines.`);
+  if (declined.length) io.note(`Install ${declined.map((agent) => agent.title).join(', ')} later with Install adapter on Machines.`);
   if (!installed.length) return first.agents;
 
   const after = await discoverAgents(deps.discovery, NO_AGENT_SETTINGS);

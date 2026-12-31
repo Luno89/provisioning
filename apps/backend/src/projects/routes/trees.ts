@@ -1,11 +1,9 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, type Database, fieldsOf, ownedBy, principalFrom } from '../../platform/index.js';
+import { asyncRoute, type Database, fieldsOf, ownedBy, principalFrom, PROJECT_ASKS } from '../../platform/index.js';
 import { groveSeenBy } from '../lib/grove-view.js';
-import { reachIn } from './grove-reach.js';
-import { v4 as uuidv4 } from 'uuid';
-import { resolveTreeType, versionForNewTree } from '../lib/tree-types.js';
+import { idOf, reachIn, userOf } from './grove-reach.js';
 import { normaliseTreeInput } from '../lib/trees.js';
-import type { Tree } from '../lib/trees.js';
+import { readyTree } from '../services/tree-making.js';
 import type { TreeWorkspaces } from '../../engine-host/sandboxes/tree-workspaces.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
 import type { GroveRunService } from '../services/GroveRunService.js';
@@ -39,11 +37,6 @@ export interface TreePullRequest {
   merged: boolean;
 }
 
-const idOf = (req: Request): string => String(req.params.id ?? '');
-
-const userOf = (req: Request): { id: string; email: string } =>
-  (req as unknown as { user: { id: string; email: string } }).user;
-
 export function treesRouter(deps: TreesRouterDeps): Router {
   const { db, workspaces, runs } = deps;
   const router = Router();
@@ -63,33 +56,15 @@ export function treesRouter(deps: TreesRouterDeps): Router {
     const userId = userOf(req).id;
     const input = normaliseTreeInput(fieldsOf(req.body));
     if (!input) return res.status(400).json({ error: 'name and type are required' });
+    const { asProject } = fieldsOf(req.body);
+    if (asProject !== undefined && typeof asProject !== 'boolean') return res.status(400).json({ error: 'asProject is true, false or left out' });
 
-    const typeSpec = await resolveTreeType(db.projects, userId, input.type);
-    if (!typeSpec) {
-      const available = await db.projects.getTreeTypes(userId);
-      return res.status(400).json({
-        error: `There is no project type "${input.type}".`,
-        available: available.map((t) => ({ id: t.id, label: t.label })),
-      });
-    }
-
-    const version = versionForNewTree(typeSpec, input.version);
-    if (!version.ok) return res.status(400).json({ error: version.error });
-
-    const now = new Date().toISOString();
-    const { version: _asked, ...rest } = input;
-    const tree: Tree = {
-      id: uuidv4(),
-      ownerId: userId,
-      ...rest,
-      ...(version.version ? { version: version.version } : {}),
-      projectIds: [],
-      createdAt: now,
-      updatedAt: now,
-    };
+    const ready = await readyTree(db.projects, userId, input);
+    if (!ready.ok) return res.status(400).json({ error: ready.error, ...(ready.available ? { available: ready.available } : {}) });
+    const { tree } = ready;
     await db.projects.saveTree(tree);
     try {
-      const homed = await deps.home.home(tree);
+      const homed = asProject ? await deps.home.home(tree, { project: true }) : await deps.home.home(tree);
       deps.changed?.(userId);
       res.status(201).json(homed);
     } catch (err) {
@@ -98,8 +73,22 @@ export function treesRouter(deps: TreesRouterDeps): Router {
     }
   }));
 
+  router.post('/:id/project', asyncRoute(async (req, res) => {
+    const userId = userOf(req).id;
+    const tree = (await ownedTrees(userId)).find((held) => held.id === idOf(req));
+    if (!tree) return res.status(404).json({ error: 'Tree not found' });
+    if (tree.projectIds?.length) return res.status(409).json({ error: `${tree.name} is already a project.` });
+    try {
+      const homed = await deps.home.home(tree, { project: true });
+      deps.changed?.(userId);
+      return res.json(homed);
+    } catch (err) {
+      return res.status(502).json({ error: `${tree.name} could not be made a project: ${(err as Error).message}` });
+    }
+  }));
+
   router.get('/:id/run', asyncRoute(async (req, res) => {
-    const reached = await reachIn(db.projects, req, { tree: idOf(req) }, 'see', 'Tree not found');
+    const reached = await reachIn(db.projects, req, { tree: idOf(req) }, PROJECT_ASKS.readBoard,'Tree not found');
     if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
     answered(res, await runs.status(reached.ownerId, idOf(req)));
   }));
@@ -112,12 +101,14 @@ export function treesRouter(deps: TreesRouterDeps): Router {
     answered(res, await deps.models.set(userOf(req).id, idOf(req), req.body));
   }));
 
-  const worked = (req: Request) => reachIn(db.projects, req, { tree: idOf(req) }, 'work', 'Tree not found');
+  const worked = (req: Request) => reachIn(db.projects, req, { tree: idOf(req) }, PROJECT_ASKS.workBoard,'Tree not found');
 
   router.put('/:id/order', asyncRoute(async (req, res) => {
     const reached = await worked(req);
     if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
-    answered(res, await deps.order.orderFeatures(reached.ownerId, idOf(req), fieldsOf(req.body).branchIds));
+    const outcome = await deps.order.orderFeatures(reached.ownerId, idOf(req), fieldsOf(req.body).branchIds);
+    if (outcome.ok) deps.changed?.(reached.ownerId);
+    answered(res, outcome);
   }));
 
   const runAction = (act: 'run' | 'stop') => asyncRoute(async (req, res) => {
@@ -147,7 +138,7 @@ export function treesRouter(deps: TreesRouterDeps): Router {
   router.put('/:id/workspace-file', asyncRoute(async (req, res) => {
     if (!deps.workspaceFile) return res.status(503).json({ error: 'This server cannot save a tree\'s workspace file' });
     const body = (req.body ?? {}) as { file?: unknown; said?: unknown };
-    const said = typeof body.said === 'string' && body.said.trim() ? body.said.trim() : 'edited in the Studio';
+    const said = typeof body.said === 'string' && body.said.trim() ? body.said.trim() : 'edited in the project\'s Settings';
     const saved = await deps.workspaceFile.save(userOf(req).id, idOf(req), body.file, said);
     if (!saved.ok) return res.status(saved.status).json({ error: saved.why });
     res.json({ ...saved.view, committed: saved.committed, ...(saved.build ? { build: saved.build } : {}) });

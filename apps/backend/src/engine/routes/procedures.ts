@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, fieldsOf } from '../../platform/index.js';
 import type { ProcedureService } from '../services/ProcedureService.js';
+import { refusedSave, savedAnswer, savedFrom, versionsRouter } from './definition-saves.js';
 
 export interface ProceduresRouterDeps {
   procedures: ProcedureService;
@@ -13,7 +14,9 @@ export function proceduresRouter(deps: ProceduresRouterDeps): Router {
   const router = Router();
 
   router.get('/', asyncRoute(async (req: Request, res: Response) => {
-    res.json(await deps.procedures.list(userOf(req).id));
+    const ownerId = userOf(req).id;
+    const [listed, deleted] = await Promise.all([deps.procedures.list(ownerId), deps.procedures.deleted(ownerId)]);
+    res.json({ ...listed, deleted });
   }));
 
   router.post('/check', asyncRoute(async (req: Request, res: Response) => {
@@ -30,16 +33,25 @@ export function proceduresRouter(deps: ProceduresRouterDeps): Router {
     res.json({ records: await deps.procedures.trackRecords(userOf(req).id, String(req.params.id)) });
   }));
 
+  router.use(versionsRouter({
+    kept: deps.procedures,
+    restore: (_req, { ownerId, id, version, how }) => deps.procedures.restore(ownerId, id, version, how),
+    noSuchVersion: 'There is no such version of that procedure',
+    doesNotHold: 'That version does not check clean today',
+  }));
+
   router.put('/:id/builder', asyncRoute(async (req: Request, res: Response) => {
-    const outcome = await deps.procedures.saveBuilderCode(userOf(req).id, String(req.params.id), fieldsOf(req.body).code);
-    if (!outcome.saved) return res.status(400).json({ error: 'The builder code does not make a procedure that checks clean', problems: outcome.problems });
-    return res.json({ procedure: outcome.procedure, problems: outcome.problems });
+    const ownerId = userOf(req).id;
+    const outcome = await deps.procedures.saveBuilderCode(ownerId, String(req.params.id), fieldsOf(req.body).code, savedFrom(req, ownerId));
+    if (!outcome.saved) return refusedSave(res, outcome, 'The builder code does not make a procedure that checks clean');
+    return savedAnswer(res, outcome);
   }));
 
   router.put('/:id', asyncRoute(async (req: Request, res: Response) => {
-    const outcome = await deps.procedures.save(userOf(req).id, String(req.params.id), req.body);
-    if (!outcome.saved) return res.status(400).json({ error: 'The procedure does not check clean', problems: outcome.problems });
-    return res.json({ procedure: outcome.procedure, problems: outcome.problems });
+    const ownerId = userOf(req).id;
+    const outcome = await deps.procedures.save(ownerId, String(req.params.id), req.body, savedFrom(req, ownerId));
+    if (!outcome.saved) return refusedSave(res, outcome, 'The procedure does not check clean');
+    return savedAnswer(res, outcome);
   }));
 
   router.delete('/:id', asyncRoute(async (req: Request, res: Response) => {

@@ -52,6 +52,28 @@ describe('the launcher at root', () => {
     expect(assign).not.toHaveBeenCalled()
   })
 
+  it('draws each thing shared as a card saying what it is, with Open as its main action and Leave beside it, under one heading it leaves out where its page already has it', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [shop], apps: [odoo] })
+    const { unmount } = renderLauncher()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Shared with you' })).toBeInTheDocument()
+    const tiles = within(screen.getByRole('group', { name: 'ann@example.com\'s Koala' })).getAllByRole('listitem')
+    expect(tiles.map((tile) => within(tile).getByTestId('shared-kind').textContent)).toEqual(['Project', 'App'])
+    for (const [tile, name] of [[tiles[0]!, 'Shop'], [tiles[1]!, 'Shop Odoo']] as const) {
+      const open = within(tile).getByRole('link', { name: `Open ${name}` })
+      expect(open.textContent).toBe('Open')
+      expect(open.className).toContain('bg-[var(--leaf-stem)]')
+      expect(within(tile).getByRole('button', { name: `Leave ${name}` }).textContent).toBe('Leave')
+    }
+    unmount()
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Launcher headed={false} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('link', { name: 'Open Shop' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Shared with you' })).toBeNull()
+  })
+
   it('goes straight to the one thing shared with someone landing with no Koala of their own, and never when only listing', async () => {
     vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [], apps: [odoo] })
     renderLauncher({ goStraight: true })
@@ -83,6 +105,12 @@ describe('the launcher at root', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Leave Shop Odoo' }))
     await vi.waitFor(() => expect(accountsApi.leaveShare).toHaveBeenLastCalledWith('inst-ann', { kind: 'app', id: 'odoo-1' }))
     expect(screen.queryByRole('button', { name: 'Leave Shop site' })).toBeNull()
+  })
+
+  it('tells the person that whoever shares a Koala with them sees when and from where they sign in to it', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [shop, garden], apps: [] })
+    renderLauncher()
+    expect(await screen.findByText('The owner of each Koala sees when, and from which device and address, you sign in to it. Each sign-in stays visible to them for a year, also after you leave.')).toBeInTheDocument()
   })
 
   it('shows nothing when nothing is shared with the person', async () => {

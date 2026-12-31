@@ -36,7 +36,7 @@ export function treeModelProblem(
 ): string | undefined {
   const agent = agents.find((entry) => entry.slug === slug);
   if (!agent) return `${slug} asks no model anything in this tree's work, so it has no model to choose`;
-  if (machineChoice(agent.endpointId)) return `${agent.name} always runs on its machine; change where it runs in the Studio`;
+  if (machineChoice(agent.endpointId)) return `${agent.name} always runs on its machine; change where it runs on Agents`;
   if (modelId === null) return undefined;
   const machine = machineChoice(modelId);
   if (machine) {

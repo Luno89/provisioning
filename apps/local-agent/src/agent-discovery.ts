@@ -1,9 +1,14 @@
-import { constants } from 'node:fs/promises';
+import { constants, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { nodeProcesses } from '@koala/engine-core/node-processes';
+import { confinementProblem, type ConfinementCheck } from './confinement-problem.js';
 import { present } from './file-present.js';
 import os from 'node:os';
 import path from 'node:path';
 import type { MachineAgent, MachineAgentState, ManualMachineAgent } from '@koala/engine-core';
-import type { AcpLaunch, AcpProbe } from './acp-session.js';
+import type { Named } from '@koala/engine-core/processes';
+import type { AcpLaunch, AcpProbe, AgentStart } from './acp-session.js';
+import { signInFolderProblem } from './agent-reach.js';
+import { reachSaid, type ReachSaid } from './home-reach.js';
 import type { PinnedAgentId } from './agent-pins.js';
 
 export interface AgentInstall {
@@ -73,7 +78,9 @@ export type ManualAgent = ManualMachineAgent;
 export interface DiscoveryDeps {
   which(command: string): Promise<string | undefined>;
   exists(place: string): Promise<boolean>;
-  probe(launch: AcpLaunch): Promise<AcpProbe>;
+  refused(): Promise<string | undefined>;
+  probe(launch: AcpLaunch, agent: string): Promise<AcpProbe>;
+  reach(hides: readonly string[]): ReachSaid;
 }
 
 const AGENT_ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -85,16 +92,23 @@ export function manualAgentsFrom(raw: unknown): ManualAgent[] {
     if (!candidate || typeof candidate.id !== 'string' || !AGENT_ID.test(candidate.id)) return [];
     if (typeof candidate.command !== 'string' || !candidate.command.trim()) return [];
     const args = Array.isArray(candidate.args) ? candidate.args.filter((arg): arg is string => typeof arg === 'string') : [];
-    return [{ id: candidate.id, ...(typeof candidate.title === 'string' && candidate.title.trim() ? { title: candidate.title.trim() } : {}), command: candidate.command.trim(), args }];
+    const signInFolder = typeof candidate.signInFolder === 'string' ? candidate.signInFolder.trim() : '';
+    return [{ id: candidate.id, ...(typeof candidate.title === 'string' && candidate.title.trim() ? { title: candidate.title.trim() } : {}), command: candidate.command.trim(), args, ...(signInFolder ? { signInFolder } : {}) }];
   });
 }
 
 export interface AgentSettings {
   manual: ManualAgent[];
   signIns: Record<string, string>;
+  hiddenFolders: string[];
 }
 
-export const NO_AGENT_SETTINGS: AgentSettings = { manual: [], signIns: {} };
+export const NO_AGENT_SETTINGS: AgentSettings = { manual: [], signIns: {}, hiddenFolders: [] };
+
+export const hidesOf = ({ manual, hiddenFolders }: AgentSettings, env: Named = process.env, home: string = os.homedir()): string[] => [
+  ...hiddenFolders,
+  ...manual.flatMap(({ id, signInFolder }) => (signInFolder && signInFolderProblem(id, signInFolder, env, home) === undefined ? [signInFolder] : [])),
+];
 
 const signInsFrom = (raw: unknown): Record<string, string> => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -102,9 +116,11 @@ const signInsFrom = (raw: unknown): Record<string, string> => {
 };
 
 export function agentSettingsOf(answer: unknown): AgentSettings {
-  const record = (answer ?? {}) as { error?: unknown; manual?: unknown; signIns?: unknown };
-  if (typeof record.error === 'string') throw new Error(`Koala could not say which agents were added to this machine by hand or how they sign in: ${record.error}`);
-  return { manual: manualAgentsFrom(record.manual), signIns: signInsFrom(record.signIns) };
+  const record = (answer ?? {}) as { error?: unknown; manual?: unknown; signIns?: unknown; hiddenFolders?: unknown };
+  if (typeof record.error === 'string') throw new Error(`Koala could not say which agents were added to this machine by hand, how they sign in or which folders are hidden: ${record.error}`);
+  const { hiddenFolders } = record;
+  if (!Array.isArray(hiddenFolders) || !hiddenFolders.every((folder) => typeof folder === 'string')) throw new Error('Koala did not say which folders of this machine are hidden');
+  return { manual: manualAgentsFrom(record.manual), signIns: signInsFrom(record.signIns), hiddenFolders };
 }
 
 export const expandHome = (command: string): string => (command === '~' || command.startsWith('~/') ? path.join(os.homedir(), command.slice(1)) : command);
@@ -121,10 +137,28 @@ export async function onPath(command: string, envPath: string | undefined = proc
   return undefined;
 }
 
-export const systemDeps = (cwd: string, probe: (launch: AcpLaunch, cwd: string) => Promise<AcpProbe>, searched: string | undefined): DiscoveryDeps => ({
+const textIfThere = async (file: string): Promise<string | undefined> => (await present(file) ? readFile(file, 'utf8') : undefined);
+
+export interface ThisComputer extends Omit<ConfinementCheck, 'read'> {
+  env: Named;
+}
+
+const thisComputer = (): ThisComputer => ({ platform: process.platform, home: os.homedir(), env: process.env, processes: nodeProcesses });
+
+export const systemDeps = (folder: string, probe: (launch: AcpLaunch, cwd: string, start: AgentStart) => Promise<AcpProbe>, searched: string | undefined, { env, ...computer }: ThisComputer = thisComputer()): DiscoveryDeps => ({
   which: (command) => onPath(command, searched),
   exists: (place) => present(expandHome(place)),
-  probe: (launch) => probe(launch, cwd),
+  refused: () => confinementProblem({ ...computer, read: textIfThere }),
+  probe: async (launch, agent) => {
+    await mkdir(folder, { recursive: true });
+    const empty = await mkdtemp(path.join(folder, '.koala-check-'));
+    try {
+      return await probe(launch, empty, { agent });
+    } finally {
+      await rm(empty, { recursive: true, force: true });
+    }
+  },
+  reach: (hides) => reachSaid({ home: computer.home, env, hides }),
 });
 
 interface Candidate {
@@ -153,15 +187,15 @@ async function manualCandidate(manual: ManualAgent, deps: DiscoveryDeps): Promis
   const title = manual.title ?? manual.id;
   const found = await deps.which(manual.command);
   if (!found) return { agent: { id: manual.id, title, state: 'not-answering', source: 'by-hand', command: manual.command, args: manual.args, reason: `${manual.command} is not on this machine` }, launches: [] };
-  return { agent: { id: manual.id, title, state: 'checking', source: 'by-hand', command: found, args: manual.args }, launches: [{ command: found, args: manual.args }] };
+  return { agent: { id: manual.id, title, state: 'checking', source: 'by-hand', command: found, args: manual.args }, launches: [{ command: found, args: manual.args, ...(manual.signInFolder ? { signInFolder: manual.signInFolder } : {}) }] };
 }
 
-async function confirm(candidate: Candidate, deps: DiscoveryDeps, signIn: string | undefined): Promise<{ agent: FoundAgent; launch?: AcpLaunch | undefined }> {
+async function confirm(candidate: Candidate, deps: DiscoveryDeps, signIn: string | undefined, hides: readonly string[]): Promise<{ agent: FoundAgent; launch?: AcpLaunch | undefined }> {
   let reason = '';
   for (const found of candidate.launches) {
-    const launch = signIn ? { ...found, signIn } : found;
+    const launch = { ...found, ...(signIn ? { signIn } : {}), hides };
     try {
-      const probed = await deps.probe(launch);
+      const probed = await deps.probe(launch, candidate.agent.id);
       return {
         agent: {
           ...candidate.agent,
@@ -192,6 +226,9 @@ export interface Discovered {
 export interface AgentsReport {
   agents: FoundAgent[];
   notSetUp?: string;
+  confined?: true;
+  reach?: ReachSaid;
+  refused?: string;
 }
 
 export async function reportAgents(
@@ -200,17 +237,20 @@ export async function reportAgents(
   notSetUp: () => Promise<string | undefined>,
   tell: (report: AgentsReport, launches: Record<string, AcpLaunch>) => void,
 ): Promise<Discovered> {
+  const refused = await deps.refused().catch((err: Error) => `Koala could not tell whether coding agents can run inside bubblewrap here: ${err.message}`);
+  const confinement = refused ? { refused } : { confined: true as const, reach: deps.reach(hidesOf(settings)) };
   try {
     const why = await notSetUp();
-    return await discoverAgents(deps, settings, (agents, launches) => tell({ agents, ...(why ? { notSetUp: why } : {}) }, launches));
+    return await discoverAgents({ ...deps, refused: async () => refused }, settings, (agents, launches) => tell({ agents, ...confinement, ...(why ? { notSetUp: why } : {}) }, launches));
   } catch (err) {
-    tell({ agents: [], notSetUp: `Koala could not look for the coding agents here: ${(err as Error).message}` }, {});
+    tell({ agents: [], ...confinement, notSetUp: `Koala could not look for the coding agents here: ${(err as Error).message}` }, {});
     return { agents: [], launches: {} };
   }
 }
 
 export async function discoverAgents(deps: DiscoveryDeps, settings: AgentSettings, report: (agents: FoundAgent[], launches: Record<string, AcpLaunch>) => void = () => {}): Promise<Discovered> {
   const { manual, signIns } = settings;
+  const hides = hidesOf(settings);
   const byHand = new Set(manual.map((entry) => entry.id));
   const candidates: Candidate[] = [];
   for (const known of KNOWN_AGENTS) {
@@ -220,12 +260,13 @@ export async function discoverAgents(deps: DiscoveryDeps, settings: AgentSetting
   }
   for (const entry of manual) candidates.push(await manualCandidate(entry, deps));
 
-  const agents = candidates.map((candidate) => candidate.agent);
+  const refused = await deps.refused();
+  const agents = candidates.map(({ agent }): FoundAgent => (refused && agent.state === 'checking' ? { ...agent, state: 'refused', reason: refused } : agent));
   const launches: Record<string, AcpLaunch> = {};
   report([...agents], { ...launches });
   await Promise.all(candidates.map(async (candidate, index) => {
-    if (candidate.agent.state !== 'checking') return;
-    const settled = await confirm(candidate, deps, signIns[candidate.agent.id]);
+    if (agents[index]?.state !== 'checking') return;
+    const settled = await confirm(candidate, deps, signIns[candidate.agent.id], hides);
     agents[index] = settled.agent;
     if (settled.launch) launches[candidate.agent.id] = settled.launch;
     report([...agents], { ...launches });

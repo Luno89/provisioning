@@ -10,6 +10,7 @@ export {
   type ListSetting,
   type GroupSetting,
 } from './settings-schema.js';
+export { REPLY_CEILING, QUIET_MINUTES, RUN_LIMITS } from './number-ranges.js';
 export {
   NODE_CATEGORIES,
   GROUP_KIND,
@@ -57,6 +58,7 @@ export {
 } from './groups.js';
 export { fillTemplate, MissingValue } from './template.js';
 export { checkProcedure, procedureErrors, type ProcedureProblem, type CheckOptions } from './validate.js';
+export { drawingOf, withoutWording, type ProcedureDrawing } from './drawing.js';
 export { requiredGrants, missingGrants, stepNeeds, stepNeedsFrom, type RequiredGrant } from './required.js';
 export { handledSteps, handledTools, describeHandles, describeHandledSteps, type HandledStep, type HandledTools } from './handled.js';
 export { agentsHandedTo, callsModel, outlineProcedure, describeOutline, type ProcedureOutline } from './outline.js';
@@ -129,4 +131,5 @@ export { agentLoop, type AgentLoopShape } from './seeds/procedures.js';
 export { BUILT_IN_PROCEDURES, TOOL_ROUNDS_V2, INTERACTIVE_CHAT_V4, PLANNING_V2, RESEARCH_V2, SINGLE_SHOT_V2, DO_ONE_TASK_V2, DELIVERY_V2 } from './seeds/procedures.js';
 export { readProcedure, readAndCheckProcedure, formatProcedureProblems, describeProcedureFormat, EXAMPLE_PROCEDURE, type ParsedProcedure } from './source.js';
 export * from './machine-choice.js';
+export { definitionText, whatChanged, type DefinitionSort } from './what-changed.js';
 export { CANARY_PREFIX, canaryFor, canaryKey, canaryLine } from './canary.js';

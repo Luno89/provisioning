@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { decodeJwt } from 'jose';
 import { ignore } from '@koala/engine-core/failures';
 import type { AccessRevocations, BrowserSessions, Database, DependencyReporter, InstanceClient, LocalAgentDeviceMetadata, Off, PlatformKeys, RoleConfig, SecretKey } from '../../platform/index.js';
+import type { SignInsSeen } from '../../accounts/index.js';
 import { ODOO_PROJECT_APP } from '../../releases/index.js';
 import { namespaceOf, tellDeploymentChanged, type AppApi } from '../../infrastructure/index.js';
 import { APP_APIS, type AppHttp } from '../services/app-apis.js';
@@ -26,7 +27,7 @@ const currentOf = (key: PlatformKeys['session']): string => (typeof key === 'str
 
 const saidOnSignIn = (message: string): void => { console.warn(`[sign-in] ${message}`); };
 
-export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; keys: Pick<PlatformKeys, 'session' | 'data'>; db: Database; proxied: boolean; reach: InstanceReach; webKeys: IdentityKeyPair; machineTokens: MachineTokens }): RootProvider | undefined {
+export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; keys: Pick<PlatformKeys, 'session' | 'data'>; db: Database; proxied: boolean; reach: InstanceReach; webKeys: IdentityKeyPair; machineTokens: MachineTokens; signIns: SignInsSeen }): RootProvider | undefined {
   if (deps.role.role !== 'root' || !deps.role.signing) return undefined;
   return new RootProvider({
     issuer: rootIssuerOf(deps.publicUrl),
@@ -39,6 +40,7 @@ export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; key
     web: { publicUrl: deps.publicUrl, key: publicJwkOf(deps.webKeys) },
     dataKey: deps.keys.data,
     machineTokens: deps.machineTokens,
+    signIns: deps.signIns,
   }, deps.db);
 }
 
@@ -173,7 +175,7 @@ export interface SignInFollows {
   deployments: Pick<Database['infrastructure'], 'getDeployments'>;
   signIn: Pick<AppSignIn, 'recordApplied'> | undefined;
   releases: { signInAgain(ownerId: string, projectId: string): Promise<{ started: true } | { waiting: string }> };
-  configs: { syncConfig(deploymentId: string): Promise<unknown> };
+  configs: { syncConfig(deploymentId: string): Promise<unknown>; syncSignIn(deploymentId: string): Promise<unknown> };
 }
 
 export class SignInFollowing {
@@ -183,7 +185,7 @@ export class SignInFollowing {
     this.follows = follows;
   }
 
-  readonly changed = async (deploymentId: string): Promise<void> => {
+  readonly changed = async (deploymentId: string, why: 'changed' | 'asked'): Promise<void> => {
     const follows = this.follows;
     if (!follows) throw new Error('sign-in cannot follow an app\'s address before Koala has finished starting');
     const dep = (await follows.deployments.getDeployments()).find((entry) => entry.id === deploymentId);
@@ -200,6 +202,6 @@ export class SignInFollowing {
       if ('waiting' in outcome) await signIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
       return;
     }
-    await follows.configs.syncConfig(deploymentId);
+    await (why === 'asked' ? follows.configs.syncConfig(deploymentId) : follows.configs.syncSignIn(deploymentId));
   };
 }

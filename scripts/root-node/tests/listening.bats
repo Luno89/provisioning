@@ -44,3 +44,44 @@ setup() {
   run cat "$BATS_TEST_TMPDIR/asked"
   assert_output 'ss -ltnH ( sport = :27017 )'
 }
+
+listens() {
+  LISTENS="$1"
+  ss() { printf '%s\n' "$LISTENS"; }
+  programs_in() { echo python3; }
+  passing_from() { echo 32768; }
+}
+
+@test "every port Koala opens on root is expected, wherever its program runs" {
+  local port said=""
+  for port in $PUBLIC_PORTS $MESH_PORTS $PRIVATE_PORTS $OWN_PORTS; do said="${said}tcp LISTEN 0 128 *:${port} *:* cgroup:/system.slice/x.service"$'\n'; done
+  listens "$said"
+  run unexpected_listeners
+  assert_success
+  assert_output ''
+}
+
+@test "a port Koala does not open is named with what holds it" {
+  listens $'tcp LISTEN 0 128 0.0.0.0:4444 0.0.0.0:* cgroup:/user.slice/user-1000.slice/session-3.scope\ntcp LISTEN 0 128 [::]:6443 [::]:* cgroup:/system.slice/k3s.service\nudp UNCONN 0 0 0.0.0.0:8472 0.0.0.0:* cgroup:/system.slice/docker-0123456789abcdef.scope\ntcp LISTEN 0 128 0.0.0.0:9100 0.0.0.0:* cgroup:/kubepods.slice/kubepods-pod1.slice/cri-1.scope\ntcp LISTEN 0 128 127.0.0.53%lo:53 0.0.0.0:*'
+  run unexpected_listeners
+  assert_success
+  assert_output $'listen\ttcp 0.0.0.0:4444 by a session of user 1000\tlistening\tpython3
+listen\ttcp [::]:6443 by k3s.service\tlistening\tpython3
+listen\tudp 0.0.0.0:8472 by a container\tlistening\tpython3
+listen\ttcp 0.0.0.0:9100 by a pod of root\'s cluster\tlistening\tpython3
+listen\ttcp 127.0.0.53%lo:53 by the system\tlistening\t'
+}
+
+@test "a passing port on loopback or the mesh is known by what holds it, and one anywhere else by its number" {
+  listens $'tcp LISTEN 0 128 127.0.0.1:40123 0.0.0.0:* cgroup:/system.slice/containerd.service\ntcp LISTEN 0 128 100.64.0.1:51234 0.0.0.0:* cgroup:/system.slice/tailscaled.service\ntcp LISTEN 0 128 0.0.0.0:40124 0.0.0.0:* cgroup:/system.slice/x.service\nudp UNCONN 0 0 0.0.0.0:41641 0.0.0.0:* cgroup:/system.slice/tailscaled.service'
+  run unexpected_listeners
+  assert_output $'listen\ttcp 127.0.0.1 on a passing port by containerd.service\tlistening\tpython3
+listen\ttcp 100.64.0.1 on a passing port by tailscaled.service\tlistening\tpython3
+listen\ttcp 0.0.0.0:40124 by x.service\tlistening\tpython3'
+}
+
+@test "sockets that cannot be read are never read as none" {
+  ss() { echo 'no netlink' >&2; return 1; }
+  run unexpected_listeners
+  assert_failure
+}

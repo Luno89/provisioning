@@ -137,8 +137,8 @@ export class EndpointProviders {
   private async addressOf(userId: string, provider: SelfHostedProvider, request: ConnectRequest): Promise<SelfHostedAddress | Refusal> {
     if (request.machineId) {
       const machine = (await this.db.machines.getLocalAgentDevices()).find((m) => m.id === request.machineId && m.ownerId === userId);
-      if (!machine) return { status: 400, error: `That machine is not one of yours. Pick one under My Machines, or type ${provider.label}'s address.` };
-      if (!machine.meshIp) return { status: 400, error: `${machine.name} has no mesh address yet. Wait until it shows as joined under My Machines, or type ${provider.label}'s address.` };
+      if (!machine) return { status: 400, error: `That machine is not one of yours. Pick one under Machines, or type ${provider.label}'s address.` };
+      if (!machine.meshIp) return { status: 400, error: `${machine.name} has no mesh address yet. Wait until it shows as joined under Machines, or type ${provider.label}'s address.` };
       return { meshIp: machine.meshIp, port: request.port };
     }
     if (request.baseUrl) return { typed: request.baseUrl };

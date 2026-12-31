@@ -26,7 +26,7 @@ export default function DependencyExplorer() {
       title="Tools"
       groups={toolbox.groups}
       selected={name ? { item: dependencyItem(name) } : undefined}
-      path={[{ label: 'Tools', link: { to: '/studio/tools' } }, { label: DEPENDENCIES_GROUP, link: { to: '/studio/dependencies' } }, ...(name ? [{ label: name }] : [])]}
+      path={[{ label: 'Tools', link: { to: '/agents/tools' } }, { label: DEPENDENCIES_GROUP, link: { to: '/agents/dependencies' } }, ...(name ? [{ label: name }] : [])]}
       onNew={(fresh) => setAdding(fresh)}
       newPlaceholder="New workspace dependency's name, then Enter"
       loading={toolbox.loading}
@@ -50,7 +50,7 @@ export default function DependencyExplorer() {
 function Landing() {
   return (
     <div className="max-w-3xl space-y-3 pt-4 text-sm text-slate-400">
-      <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Package size={20} className="text-[var(--leaf)]" /> {DEPENDENCIES_GROUP}</h1>
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Package size={20} className="text-[var(--leaf)]" /> {DEPENDENCIES_GROUP}</h2>
       <p>{DEPENDENCIES_SAY} Each is installed once per image, with what it needs first, and every build checks it put in what it said it would.</p>
       <p>The built-in ones cover what Koala's own tools, servers and steps need. Add your own with the name box above when a tool or server of yours needs something none of them installs; one that runs a script waits for your approval before a tree&apos;s workspace is built with it.</p>
     </div>
@@ -110,9 +110,9 @@ function Editor({ form: initial, view, fresh = false, onDone }: { form: Dependen
   const save = useSaveDependency((saved) => {
     setProblems([])
     onDone?.()
-    void navigate({ to: '/studio/dependencies/$name', params: { name: saved.name } })
+    void navigate({ to: '/agents/dependencies/$name', params: { name: saved.name } })
   })
-  const remove = useRemoveDependency(() => void navigate({ to: '/studio/dependencies' }))
+  const remove = useRemoveDependency(() => void navigate({ to: '/agents/dependencies' }))
   const set = <K extends keyof DependencyForm>(key: K, value: DependencyForm[K]) => setForm((current) => ({ ...current, [key]: value }))
   const failure = (err: unknown) => {
     const said = (err as { response?: { data?: { problems?: string[] } } }).response?.data?.problems

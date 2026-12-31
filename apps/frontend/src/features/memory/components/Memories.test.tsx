@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { MemoryItem } from '../types'
 import Memories from './Memories'
-import { useShellStore } from '../../platform'
+import { unsavedNow, useShellStore } from '../../platform'
 import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api', async () => {
@@ -140,6 +140,26 @@ describe('memories by model', () => {
     await userEvent.selectOptions(screen.getByLabelText('Model'), '')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(updateMemory).toHaveBeenCalledWith('m1', expect.objectContaining({ model: null })))
+  })
+})
+
+describe('a memory written and not saved', () => {
+  it('is named among what signing out would lose, new or edited, and no more once it is cancelled', async () => {
+    show()
+    await screen.findByText('Repo layout')
+    await userEvent.click(screen.getByRole('button', { name: /Add Memory/ }))
+    expect(unsavedNow()).toEqual([])
+    await userEvent.type(screen.getByPlaceholderText(/Detailed explanation/), 'Send arguments as an object.')
+    expect(unsavedNow()).toEqual(['a new memory'])
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(unsavedNow()).toEqual([])
+
+    await userEvent.click(screen.getAllByTitle('Edit memory')[0]!)
+    expect(unsavedNow()).toEqual([])
+    await userEvent.type(screen.getByDisplayValue('Quote arguments text'), ' Always.')
+    expect(unsavedNow()).toEqual(['Quote arguments'])
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(unsavedNow()).toEqual([])
   })
 })
 

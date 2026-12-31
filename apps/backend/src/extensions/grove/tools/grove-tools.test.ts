@@ -782,6 +782,39 @@ describe('choosing a tree\'s models from a conversation', () => {
   });
 });
 
+const readOnly = {
+  trees: { list: async () => trees, save: async () => {} },
+  branches: { list: async () => branches, save: async () => {} },
+  leaves: { list: async () => leaves, save: async () => {} },
+};
+
+describe('show_design', () => {
+  const shown = { title: 'Portal', options: [{ name: 'Green', pages: [{ name: 'Sign in', html: '<h1>Hi</h1>' }] }] };
+  const asked: unknown[] = [];
+  const showing = (parsed: Record<string, unknown>, from: Partial<typeof caller> & { conversationId?: string } = { conversationId: 'c1' }) => createGroveTools({
+    stores: {
+      ...readOnly,
+      designs: {
+        show: async (where, given) => {
+          asked.push([where, given]);
+          return given.title ? { ok: true, design: { id: 'd1', title: 'Portal', options: [{ id: 'o1', name: 'Green', versions: [{ number: 1 }, { number: 2 }] }] } as never } : { ok: false, error: 'give the design a title' };
+        },
+      },
+    },
+  })['show_design']!({ name: 'show_design', parsed, driver: undefined, caller: { ...caller, ...from } });
+
+  it('puts the options on a card in the room it was asked in, and says which design it is for the next version', async () => {
+    const outcome = await showing(shown);
+    expect(asked).toEqual([[{ ownerId: 'user-1', conversationId: 'c1' }, shown]]);
+    expect(outcome).toMatchObject({ ok: true, digest: 'showed the design “Portal”: Green' });
+    expect(outcome.content).toBe('The design “Portal” (design d1) is on a card in this room with Green (version 2). Someone here opens it and approves one option; do not build it before that. To change it, show it again with designId d1.');
+  });
+
+  it('says why nothing was shown', async () => {
+    expect(await showing({ ...shown, title: '' })).toMatchObject({ ok: false, digest: 'give the design a title. Nothing was shown.' });
+  });
+});
+
 describe('proposing changes to stories and features from their chats', () => {
   let plans: PlanProposal[] = [];
   const bound: Record<string, { treeId?: string; leafId?: string; branchId?: string }> = {
@@ -790,15 +823,14 @@ describe('proposing changes to stories and features from their chats', () => {
   };
   const changeTools = () => createGroveTools({
     stores: {
-      trees: { list: async () => trees, save: async () => {} },
-      branches: { list: async () => branches, save: async () => {} },
-      leaves: { list: async () => leaves, save: async () => {} },
+      ...readOnly,
       tasks: { list: async () => tasks },
       plans: {
         save: async (proposal) => { plans = [...plans.filter((entry) => entry.id !== proposal.id), proposal]; },
         list: async (_ownerId, conversationId) => plans.filter((entry) => !conversationId || entry.conversationId === conversationId),
       },
       binding: async (_ownerId, conversationId) => bound[conversationId],
+      projects: async () => [{ id: 'project-9', usesPoints }],
     },
     newId: () => `c${++nextId}`,
     now: () => '2026-01-01T00:00:00.000Z',
@@ -807,8 +839,11 @@ describe('proposing changes to stories and features from their chats', () => {
     changeTools()[name]!({ name, parsed, driver: undefined, caller: { ...caller, agentSlug: 'koala', conversationId } });
   const story = (id: string, status: LeafStatus): Leaf => ({ id, ownerId: 'user-1', branchId: 'branch-1', title: `Story ${id}`, body: 'a goal', status, createdAt: 'now', updatedAt: 'now' });
 
+  let usesPoints = false;
+
   beforeEach(() => {
     plans = [];
+    usesPoints = false;
     leaves = [story('leaf-a', 'running'), story('leaf-b', 'succeeded')];
   });
 
@@ -834,5 +869,25 @@ describe('proposing changes to stories and features from their chats', () => {
   it('cancels the story its chat is about, and needs a story when the chat is about none', async () => {
     expect((await say('propose_story_cancel', { why: 'not wanted' }, 'story-chat')).digest).toContain('Cancel “Story leaf-a”');
     expect((await say('propose_story_cancel', { why: 'not wanted' }, 'feature-chat')).digest).toContain('say which stories to cancel');
+  });
+
+  it('puts an estimate of stories on a card, replacing the one before it, only while the project uses points', async () => {
+    const estimate = { why: 'asked to estimate', leafIds: ['leaf-a', 'leaf-b'], points: [5, 2] };
+    expect((await say('propose_points', estimate, 'feature-chat')).digest).toBe('This project uses no points, so there is nothing to estimate. Say nothing of points unless the person asks for them.');
+    expect(plans).toEqual([]);
+    usesPoints = true;
+    const first = await say('propose_points', estimate, 'feature-chat');
+    expect(first).toMatchObject({ ok: true, digest: containing('Set the points of 2 stories') });
+    await say('propose_points', { ...estimate, points: [8, 2] }, 'feature-chat');
+    expect(plans.map((entry) => [entry.status, entry.change?.points?.[0]])).toEqual([['superseded', { leafId: 'leaf-a', points: 5 }], ['proposed', { leafId: 'leaf-a', points: 8 }]]);
+    expect((await say('propose_points', { ...estimate, points: [8] }, 'feature-chat')).digest).toContain('Nothing was proposed');
+    expect((await say('propose_points', { ...estimate, leafIds: ['nope', 'leaf-a'] }, 'feature-chat')).digest).toBe('no such story: nope');
+  });
+
+  it('tells the points of a tree it reads only while the project uses them', async () => {
+    leaves = [{ ...story('leaf-a', 'pending'), points: 5 }];
+    expect((await say('read_tree', {}, 'feature-chat')).content).not.toContain('point');
+    usesPoints = true;
+    expect((await say('read_tree', {}, 'feature-chat')).content).toContain('5 points');
   });
 });

@@ -1,7 +1,9 @@
 import { exceedsCeiling, type ToolContract, type ToolEffect, type ToolHandler, type ToolOutcome, type WithheldTool } from '@koala/engine-core';
+import { canonicalJson } from '@koala/engine-core/canonical';
 import type { McpTool } from '../../engine/index.js';
-import { contractFor } from '../../engine/lib/mcp-tools.js';
-import { offers, serverPath, serverState, servesProject, toolAnnotations, usable, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
+import { contractFor, qualify } from '../../engine/lib/mcp-tools.js';
+import { serverAsCopied, type CopiedServers } from '../../engine/lib/run-copy.js';
+import { offers, runsFingerprint, serverPath, serverState, servesProject, toolAnnotations, usable, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
 import { answersCollaborator } from '../../engine/lib/tool-access.js';
 import type { Principal } from '../../platform/index.js';
 import type { EnvironmentHandleRef, RunTicket } from '../temporal/contracts.js';
@@ -24,6 +26,7 @@ export interface ServerToolRequest {
   environment?: EnvironmentHandleRef | undefined;
   held: readonly string[];
   ceiling?: ToolEffect | undefined;
+  copied?: CopiedServers | undefined;
 }
 
 export interface OfferedServerTools {
@@ -64,9 +67,30 @@ function contractOf(server: McpServerRecord, tool: McpTool): ToolContract {
   };
 }
 
+function serverChangedWhy(server: McpServerRecord, copied: CopiedServers, held: readonly string[]): string | undefined {
+  if (!held.includes(server.name) && !copied.enabled.includes(server.name)) return 'it was switched on in this conversation after this run started; the next run has it';
+  const was = copied.servers.get(server.name);
+  if (!was) return 'it could not be used when this run started; the next run has it';
+  if (was.fingerprint !== runsFingerprint(server.runs)) return `how ${server.name} runs changed after this run started, so this run no longer calls it; the next run does`;
+  return undefined;
+}
+
+const takenBy = (tool: McpTool): string => canonicalJson(tool.inputSchema ?? { type: 'object', properties: {} });
+
+function toolChangedWhy(server: McpServerRecord, tool: McpTool, now: McpTool): string | undefined {
+  if (!offers(server, tool.name)) return `it was taken off what ${server.name} offers after this run started`;
+  if (takenBy(tool) !== takenBy(now)) return 'what it takes changed after this run started; the next run is told the new way';
+  return undefined;
+}
+
+const strictness = (contract: ToolContract): number => (contract.effect === 'read' ? 0 : contract.destructive ? 2 : 1);
+
+const asStrictAs = (told: ToolContract, now: ToolContract): ToolContract =>
+  (strictness(now) > strictness(told) ? { ...told, effect: now.effect, destructive: now.destructive } : told);
+
 export function createServerTools(deps: ServerToolDeps): ServerTools {
   return {
-    async forRun({ principal, ticket, environment, held, ceiling }) {
+    async forRun({ principal, ticket, environment, held, ceiling, copied }) {
       const onlyProject = answersCollaborator(principal, ticket.ownerId) ? ticket.projectId : undefined;
       const enabled = ticket.conversationId ? await deps.enabled(ticket.ownerId, ticket.conversationId) : [];
       const wanted = [...new Set([...held, ...enabled])];
@@ -95,8 +119,25 @@ export function createServerTools(deps: ServerToolDeps): ServerTools {
           withheld.push({ name, why: 'it runs in a workspace, and this run has none' });
           continue;
         }
-        for (const tool of server.captured!.tools.filter((entry) => offers(server, entry.name))) {
-          const contract = contractOf(server, tool);
+        const sinceStart = copied && serverChangedWhy(server, copied, held);
+        if (sinceStart) {
+          withheld.push({ name, why: sinceStart });
+          continue;
+        }
+        const was = copied?.servers.get(name);
+        const told = was ? serverAsCopied(server, was) : server;
+        for (const tool of told.captured!.tools.filter((entry) => offers(told, entry.name))) {
+          const now = server.captured!.tools.find((entry) => entry.name === tool.name);
+          if (!now) {
+            withheld.push({ name: qualify(name, tool.name), why: `${name} no longer serves it` });
+            continue;
+          }
+          const changed = toolChangedWhy(server, tool, now);
+          if (changed) {
+            withheld.push({ name: qualify(name, tool.name), why: changed });
+            continue;
+          }
+          const contract = asStrictAs(contractOf(told, tool), contractOf(server, now));
           if (exceedsCeiling(contract, ceiling)) {
             withheld.push({ name: contract.name, why: 'this agent may not do what that tool does' });
             continue;

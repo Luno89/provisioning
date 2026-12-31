@@ -1,4 +1,6 @@
-import type { HeldOnProject } from '../routes/people.js';
+import type { HeldOnProject, ProjectPeopleRouterDeps } from '../routes/people.js';
+
+export const NOBODY_HERE: ProjectPeopleRouterDeps['presence'] = { here: () => new Set() };
 
 export interface HeardOnProject {
   held: HeldOnProject;

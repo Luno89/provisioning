@@ -17,6 +17,20 @@ export function registriesYamlForVm(host: string): string {
   ])].join('\n');
 }
 
+export function dockerDaemonForVm(host: string): { 'registry-mirrors': string[]; 'insecure-registries': string[] } {
+  return {
+    'registry-mirrors': IMAGE_CACHES.filter((cache) => cache.registry === 'docker.io').map((cache) => `http://${host}:${cache.port}`),
+    'insecure-registries': IMAGE_CACHES.map((cache) => `${host}:${cache.port}`),
+  };
+}
+
+export function cachedImageForVm(image: string, host: string): string {
+  const [registry = '', ...path] = image.split('/');
+  const cache = IMAGE_CACHES.find((each) => each.registry === registry);
+  if (!cache) throw new Error(`no image cache on this computer holds ${registry}, which ${image} comes from`);
+  return [`${host}:${cache.port}`, ...path].join('/');
+}
+
 if (process.argv[1] && process.argv[1].endsWith('image-cache.ts') && process.argv[2] === 'ensure') {
   void ensureCaches().catch((err: unknown) => { console.error(err); process.exitCode = 1; });
 }

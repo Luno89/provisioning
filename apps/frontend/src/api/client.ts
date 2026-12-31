@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { CanceledError, type InternalAxiosRequestConfig } from 'axios'
 
 declare global {
   interface ImportMetaEnv {
@@ -37,6 +37,48 @@ export const api = axios.create({
   withCredentials: true,
 })
 
+export interface HeldReads {
+  askAgain: () => void
+  drop: () => void
+}
+
+let reads = new AbortController()
+let askedAgain: Promise<boolean> | undefined
+const outcomes = new WeakMap<object, Promise<boolean>>()
+
+const sent = (config: InternalAxiosRequestConfig): InternalAxiosRequestConfig => {
+  config.signal = reads.signal
+  return config
+}
+
+api.interceptors.request.use((config) => {
+  if (config.method !== 'get') return config
+  if (!askedAgain) return sent(config)
+  return askedAgain.then((again) => {
+    if (again) return sent(config)
+    throw new CanceledError(undefined, config)
+  })
+})
+
+api.interceptors.response.use(undefined, async (err: unknown) => {
+  const dropped = axios.isCancel(err) ? (err as CanceledError<unknown>).config : undefined
+  if (dropped?.signal && await outcomes.get(dropped.signal)) return api.request(dropped)
+  throw err
+})
+
+export function holdReads(): HeldReads {
+  let decide: (again: boolean) => void = () => undefined
+  askedAgain = new Promise((resolve) => { decide = resolve })
+  outcomes.set(reads.signal, askedAgain)
+  reads.abort()
+  reads = new AbortController()
+  const over = (again: boolean) => () => {
+    askedAgain = undefined
+    decide(again)
+  }
+  return { askAgain: over(true), drop: over(false) }
+}
+
 export const site = axios.create({
   baseURL: SITE_BASE,
   withCredentials: true,
@@ -62,4 +104,9 @@ export const errorMessage = (err: unknown): string => {
   if (said !== undefined) return errorId ? `${said} (error id ${errorId})` : said
   return (err as { message?: string } | undefined)?.message ?? 'Something went wrong.'
 }
+
+export const everythingWrong = (err: unknown): string[] => [
+  errorMessage(err),
+  ...((err as { response?: { data?: { problems?: string[] } } } | undefined)?.response?.data?.problems ?? []),
+]
 

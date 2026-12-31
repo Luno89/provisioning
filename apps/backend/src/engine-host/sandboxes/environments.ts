@@ -28,6 +28,7 @@ import type { ImageBuilder } from './image-builder.js';
 import type { EnvironmentDriver, EnvironmentSpec } from '@koala/engine-core';
 import type { EnvironmentHandleRef, RunEnvironment, RunPlace } from '../temporal/contracts.js';
 import type { AgentRegistry } from '../registries/registry.js';
+import { registryFor } from '../registries/run-registry.js';
 import { composeWithBases } from '../../extensions/workspace-bases.js';
 import type { McpServerRecord, ComposedWorkspace } from '../../engine/index.js';
 import { readWorkspaceFile, type WorkspaceFile, pendingChanges } from '../../engine/lib/workspace-file.js';
@@ -208,7 +209,7 @@ export function createEnvironmentResolver(options: EnvironmentResolverOptions): 
   const specFor = async (ticket: RunPlace): Promise<
     { agent: AgentDefinition; spec: EnvironmentSpec; workspace: boolean } | undefined
   > => {
-    const agent = await options.registry.agent(ticket.ownerId, ticket.agentSlug);
+    const agent = await (await registryFor(options.registry, ticket)).agent(ticket.ownerId, ticket.agentSlug);
     if (!agent) return undefined;
     return { agent, spec: environmentFor(agent), workspace: needsWorkspace(agent) };
   };

@@ -2,12 +2,12 @@
 import { DependencyDownError, QUEUES, isOff, reachingMemoryIndex, saidFailures } from './platform/index.js';
 import { dependencyFetch } from '@koala/engine-core/http';
 import { accountDefaultOf, OwnersMachines } from './machines/index.js';
-import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl } from './engine/index.js';
+import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl, runCopiesFor } from './engine/index.js';
 import { indexerFrom, indexingFrom, indexOnRecovery, indexPendingMemories, searcherFrom } from './memory/index.js';
 import { startOnceQuiet } from './engine-host/grove-launcher.js';
 import { SHIPPED_DEPENDENCIES } from './extensions/workspace-dependencies.js';
 import path from 'path';
-import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHomeService, webhookUrlAt, ProjectPeopleAtRoot, type GroveRunLauncher } from './projects/index.js';
+import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHome, webhookUrlAt, ProjectPeopleAtRoot, designBookFor, type GroveRunLauncher } from './projects/index.js';
 import { cancelIfRunning, createDatabase, createWorkerLogger, temporalTlsProblem, principalOf, claimSettingsFrom, getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, carryingTrace, telemetrySettings, AccessRevocations, BrowserSessions, publicAddressProblem, encryptValue, engineWorkerSettingsFrom, connectTemporalAs, keepPayloadsIn, SettingsError, type Database, type EngineWorkerSettings, type DependencyStates } from './platform/index.js';
 import { rootSignInFor, workerAppSignIn } from './instances/wiring/sign-in.js';
 import { createWorkspaceRepoResolver, treeOfWorkspace } from './engine-host/sandboxes/workspace-repos.js';
@@ -17,7 +17,7 @@ import { dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 import { createPlanAdoption } from './engine-host/plan-adoption.js';
-import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, reportHuggingFaceTo, visibleAppSpecs, resolveBindings, serveHealth } from './infrastructure/index.js';
+import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, ClusterService, clusterAccessFrom, ownClusterAnswers, reportHuggingFaceTo, visibleAppSpecs, resolveBindings, serveHealth } from './infrastructure/index.js';
 import { createModelService, createToolCallParsers } from './models/wiring/model-wiring.js';
 import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects } from './activities/RemoveAccountActivities.js';
 import { createProjectRemovalActivities, type AppTeardown } from './activities/RemoveProjectActivities.js';
@@ -54,7 +54,7 @@ import { createHostNodes, hostNodesFor } from './engine-host/nodes/index.js';
 import { buildWebTools } from './engine/wiring/web-tools.js';
 import { createGroveLauncher } from './engine-host/grove-launcher.js';
 import { createRunStarter } from './engine-host/registries/run-starter.js';
-import { conversationBinding } from './engine-host/conversation-binding.js';
+import { conversationBound } from './engine-host/conversation-binding.js';
 import { storedFilesFor } from './files/wiring/files.js';
 import { bindChatWithItsFiles } from './files/index.js';
 import { treeOfGroveRun, workflowOfRun } from './engine-host/temporal/contracts.js';
@@ -98,7 +98,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   resolveOwnersWith(async (owner) => (await db.accounts.getUserById(owner))?.space?.person ?? owner);
   refuseWorkWith(deletingMarksIn(db));
 
-  const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'the engine worker runs no Terraform; the cluster worker does' }, settings.dataDir)), endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab }, dependencies });
+  const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab }, dependencies });
   const clusterAccess = clusterAccessFrom(settings.clusters, { role: settings.role.role, clusters: db.infrastructure, dataKey: keys.data });
   clusterAccess.reportTo(dependencies);
   const toolCalling = createToolCallParsers({
@@ -117,7 +117,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   const infisical = new InfisicalService(keys.data, tenant.infisical, settings.dataDir, dependencies);
   if (isOff(settings.pod)) throw new Error(`the engine worker makes Gitea tokens, which carry the pod that made them: ${settings.pod.off}`);
   const projectRepos = new ProjectRepoService(db, gitea, keys.data, async (projectId) => webhookUrlAt(giteaAt.reachesKoalaAt, projectId), { defaultCluster: koalasClusterFor(settings.clusters.here), process: settings.pod, refusals: dependencies });
-  const treeHome = new TreeHomeService({
+  const treeHome = new TreeHome({
     treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
     projects: () => db.projects.getProjects(),
     createProject: (ownerId, project) => projectRepos.createProject(ownerId, project),
@@ -138,7 +138,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   const clusterById = (id: string) => clusterService.getByIdUnscoped(id);
   const onKoala = onKoalasCluster(clusterAccess, () => clusterAccess.own().clusterId);
   const sandboxKube = createKubeRunner(onKoala);
-  const instanceFiles = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: tenant.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: DEFAULT_ENGINE_TASK_QUEUE, dataDir: settings.dataDir, dependencies });
+  const instanceFiles = storedFilesFor({ db, minio: tenant.minio, temporal: getTemporalClient, engineTaskQueue: DEFAULT_ENGINE_TASK_QUEUE, dataDir: settings.dataDir, dependencies });
   const vault = createSecretVault({
     backend: infisical,
     minters: { readToken: async (ownerId) => (await projectRepos.mintReadToken(ownerId)).token },
@@ -202,6 +202,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     runGrants: {
       check: (grantId, tool, projectId) => runGrants.check(grantId, tool, projectId),
       grant: (id) => runGrants.grant(id),
+      tellsBuilds: (turnId) => runGrants.tellsBuilds(turnId),
       keepHandover: (ownerId, runId, handover) => runGrants.keepHandover(ownerId, runId, handover),
     },
     files: {
@@ -250,6 +251,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     treeLanguage: treeLanguageFrom(db.projects),
     treeExtras: treeExtrasFrom(db.projects, dependencyNamespaceFrom(db.infrastructure), ownNamespacesFrom(db.infrastructure)),
     artifacts: { keep: (ownerId, runId, files) => instanceFiles.artifacts.put(ownerId, runId, files) },
+    designs: designBookFor(db, instanceFiles.storedFiles),
     checks,
     documents: { push: (request) => projectRepos.pushDocuments(request), pull: (request) => projectRepos.pullDocuments(request), merge: (request) => projectRepos.mergeDocuments(request), pushBranch: (request) => projectRepos.pushBranch(request), pullBranch: (request) => projectRepos.pullBranch(request), deleteBranch: (request) => projectRepos.deleteBranch(request) },
     repoFor: createWorkspaceRepoResolver({ trees: () => db.projects.getTrees(), projects: () => db.projects.getProjects(), accountOf: async (ownerId) => (await db.projects.getGiteaAccount(ownerId))?.username }),
@@ -331,12 +333,14 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   });
   let workflowStarter: WorkflowStarter | undefined;
   const principalOfOwner = async (ownerId: string) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(engineRole));
+  const copies = runCopiesFor(db.engine, { models });
   const runStarter = createRunStarter({
     principal: principalOfOwner,
+    copies,
     grants: runGrants,
     registry,
     workflows: () => workflowStarter,
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     machines: ownersMachines.problem,
     models,
   });
@@ -371,6 +375,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
 
   const engine = createEngineActivities({
     grants: runGrants,
+    copies,
     grantFor: async (ownerId, runId) => (await runGrants.issueOnce({ ownerId, runId, principal: await principalOfOwner(ownerId), startedBy: 'person' })).id,
     neverStarted: (runId) => runGrants.neverStarted(runId),
     registry,
@@ -432,8 +437,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       },
     }),
     traces: {
-      record: ({ ownerId, runId, agentSlug, procedureId, procedureVersion, traces }: RecordTracesArgs) =>
-        db.engine.saveRunTraces(traces.map((trace) => ({ ...trace, ownerId, runId, agentSlug, procedureId, procedureVersion }))),
+      record: ({ traces, ...run }: RecordTracesArgs) => db.engine.saveRunTraces(traces.map((trace) => ({ ...trace, ...run }))),
     },
     merges: {
       run: async ({ children }: MergeArgs) => ({

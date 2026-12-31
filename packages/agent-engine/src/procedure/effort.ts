@@ -7,6 +7,9 @@ export interface RunEffort {
   agentSlug: string;
   procedureId: string;
   procedureVersion: string;
+  procedureContentName?: string | undefined;
+  agentContentName?: string | undefined;
+  copyContentName?: string | undefined;
   modelKey: string;
   modelLabel: string;
   outcome: string;

@@ -25,18 +25,20 @@ import {
   removeNodes,
   toCanvas,
   type GroupPath,
+  type CanvasContext,
   type StepNodeData,
 } from '../../lib/procedure-canvas'
 import type { NodeState } from '../../lib/procedure-run'
 import StepNode from './StepNode'
 import { FlowEdge, WireEdge } from './CanvasEdges'
-import { CATEGORY_COLOURS, NODE_DRAG_TYPE, useStudioContext } from './shared'
+import { CATEGORY_COLOURS, NODE_DRAG_TYPE } from './shared'
 
 const NODE_TYPES = { step: StepNode }
 const EDGE_TYPES = { wire: WireEdge, flow: FlowEdge }
 
 export interface ProcedureCanvasProps {
   procedure: Procedure
+  context: CanvasContext
   path: GroupPath
   problems: readonly ProcedureProblem[]
   states: Readonly<Record<string, NodeState>>
@@ -54,6 +56,7 @@ const sameIds = (a: readonly string[], b: readonly string[]) =>
 
 export default function ProcedureCanvas({
   procedure,
+  context,
   path,
   problems,
   states,
@@ -65,7 +68,6 @@ export default function ProcedureCanvas({
   onRefused,
   focus,
 }: ProcedureCanvasProps) {
-  const context = useStudioContext()
   const flow = useReactFlow()
   const [measured, setMeasured] = useState<Record<string, { width: number; height: number }>>({})
   const [selectedEdges, setSelectedEdges] = useState<string[]>([])

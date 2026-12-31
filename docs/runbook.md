@@ -121,6 +121,26 @@ Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that 
   Headscale are refused until that command renews it.
 - **Releases**: `koala-release-watch.timer`, hourly once started, runs `scripts/root-node/release-watch.sh`: it finds
   GitHub's newest published release and, when newer than root's, runs `update.sh` with it.
+- **Root's watch** mails the operator (`ACME_EMAIL` in `/opt/nowrinkles/.env`), through root's own mail server and whether
+  or not root's backend runs:
+  - each SSH sign-in and each use of sudo, as it happens; refused sign-ins as one mail when a burst starts (20 within 10
+    minutes) and one when it has been quiet for an hour;
+  - every five minutes, once each, whatever changed: users, groups, SSH keys, sudo rules, sshd's settings, scheduled jobs,
+    services and timers that start by themselves, programs in `/usr/local`, what listens, the firewall, SELinux, the
+    installed release's files and routes in Caddy that Koala did not write. Names and paths only.
+
+  Several things at once are one mail. What cannot be mailed yet waits in `/var/lib/koala-watch/queue`. Root's admin page,
+  Health, shows that something happened for an hour, and an alert when the watch has gone silent or its mail does not go.
+  It runs as the user `koala-watch` (`units.sh` installs it; `koala-watch.service`, `koala-watch-check.timer`,
+  `koala-watch-mail.path`). `update.sh` records root as it leaves it, so an update is not reported, but a new user, key or
+  sudo rule during one still is. After a change of your own: `sudo bash /usr/local/libexec/koala-watch/root-watch.sh accept`.
+  To mail someone else, change `ACME_EMAIL` and run `bash scripts/root-node/units.sh`.
+- **Who asked root for what**: `/var/log/koala-caddy/access.log`, one JSON line per request to any of root's addresses
+  (time, address, method, host, path, status, size, duration, browser), kept 30 days (`roll_keep_for` in the `Caddyfile`),
+  root's alone to read. It never holds a query, a header or a cookie, and what a path carries as a credential is `REDACTED`.
+- **What sandboxes asked the internet for** (on each Koala's own machine): `kubectl logs -n koala-egress deployment/egress-proxy`,
+  one JSON line per request (time, the sandbox's address, host, port, verdict), kept as long as any pod's log. Ten refusals in
+  one sandbox tell that Koala's owner, naming the run and the places (`REFUSED_OFTEN` in `engine/lib/egress-refusals.ts`).
 - **Root's services**: `nowrinkles.service` (the backend) and `nowrinkles-workers.service` (the host worker, which runs root's work: removals at root, the dependency watch).
   `journalctl -u nowrinkles -n 200`, `journalctl -u nowrinkles-workers -n 200`.
 - **Watching instances**: root probes every instance and emails its owner after 10 minutes unreachable (on the branch
@@ -132,6 +152,21 @@ On the dev box: `npm run ship`, push `main`; the soak (`npm run soak`, installed
 `npm run soak:schedule`) runs every live and VM suite on the head of main. `npm run release` cuts a release only from a commit
 that shipped and soaked, naming the newest one when the head has not (`npm run release -- --commit <sha>`). It signs the tag,
 pushes it, waits for GitHub's Release workflow and checks the published image.
+The soak puts itself in a memory group of its own, so a memory shortage ends the soak and not the terminal it was started from.
+It names the group as it starts, `koala-soak-<number>.scope`, and says when the memory watchdog (`systemd-oomd`) is not running.
+A small process outside the group starts the soak and records on the commit how it ended, also when the terminal is gone:
+finished, failed, stopped, or ended for memory by the watchdog or the kernel. The next soak of that commit says so when it was cut
+short, with the suites that had not finished. Only a restart, signing out where nothing lingers, or the end of that small process
+itself leaves no record, and the next soak says that too.
+Where the computer cannot make the group (no systemd, no systemd session such as a plain `su` shell, or a systemd too old), the
+soak says why at its start and runs in the terminal's own group. A soak that finishes, fails or is stopped is still recorded there,
+but a memory shortage may end the terminal, the soak and what records it together; the next soak then says that nothing recorded
+the end. It refuses to start only when a systemd that is there fails to make the group, with systemd's reason.
+Ship and the soak first rerun alone what failed last time on the branch, and start nothing long while one still fails. A failure
+is said the moment it happens; the summary they end on names what took much longer than usual above every pass and failure.
+Ship, the rehearsal and the soak each end by removing what Koala made on this computer and no longer uses, and say the free disk
+before and after. `npm run images:sweep` does the same by hand; with `-- --dry-run` it only lists what it would remove and why
+the rest stays.
 The OVHcloud contract (`npm run test:ovh-live`) is no release step: run it by hand when an instance's backups into OVHcloud
 change. It reads `OVH_CONTRACT_APPLICATION_KEY`, `OVH_CONTRACT_APPLICATION_SECRET`, `OVH_CONTRACT_CONSUMER_KEY` and
 `OVH_CONTRACT_SUBSIDIARY` from the environment it runs in, and refuses naming those missing.
@@ -170,6 +205,13 @@ reverse, through the same checks. What a rollback does to people's instances: th
 Instances on automatic updates move back to root's release at their next check-in; nobody is offered the withdrawn
 one again; an owner who picked it by hand keeps it and is emailed once. Disk snapshots are **not** a rollback: they
 take Mongo, Temporal and Headscale back too.
+
+A rollback puts code back, never data: Mongo keeps what the newer release wrote. Before anything changes, `update.sh`
+asks the release root runs whether the one named can run root's data, and refuses with the reason when it cannot (for
+example, once two accounts have no current email because someone else took the address each had, a release from before
+that could happen does not start). A failed update asks the same before it rolls itself back, and when the answer is no
+it stops and says what root holds. From there root goes forward, onto a release that fixes what is wrong; the only way
+back is section 5, which takes back everything root recorded since that backup.
 
 ## 5. Restoring root from backup
 
@@ -223,6 +265,25 @@ data (it lives on the person's machine).
 - **A sign-in provider's client secret**: make a new secret at the provider (Google Cloud console, GitHub's OAuth app, the
   organisation's provider), revoke the old one there, replace the line in `apps/backend/.env`, `systemctl restart nowrinkles`.
 
+### Someone got in
+
+A mail from root's watch says someone signed in, used sudo or changed something, and it was not you:
+
+1. Cut them off from outside: in OVHcloud's control panel, limit the server's firewall to your own address, or start it in
+   rescue mode. Do not only close their session; they may have left another way in.
+2. Keep what there is before it is gone: copy `/var/lib/koala-watch`, `/var/log/koala-caddy`, `/var/log/audit` and
+   `journalctl -o export` off the server.
+3. Read what they did: `journalctl -t sudo -t sshd -t sshd-session`, the mails in order, and `access.log` for the address
+   they came from.
+4. Someone who had root may have changed anything, the watch included. Set up root anew from the newest signed release
+   (section 1), restore from a backup made before the first mail (section 5), then change every secret as section 7 says.
+
+**What the watch cannot tell you.** Whoever has root can stop it, empty its queue before a mail goes, change what it knows,
+and edit the journal and `access.log`. A sign-in is mailed within seconds, before most of that can be done, and a watch that
+goes silent is an alert in root's admin page and by email, but that alert comes from the same server. Nothing is copied off
+the server yet. It also does not see sign-ins at the server's console, `su`, services a user starts for themselves, rules put
+straight into nftables, a Caddy setting loaded without a file, or changes to the installed `node_modules`.
+
 ## 8. When something breaks on the box
 
 - **Disk full**: `df -h`; `docker system df`; `journalctl --vacuum-size=500M`; old images `docker image prune -a` (the
@@ -244,6 +305,18 @@ data (it lives on the person's machine).
 - **A node port answering from outside**: kube-proxy's rules run before firewalld's, so root's k3s must keep
   `/etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml` (node ports only on 127.0.0.1 and the mesh).
   `scripts/root-node/harden-host.sh` writes it back and restarts k3s; `update.sh` runs it on every release.
+- **SELinux denied something**: `ausearch --input-logs -m AVC,USER_AVC,SELINUX_ERR -ts boot` should say `<no matches>`. Find what
+  asked for it and stop it asking, or give it what it needs; never set SELinux permissive. `sys_admin` denied to `firewalld`
+  on `pipe2` means root's processes hold more pipe memory than `fs.pipe-user-pages-soft` allows: Docker relays each
+  connection to a container's published port through 512 pages of it, so the kernel's own 16384 is 32 connections, and
+  `harden-host.sh` sets 262144, which is 512. See the connections with `ss -tnp | grep docker-proxy`.
+- **A deploy or a setup step sits still**: `ps -eo pid,etimes,args | grep -E 'cdktf|terraform'` on the computer it runs on, then
+  `ss -tnp | grep pid=<that pid>` for whom it is waiting on. A run of Koala's contacts only the cluster, and the hosts of the
+  charts its stack installs; its providers come from `bin/terraform-providers`. An address of HashiCorp's
+  (`checkpoint-api.hashicorp.com`), Sentry's or npm's there means the command was started without
+  `CHECKPOINT_DISABLE=1 DISABLE_VERSION_CHECK=true npm_config_update_notifier=false`, which Koala gives every one it starts;
+  give the same to one you run by hand, or it waits for as long as HashiCorp's service holds the connection. Only
+  generating provider bindings asks Terraform's registry: `cdktf-bindings.sh`, for a checkout that has none yet, and `npm run setup`.
 - **Logs**: `journalctl -u nowrinkles -f`, `journalctl -u nowrinkles-workers -f`, `docker logs nowrinkles-caddy`,
   `docker logs provisioning-headscale`.
 

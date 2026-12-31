@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, type DeploymentMetadata } from '../platform/index.js';
 import { startedMachine, type Reach } from '../infrastructure/index.js';
 import { NAVIDROME_SPEC } from '../infrastructure/lib/app-spec.js';
+import { keptCharts } from '../infrastructure/testing/kept-charts.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
 import { MONITORING_CHARTS } from '../monitoring/index.js';
 import { realClusterSteps } from './testing/real-cluster-steps.js';
@@ -14,7 +15,8 @@ import { SyncConfigActivity, type SyncConfigArgs } from './SyncConfigActivity.js
 import { untilRolledOut } from './watched-apply.js';
 
 const k3s = await privateCluster(import.meta.filename);
-const { access, steps } = realClusterSteps(k3s, 'Navidrome');
+const charts = await keptCharts();
+const { access, steps } = realClusterSteps(k3s, 'Navidrome', charts.url);
 const DESK: Reach = startedMachine('machine-desk', k3s.admin);
 const NAMESPACE = 'music-7a8b9c';
 const RECORD: DeploymentMetadata = {
@@ -45,6 +47,7 @@ afterAll(async () => {
   try {
     await DestroyAppActivity(app, steps);
   } finally {
+    await charts.close();
     await k3s.stop();
   }
 });

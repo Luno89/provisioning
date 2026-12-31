@@ -22,7 +22,7 @@ function rig(over: { removalUrl?: string | undefined; confirmations?: RootClient
   identity.rootPageUrl.mockImplementation((page) => (over.removalUrl ? over.removalUrl.replace('remove-account', page) : undefined));
   const db = memoryDatabase();
   const sessions = new BrowserSessions({ store: db.platform, secret: 'sign-in-routes-key', securedFor: () => false });
-  const router = signInRouter({ signIn, sessions, identity, publicUrl: 'https://instance.example.com', landing: '/chat', confirmations: over.confirmations });
+  const router = signInRouter({ signIn, sessions, identity, publicUrl: 'https://instance.example.com', confirmations: over.confirmations });
   return { signIn, identity, router, db };
 }
 
@@ -41,6 +41,11 @@ describe('signing in on an instance through root', () => {
   it('points the browser at root for the projects its person is on, or at nothing', async () => {
     expect((await (await on(rig({ removalUrl: 'https://app.example.com/#/remove-account' }).router)).get(`${prefix}/projects-on`)).data).toEqual({ url: 'https://app.example.com/#/projects-on' });
     expect((await (await on(rig().router)).get(`${prefix}/projects-on`)).data).toEqual({ url: null });
+  });
+
+  it('points the browser at root for the person\'s own account and its security, or at nothing', async () => {
+    expect((await (await on(rig({ removalUrl: 'https://app.example.com/#/remove-account' }).router)).get(`${prefix}/account-page`)).data).toEqual({ url: 'https://app.example.com/#/account' });
+    expect((await (await on(rig().router)).get(`${prefix}/account-page`)).data).toEqual({ url: null });
   });
 
   it('sends the person to root, keeping what began the sign-in on the server under the browser\'s session id', async () => {
@@ -82,14 +87,14 @@ describe('signing in on an instance through root', () => {
     const minted: string[] = [];
     const { signIn, router, db } = rig({ confirmations: { rootSignInProof: async (personId) => { minted.push(personId); return { proof: 'the-proof', until: 9 }; } } });
     signIn.start.mockImplementation(async (_next, confirming) => ({ url: 'https://app.example.com/oidc/auth', started: confirming ? { ...started, confirming: 5 } : started }));
-    signIn.callback.mockResolvedValueOnce({ ok: true, person }).mockResolvedValueOnce({ ok: true, person, confirming: true, next: '/infrastructure' });
+    signIn.callback.mockResolvedValueOnce({ ok: true, person }).mockResolvedValueOnce({ ok: true, person, confirming: true, next: '/home' });
     const routes = await on(router);
     const begun = cookieOf(await routes.get(`${prefix}/oidc/start`));
     const held = cookieOf(await routes.get(`${prefix}/oidc/callback?code=c&state=s`, { headers: { cookie: begun } }));
-    expect((await routes.get(`${prefix}/oidc/start?confirm=1&next=%2Finfrastructure`, { headers: { cookie: held } })).status).toBe(302);
-    expect(signIn.start).toHaveBeenLastCalledWith('/infrastructure', true);
+    expect((await routes.get(`${prefix}/oidc/start?confirm=1&next=%2Fhome`, { headers: { cookie: held } })).status).toBe(302);
+    expect(signIn.start).toHaveBeenLastCalledWith('/home', true);
     const back = await routes.get(`${prefix}/oidc/callback?code=d&state=s`, { headers: { cookie: held } });
-    expect([back.status, back.headers.location]).toEqual([302, '/#/infrastructure']);
+    expect([back.status, back.headers.location]).toEqual([302, '/#/home']);
     expect(signIn.callback).toHaveBeenLastCalledWith(expect.any(URL), { ...started, confirming: 5 }, expect.objectContaining({ sub: 'u1' }));
     expect(minted).toEqual(['u1']);
     const sid = /^koala_sid=s%3A([^.]+)\./.exec(held)![1]!;
@@ -100,10 +105,10 @@ describe('signing in on an instance through root', () => {
     expect(session?.signingIn).toBeUndefined();
   });
 
-  it('lands on the instance\'s landing page when the person named none', async () => {
+  it('lands on the front page, which knows where each person goes, when they named none', async () => {
     const { signIn, router } = rig();
     signIn.callback.mockResolvedValue({ ok: true, person });
-    expect((await (await on(router)).get(`${prefix}/oidc/callback`)).headers.location).toBe('/#/chat');
+    expect((await (await on(router)).get(`${prefix}/oidc/callback`)).headers.location).toBe('/#/');
   });
 
   it('redirects directly to /api/edge/start when sign-in began from an edge-gated app', async () => {

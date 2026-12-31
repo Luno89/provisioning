@@ -36,7 +36,7 @@ beforeAll(async () => {
   h = await mountRouter({
     prefix: '/api/deployments',
     db,
-    router: () => deploymentsRouter({ appService: new AppService(db, {} as never, clusters, {} as never), clusterService: clusters, appExposureService: {} as never, temporalBridge: bridge, toolCalling: { change: async () => undefined } as never, db, io: undefined as never }),
+    router: () => deploymentsRouter({ appService: new AppService(db, clusters), clusterService: clusters, appExposureService: {} as never, temporalBridge: bridge, toolCalling: { change: async () => undefined } as never, db }),
   });
   h.setUser(ANN);
 });

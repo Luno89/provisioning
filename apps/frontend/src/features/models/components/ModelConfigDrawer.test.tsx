@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ModelConfigDrawer } from './ModelConfigDrawer';
 import * as modelsApi from '../api';
+import * as credentialsApi from '../../infrastructure/api/credentials';
 import type { ModelProvider } from '../api';
 
 vi.mock('../api', async (orig) => ({
@@ -19,6 +20,11 @@ vi.mock('../../infrastructure/api/credentials', async (orig) => ({
 vi.mock('../../infrastructure/api/clusters', async (orig) => ({
   ...(await orig<typeof import('../../infrastructure/api/clusters')>()),
   listClusters: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('../../machines/api', async (orig) => ({
+  ...(await orig<typeof import('../../machines/api')>()),
+  useLocalAgentDevices: () => ({ data: [{ id: 'd1', name: 'desk', rootDir: '/home/me', createdAt: 't', online: true, manualAgents: [], agents: [{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' }] }] }),
 }));
 
 const listModels = vi.mocked(modelsApi.listModels);
@@ -67,6 +73,11 @@ describe('ModelConfigDrawer', () => {
     expect(await screen.findByText('[OpenRouter] anthropic/opus')).toBeInTheDocument();
   });
 
+  it('says the account default is set where it is, on Models', async () => {
+    setup(null);
+    expect(await screen.findByText(/Set the account default on Models\./)).toBeInTheDocument();
+  });
+
   it('pins a model and closes', async () => {
     const { onSelectModel, onClose } = setup(null);
     fireEvent.click(await screen.findByLabelText('Expand OpenRouter'));
@@ -74,6 +85,19 @@ describe('ModelConfigDrawer', () => {
     fireEvent.click(screen.getByText('gemini'));
     expect(onSelectModel).toHaveBeenCalledWith('m2');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Connections, for a provider with no key yet', () => screen.findByTitle(/^Set up Groq/), '#/settings/connections'],
+    ['Machines, to manage them', () => screen.findByRole('button', { name: 'manage' }), '#/machines'],
+  ] as const)('closes and leads to %s', async (_, way, hash) => {
+    vi.mocked(credentialsApi.listLlmProviders).mockResolvedValue([{ provider: 'groq', key: 'groq', label: 'Groq', needs: 'an API key', modelCount: 0, hasKey: false }] as never);
+    window.history.replaceState(null, '', '#/chat');
+    const { onClose, onSelectModel } = setup(null);
+    fireEvent.click(await way());
+    expect(window.location.hash).toBe(hash);
+    expect(onClose).toHaveBeenCalled();
+    expect(onSelectModel).not.toHaveBeenCalled();
   });
 
   it('hands the conversation back to the account default', async () => {

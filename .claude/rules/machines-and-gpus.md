@@ -14,8 +14,14 @@ paths:
 
 - A machine is added at root with one command, is one person's only, with no limit on how many. Running the command again replaces
   it. Removing it uninstalls what the join installed and nothing of the person's own.
-- The join asks for sudo once, for k3s (installed stopped) and, with an NVIDIA GPU, NVIDIA's container toolkit for CDI. A k3s of
+- The join asks for sudo once, for k3s (installed stopped), bubblewrap where it is missing and, with an NVIDIA GPU, NVIDIA's
+  container toolkit for CDI. A k3s of
   the person's own is left alone.
+- Everything an agent, a run or git runs on a machine starts through `confined` in `apps/local-agent/src/confinement.ts`, inside
+  bubblewrap. Where bubblewrap does not work, nothing starts and Machines says why.
+- What runs there reads the person's home except the places known to keep secrets and the folders the person hid, and writes only
+  its workspace, an agent's own sign-in folder and the build caches already there. Those places are listed once, in
+  `apps/local-agent/src/home-places.ts`; a secret kept anywhere else can be read, and every text about it says so.
 - Koala is put on a machine only through the machine join and root's install.
 - The machine's own report is the only source of its GPUs, cores and memory. A machine that has not reported is shown so, never
   guessed.

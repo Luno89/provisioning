@@ -10,6 +10,7 @@ import { releaseRunWorkflowId } from '../apps/backend/src/releases/lib/release-r
 import { labelValue } from '../apps/backend/src/engine-host/sandboxes/workspace.js';
 import { devInKoala, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devPortForward, type DevPortForward } from './lib/dev-stack.js';
 import { madeHere } from './lib/made-here.js';
+import { problemOf, projectRemoved, type RemovalAnswer } from './lib/project-removal.js';
 import { storyRunEnded } from './lib/run-ended.js';
 import { adoptionStoryScript } from './lib/adoption-story-script.js';
 import { serveScript } from './lib/scripted-model-server.js';
@@ -84,9 +85,9 @@ interface ReleaseFiles { against?: { releaseId: string; commit: string; state: s
 interface Changes { losing: boolean; lost: string[]; columns: { table: string; column: string; filled: number }[]; items: { kind: string; name: string; state: string }[] }
 interface RepoEntry { path: string; type: 'file' | 'dir' }
 
-async function removalFailed(http: AxiosInstance, projectId: string): Promise<string | undefined> {
-  const problem = ((await http.get(`/projects/${projectId}/removal`, { validateStatus: () => true })).data as { deletion?: { progress?: { problem?: string } } }).deletion?.progress?.problem;
-  return problem ? `deleting the project is stuck: ${problem}` : undefined;
+async function removalOf(http: AxiosInstance, projectId: string): Promise<RemovalAnswer> {
+  const removal = await http.get(`/projects/${projectId}/removal`, { validateStatus: () => true });
+  return { status: removal.status, problem: problemOf(removal.data) };
 }
 
 async function commit(http: AxiosInstance, projectId: string, entries: { path: string; content: string }[], message: string): Promise<string> {
@@ -554,10 +555,7 @@ async function main(): Promise<void> {
     assert.deepEqual(removal.apps, [NAME], `the deletion does not say the app goes with it: ${JSON.stringify(removal)}`);
     const removing = await http.delete(`/projects/${projectId}`, { data: { confirm: NAME, mode: 'permanent' } });
     assert.equal(removing.status, 202, JSON.stringify(removing.data));
-    await until('the project to be deleted', async () => {
-      const status = (await http.get(`/projects/${projectId}/removal`)).status;
-      return status === 404 ? true : waiting(`removal answers HTTP ${status}`);
-    }, () => removalFailed(http, projectId!));
+    await projectRemoved(projectId!, () => removalOf(http, projectId!));
     const gone = got(projectId, 'the project');
     projectId = undefined;
     assert.equal(await namespaceThere(), false, 'the app\'s namespace outlived the project');
@@ -587,10 +585,7 @@ async function main(): Promise<void> {
       console.log('[6] the run stopped early: removing what it made');
       const removed = await http.delete(`/projects/${projectId}`, { data: { confirm: NAME, mode: 'permanent' } });
       console.log(`    deleting the project, its app with it: ${removed.status} ${removed.status >= 300 ? JSON.stringify(removed.data) : ''}`);
-      await until('the project to be deleted', async () => {
-        const status = (await http.get(`/projects/${projectId}/removal`)).status;
-        return status === 404 ? true : waiting(`removal answers HTTP ${status}`);
-      }, () => removalFailed(http, projectId!)).catch((err: Error) => console.log(`    ${err.message}`));
+      await projectRemoved(projectId, () => removalOf(http, projectId!)).catch((err: Error) => console.log(`    ${err.message}`));
       const namespaceLeft = await namespaceThere();
       console.log(`    namespace ${place.namespace} ${namespaceLeft ? 'is still there' : 'is gone'}`);
     }

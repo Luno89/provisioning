@@ -86,13 +86,13 @@ export function copyOf(procedure: Procedure, id: string, name: string): Procedur
   return { ...structuredClone(procedure), id, name, version: '0' }
 }
 
-export const BUDGET_FIELDS: readonly { key: keyof RunBudget; label: string; describe: string }[] = [
-  { key: 'maxRounds', label: 'Rounds', describe: 'How many times the model can be called before the run stops' },
-  { key: 'maxToolCalls', label: 'Tool calls', describe: 'How many tool calls the run can make in total' },
-  { key: 'maxTokens', label: 'Tokens', describe: 'How many tokens the run can spend in total' },
-  { key: 'maxWallClockMs', label: 'Time (ms)', describe: 'How long the run can take, in milliseconds' },
-  { key: 'maxDepth', label: 'Delegation depth', describe: 'How deep agents can hand work to other agents' },
-  { key: 'maxChildRuns', label: 'Child runs', describe: 'How many runs this one can hand work to' },
+export const BUDGET_FIELDS: readonly { key: keyof RunBudget; describe: string }[] = [
+  { key: 'maxRounds', describe: 'How many times the model can be called before the run stops' },
+  { key: 'maxToolCalls', describe: 'How many tool calls the run can make in total' },
+  { key: 'maxTokens', describe: 'How many tokens the run can spend in total' },
+  { key: 'maxWallClockMs', describe: 'How long the run can take, in milliseconds' },
+  { key: 'maxDepth', describe: 'How deep agents can hand work to other agents' },
+  { key: 'maxChildRuns', describe: 'How many runs this one can hand work to' },
 ]
 
 export function describeEffort(measure: EffortMeasure, value: number): string {

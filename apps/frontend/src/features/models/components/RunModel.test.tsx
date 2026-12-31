@@ -148,11 +148,14 @@ describe('running a model', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('opens the wizard on the variant a machine keeps, with its revision filled in', async () => {
+  it('opens the app\'s form on the variant a machine keeps, with its revision filled in', async () => {
+    window.location.hash = '#/models/run'
     search = { ...nothing, candidates: [{ repo: 'turboderp/Qwen3-exl3', revision: '6.0bpw', engine: 'tabbyapi', format: 'exl3', onMachine: true, sizeBytes: 2 ** 30 }] }
     await show('machine-rig')
     await run(/turboderp\/Qwen3-exl3 6\.0bpw/)
     await waitFor(() => expect(useShellStore.getState().appDeploy).toMatchObject({ appType: 'tabbyapi', clusterId: 'machine-rig', tabbyModel: 'turboderp/Qwen3-exl3', tabbyRevision: '6.0bpw' }))
+    expect(window.location.hash).toBe('#/apps/new/tabbyapi')
+    expect(await screen.findByRole('status')).toHaveTextContent('finish setting it up on the page that opened')
     expect(post).not.toHaveBeenCalled()
   })
 })

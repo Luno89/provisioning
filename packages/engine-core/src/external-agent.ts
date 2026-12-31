@@ -46,7 +46,7 @@ export interface AgentSignInMethod {
   name: string;
 }
 
-export type MachineAgentState ='checking' | 'ready' | 'needs-adapter' | 'not-answering';
+export type MachineAgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering' | 'refused';
 
 export interface MachineAgent {
   id: string;
@@ -67,7 +67,7 @@ export interface MachineAgent {
 
 export function machineAgentProblem(agent: MachineAgent, on: string, signInChosen: boolean): string | undefined {
   if (agent.state !== 'ready') return `${agent.title} on ${on} is not ready: ${agent.reason ?? agent.state}`;
-  if (agent.noSession && agent.signIn?.length && !signInChosen) return `choose how ${agent.title} signs in on ${on}, on My Machines`;
+  if (agent.noSession && agent.signIn?.length && !signInChosen) return `choose how ${agent.title} signs in on ${on}, on Machines`;
   return undefined;
 }
 
@@ -76,6 +76,7 @@ export interface ManualMachineAgent {
   title?: string | undefined;
   command: string;
   args: string[];
+  signInFolder?: string | undefined;
 }
 
 export type ExternalAgentOp =

@@ -1,8 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { LAYER_BUDGET, layerOverBudget, type Tier } from '../lib/timings.js';
+import { SAID_AT_ONCE, slowIn } from '../lib/at-once.js';
+import { limitAsked } from '../lib/stuck.js';
+import { LAYER_BUDGET, LAYER_LIMIT_ASKED, layerOverBudget, slowerFirst, type Tier } from '../lib/timings.js';
 import { budgetAsked, filesListed, layerRunArgs, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
+import { startByHandHere } from './failed-first.js';
 import { runLayerProcess } from './layer-process.js';
 import { MACHINE_LEFTOVERS } from './sweep.js';
 import { thisRun } from './run-stamp.js';
@@ -30,6 +34,7 @@ if ('refused' in asked) {
   process.exit(1);
 }
 const budget = asked.seconds;
+const limit = limitAsked(LAYER_LIMIT_ASKED, process.env[LAYER_LIMIT_ASKED]);
 
 const globs = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { workspaces: string[] }).workspaces;
 const workspaces = testedWorkspaces(
@@ -55,19 +60,29 @@ function workspacesToRun(): typeof workspaces {
   return ones;
 }
 
+if (process.env[SAID_AT_ONCE] === undefined) {
+  const place = mkdtempSync(join(tmpdir(), 'koala-layer-said-'));
+  process.once('exit', () => { rmSync(place, { recursive: true, force: true }); });
+  process.env[SAID_AT_ONCE] = join(place, 'said.jsonl');
+}
+const saySlowFirst = (): void => { for (const line of slowerFirst(slowIn(process.env[SAID_AT_ONCE]!))) console.log(line); };
+
 async function runAll(): Promise<number> {
   await holdTimedLock({ folder: timedLockFolder(process.env), worktree: CHECKOUT, command: `run-layer ${args.join(' ')}`, env: process.env, say: (line) => console.log(line) });
+  if (ROOT === CHECKOUT) startByHandHere(`the ${layer} layer`, [layer]);
   const parent = await thisRun(process.env);
   const ones = workspacesToRun();
   const started = Date.now();
   const ran: string[] = [];
   for (const workspace of ones) {
-    const ended = await runLayerProcess({ layer, budget, command: VITEST, args: layerRunArgs(layer), cwd: join(ROOT, workspace.folder), env: tierEnv(process.env), stdio: 'inherit', parent, leftovers: MACHINE_LEFTOVERS, spent: Date.now() - started, ran });
+    const ended = await runLayerProcess({ layer, workspace: workspace.folder, limit, command: VITEST, args: layerRunArgs(layer), cwd: join(ROOT, workspace.folder), env: tierEnv(process.env), stdio: 'inherit', parent, leftovers: MACHINE_LEFTOVERS, ran });
     if ('stopped' in ended) {
+      saySlowFirst();
       console.error(ended.stopped);
       process.exit(1);
     }
     if (ended.code !== 0) {
+      saySlowFirst();
       console.error(`${workspace.name}: the ${layer} layer failed`);
       process.exit(ended.code ?? 1);
     }
@@ -77,6 +92,7 @@ async function runAll(): Promise<number> {
 }
 
 function judge(seconds: number): void {
+  saySlowFirst();
   console.log(layerOverBudget(layer, seconds, budget) ?? `the ${layer} layer took ${Math.round(seconds)} s of its ${budget} s budget`);
 }
 

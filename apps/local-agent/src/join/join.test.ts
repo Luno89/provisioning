@@ -109,7 +109,7 @@ describe('joining a fresh Linux machine with --yes', () => {
     expect(world.files.get(`${HOME}/.local/share/koala/bin/helm`)).toBe(`${pins.helm.version}+g7bf0dd5`);
     expect(world.files.get(`${HOME}/.config/systemd/user/koala-machine.service`)).toContain(`ExecStart=${NODE} --use-system-ca ${AGENT_DIR}/agent.mjs\nWorkingDirectory=${HOME}/koala\n`);
     expect(ran.agents).toEqual([`all in ${HOME}/koala`]);
-    expect(ran.said).toContain('This machine shows on My Machines in a moment');
+    expect(ran.said).toContain('This machine shows on Machines in a moment');
   });
 
   it('has k3s pull images through the caches it was given, beside root\'s registry', async () => {
@@ -250,7 +250,7 @@ describe('running the command again', () => {
     expect(world.joins.map((body) => body.replaces)).toEqual(['', 'token-for-device-1']);
   });
 
-  it('joins a machine that joined before machines had keys as a new one, saying its old entry stays on My Machines for the person to remove', async () => {
+  it('joins a machine that joined before machines had keys as a new one, saying its old entry stays on Machines for the person to remove', async () => {
     const world = machine({ files: { [`${HOME}/.config/koala/machine.json`]: JSON.stringify({ rootUrl: 'https://root.test', token: 'token-before-keys', deviceId: 'device-old', rootDir: `${HOME}/koala` }) } });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     expect(world.joins.map((body) => [body.replaces, body.neverRegistered])).toEqual([['', undefined]]);
@@ -415,6 +415,108 @@ describe('asking the person', () => {
   });
 });
 
+describe('bubblewrap, which coding agents run inside', () => {
+  const FEDORA = 'ID=fedora\nVERSION_ID=44\n';
+  const NOTED = 'install -D -m 644 /dev/null /etc/koala/bubblewrap';
+  const without = (osRelease: string, extra: Partial<WorldOptions> = {}) => machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], bubblewrap: { installed: false }, ...extra, files: { '/etc/os-release': osRelease, ...extra.files } });
+  const packageCommands = (world: World) => world.sudo().filter((line) => /apt-get|dnf|apparmor|bwrap|bubblewrap/.test(line));
+  const RESTRICTED = { '/proc/sys/kernel/apparmor_restrict_unprivileged_userns': '1\n' };
+
+  it('asks, showing why and exactly what runs as root, and installs the distribution\'s own package before it looks for the agents', async () => {
+    const world = without(FEDORA);
+    const ran = await join(world, ['--no-cluster', 'the-code'], { 'Install bubblewrap': true });
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.said).toContain('bubblewrap is not installed here. Coding agents and Koala\'s commands run only inside it, so they reach their own workspace and not your other files or this machine\'s cluster. This runs as root:\n    sudo dnf install -y bubblewrap\n    sudo install -D -m 644 /dev/null /etc/koala/bubblewrap\n');
+    expect(ran.asked).toContain('Install bubblewrap?');
+    expect(packageCommands(world)).toEqual(['dnf install -y bubblewrap', NOTED]);
+    expect(world.files.has('/etc/koala/bubblewrap')).toBe(true);
+    expect(statesOf(ran.root)).toContain('bubblewrap done');
+  });
+
+  it('on Debian or Ubuntu reads the package lists first', async () => {
+    const world = without(UBUNTU);
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.said).toContain(`    sudo apt-get update\n    sudo apt-get install -y bubblewrap\n    sudo ${NOTED}\n`);
+    expect(packageCommands(world)).toEqual(['apt-get update', 'apt-get install -y bubblewrap', NOTED]);
+  });
+
+  it('where Ubuntu\'s AppArmor keeps programs from making a sandbox, lets bubblewrap through with Ubuntu\'s own profile for it', async () => {
+    const world = without(UBUNTU, { files: RESTRICTED });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    const commands = [
+      'apt-get update',
+      'apt-get install -y bubblewrap apparmor-profiles',
+      'install -D -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict',
+      'apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict',
+    ];
+    expect(packageCommands(world)).toEqual([...commands, NOTED]);
+    expect(ran.said).toContain([...commands, NOTED].map((line) => `    sudo ${line}\n`).join(''));
+
+    const installed = without(UBUNTU, { files: RESTRICTED, bubblewrap: { installed: '0.9.0' } });
+    const again = await join(installed, ['--yes', '--no-cluster', 'the-code']);
+    expect(again.code, again.said).toBe(0);
+    expect(packageCommands(installed)).toEqual(commands);
+  });
+
+  it('asks nothing and runs nothing as root for it on a machine that already has one that works', async () => {
+    const world = without(FEDORA, { bubblewrap: { installed: '0.11.0' } });
+    const ran = await join(world, ['--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.asked.filter((question) => question.includes('bubblewrap'))).toEqual([]);
+    expect(packageCommands(world)).toEqual([]);
+    expect(statesOf(ran.root).some((state) => state.startsWith('bubblewrap'))).toBe(false);
+  });
+
+  it('joins without it when the person declines, saying no agent runs until it is there', async () => {
+    const world = without(FEDORA);
+    const ran = await join(world, ['--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(packageCommands(world)).toEqual([]);
+    expect(ran.said).toContain('without it Koala runs no coding agents and no commands here; run this command again to add it');
+  });
+
+  it('stops, saying why, when the distribution\'s package is older than what Koala needs', async () => {
+    const world = without(UBUNTU, { bubblewrap: { installed: '0.4.0', offered: '0.4.0' } });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'bubblewrap', why: expect.stringContaining('bubblewrap 0.4.0 is installed here, and coding agents need 0.6.1 or newer') as unknown });
+  });
+
+  it.each([
+    { ended: 'exited, saying nothing', answer: { code: 137 }, why: 'bwrap exited with 137, saying nothing' },
+    { ended: 'was stopped', answer: { signal: 'SIGKILL' }, why: 'bwrap was stopped by SIGKILL, saying nothing' },
+    { ended: 'exited, saying why', answer: { code: 1, stderr: 'bwrap: Creating new namespace failed' }, why: 'bwrap exited with 1, saying: bwrap: Creating new namespace failed' },
+  ])('stops, saying how it ended, when the bubblewrap it installed $ended', async ({ answer, why }) => {
+    const world = without(FEDORA, { refuse: (command) => (command.command === '/usr/bin/bwrap' && command.args?.[0] !== '--version' ? answer : undefined) });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'bubblewrap', why: `bubblewrap cannot make a sandbox here, and coding agents run only inside it: ${why}` });
+  });
+
+  it('says how to get it, and installs nothing, on a system Koala has no package command for, and on one whose kernel keeps every sandbox from being made', async () => {
+    const arch = without('ID=arch\n');
+    const ran = await join(arch, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.said).toContain('Install your system\'s bubblewrap package');
+    expect(packageCommands(arch)).toEqual([]);
+
+    const off = without(FEDORA, { bubblewrap: { installed: '0.11.0' }, files: { '/proc/sys/user/max_user_namespaces': '0\n' }, refuse: (command) => (command.command === '/usr/bin/bwrap' && command.args?.[0] !== '--version' ? { code: 1, stderr: 'bwrap: No permissions to create a new namespace' } : undefined) });
+    const said = await join(off, ['--yes', '--no-cluster', 'the-code']);
+    expect(said.code, said.said).toBe(0);
+    expect(said.said).toContain('user namespaces are turned off here');
+    expect(packageCommands(off)).toEqual([]);
+  });
+
+  it('offers a Mac no bubblewrap, which only Linux has', async () => {
+    const world = without('', { platform: 'darwin' });
+    const ran = await join(world, ['--no-service', 'the-code']);
+    expect(ran.asked.filter((question) => question.includes('bubblewrap'))).toEqual([]);
+    expect(packageCommands(world)).toEqual([]);
+  });
+});
+
 describe('NVIDIA\'s CDI support on a machine with an NVIDIA GPU', () => {
   const gpu = (osRelease: string, extra: Partial<WorldOptions> = {}) => machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi', ...(extra.executables ?? [])], files: { '/etc/os-release': osRelease }, pci: NVIDIA_CARD, ...(extra.refuse ? { refuse: extra.refuse } : {}), ...(extra.downloads ? { downloads: extra.downloads } : {}) });
 
@@ -567,9 +669,9 @@ describe('a join that fails', () => {
   });
 
   it('says what root answered when it refuses the code', async () => {
-    const world = machine({ tailscale: { installed: true }, root: () => ({ status: 401, body: 'that command has expired or was already used: make a new one on My Machines' }) });
+    const world = machine({ tailscale: { installed: true }, root: () => ({ status: 401, body: 'that command has expired or was already used: make a new one on Machines' }) });
     const ran = await join(world, ['--yes', 'the-code']);
-    expect(ran.said).toContain('failed: Koala refused this machine (401): that command has expired or was already used: make a new one on My Machines');
+    expect(ran.said).toContain('failed: Koala refused this machine (401): that command has expired or was already used: make a new one on Machines');
   });
 
   it('installs nothing of k3s when Tailscale gives the machine no private address', async () => {
@@ -655,7 +757,7 @@ describe('the settings this machine kept from its last join', () => {
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     expect(ran.code).toBe(1);
     expect(ran.said).toContain(`failed: ${SETTINGS} is not the settings Koala writes (`);
-    expect(ran.said).toContain(`If this machine is on My Machines already, remove it there; then delete ${SETTINGS} and run this command again.`);
+    expect(ran.said).toContain(`If this machine is on Machines already, remove it there; then delete ${SETTINGS} and run this command again.`);
     expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'join' });
     expect(world.joins).toEqual([]);
     expect(world.files.get(SETTINGS)).toBe('not what Koala writes');
@@ -693,7 +795,7 @@ describe('setting up the coding agents', () => {
     expect(ran.code, ran.said).toBe(0);
     expect(statesOf(ran.root)).toContain('service done');
     expect(JSON.parse(world.files.get(SETTINGS)!)).toMatchObject({ deviceId: 'device-1', agentsNotSetUp: 'the ACP registry could not be reached' });
-    expect(ran.said).toContain('The coding agents are not set up: the ACP registry could not be reached. My Machines shows them so; run this command again to set them up.');
+    expect(ran.said).toContain('The coding agents are not set up: the ACP registry could not be reached. Machines shows them so; run this command again to set them up.');
     expect(ran.said).not.toContain('it looks again each time this machine connects');
   });
 
@@ -746,7 +848,7 @@ describe('following root putting Koala on the machine it joined', () => {
       'deployment/koala is 1 of 1 ready',
       'Koala is ready at https://bobby.koala.app',
     ]);
-    expect(ran.said).not.toContain('This machine shows on My Machines in a moment');
+    expect(ran.said).not.toContain('This machine shows on Machines in a moment');
   });
 
   it('ends with the stage it stopped at and why, failing, when the install failed', async () => {
@@ -793,7 +895,7 @@ describe('following root putting Koala on the machine it joined', () => {
     }), { status: 200 }));
     const ran = await join(world, ['--yes', 'the-code'], {}, { onInterrupt: (stop) => { interrupt = stop; return () => { released = true; }; } });
     expect(ran.code).toBe(130);
-    expect(lastLine(ran.said)).toBe('Putting Koala on this machine carries on; My Machines shows it');
+    expect(lastLine(ran.said)).toBe('Putting Koala on this machine carries on; Machines shows it');
     expect(released).toBe(true);
   });
 
@@ -803,14 +905,14 @@ describe('following root putting Koala on the machine it joined', () => {
     expect(ran.code).toBe(0);
     expect(world.follows).toEqual(['Bearer token-for-device-1']);
     expect(ran.said).not.toContain('Putting Koala on this machine');
-    expect(ran.said).toContain('This machine shows on My Machines in a moment');
+    expect(ran.said).toContain('This machine shows on Machines in a moment');
   });
 
   it('fails saying what root answered when it will not let the machine follow', async () => {
-    const world = linux(() => new Response('this machine is not one of Koala\'s: run the command from My Machines again', { status: 401 }));
+    const world = linux(() => new Response('this machine is not one of Koala\'s: run the command from Machines again', { status: 401 }));
     const ran = await join(world, ['--yes', 'the-code']);
     expect(ran.code).toBe(1);
-    expect(ran.said).toContain('root would not say how putting Koala on this machine goes (401): this machine is not one of Koala\'s: run the command from My Machines again');
+    expect(ran.said).toContain('root would not say how putting Koala on this machine goes (401): this machine is not one of Koala\'s: run the command from Machines again');
   });
 
   it('follows nothing when the service was not set up, since nothing runs to put Koala there', async () => {

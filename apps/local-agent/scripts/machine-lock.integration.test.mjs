@@ -154,6 +154,19 @@ describe('the machine agent\'s bundle', () => {
     }
   });
 
+  it('is proven installable without npm asking its registry whether npm itself has a newer version', async () => {
+    const work = mkdtempSync(path.join(os.tmpdir(), 'machine-bundle-'));
+    writeFileSync(path.join(work, 'npm'), '#!/bin/sh\necho "$@" > "$(dirname "$0")/asked"\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${work}:${process.env.PATH}`);
+    try {
+      await provenInstallable(work);
+      expect(readFileSync(path.join(work, 'asked'), 'utf8').split(/\s+/)).toContain('--no-update-notifier');
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
   it('is the same bytes however often, wherever and whenever it is built', async () => {
     const work = mkdtempSync(path.join(os.tmpdir(), 'machine-bundle-'));
     try {

@@ -1,5 +1,11 @@
 # The Koala CLI: one download, the person's Koala in the terminal
 
+**Where it stands, 2026-12-30** (main at `2444fcdc8`): none of the CLI is on main, which has no `apps/cli`. Steps 1 to 3 are partly
+built on the branch `cli/1-fixes` (last commit `a63893380`, 2026-12-27), which no longer merges cleanly: the redesign and the sign-in
+work since touch the same files. Steps 4 to 7 are not started, and nothing of it has run on the dev stack. The owner has since settled
+where it lives, a program of its own, and asked for it to be audited and to take from the redesign what fits a terminal (register,
+`cli-is-its-own-program`, 2026-12-28); neither the audit nor that is done. Only the npm name is still open.
+
 A plan for the owner's sign-off before code (CLAUDE.md rule 6). What is built, and where it departs from the design below, is
 under "Built so far"; the rest is not built. The register's entry is `koala-cli`
 in `tests/alignment/decisions.ts`, holding the owner's words of 2026-12-23: "Lets plan out a cli for this project, I would like
@@ -316,6 +322,8 @@ so it declares it and runs after the suite that provisions the shared model (CLA
 
 ## Built so far (2026-12-27)
 
+What is built is on the branch `cli/1-fixes`, which is not merged: `main` holds this plan and none of the CLI's code.
+
 Steps 1 to 3 are built in part, and none is done: `cli-live` is not written and nothing here has run on the dev stack.
 
 - **Step 1**: `koala login` in a browser and with a code, `logout`, `whoami`. Both ways, root asks the person before the CLI gets
@@ -356,7 +364,8 @@ off: "How this was made" says the owner had settled nothing about where the CLI 
      under, it is that org's scope.
 2. **Where the CLI lives.** On 2026-11-19, asked "Where should the `koala` CLI live?", the owner answered "In the machine agent's
    program (Recommended)" (register, `koala-develops-itself`). Section 6 here, signed off on 2026-12-23, makes it a program of its
-   own, `apps/cli`. Which stands is the owner's to say.
+   own, `apps/cli`. **Answered on 2026-12-28:** a program of its own (register, `cli-is-its-own-program`), which is this plan's
+   design.
 
 ## Later, pinned by the owner
 

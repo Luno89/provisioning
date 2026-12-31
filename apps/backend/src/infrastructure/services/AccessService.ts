@@ -10,8 +10,7 @@ export interface AccessStore {
     saveAccessRequest(request: AccessRequest): Promise<void>;
   };
   engine: {
-    getConversation(ownerId: string, id: string): Promise<Conversation | undefined>;
-    saveConversation(conversation: Conversation): Promise<void>;
+    addToConversation(ownerId: string, id: string, added: Pick<Conversation, 'platformNamespaces'>, at: string): Promise<Conversation | undefined>;
   };
 }
 
@@ -45,15 +44,9 @@ export class AccessService {
     const request = found.opened;
     const problem = namespacesProblem(request.namespaces);
     if (problem) return { ok: false, status: 409, error: problem };
-    const conversation = await this.deps.store.engine.getConversation(user.id, request.conversationId);
-    if (!conversation) return { ok: false, status: 404, error: 'The conversation this was asked in no longer exists' };
-
     const stamp = this.now();
-    await this.deps.store.engine.saveConversation({
-      ...conversation,
-      platformNamespaces: [...new Set([...(conversation.platformNamespaces ?? []), ...request.namespaces])],
-      updatedAt: stamp,
-    });
+    const opened = await this.deps.store.engine.addToConversation(user.id, request.conversationId, { platformNamespaces: request.namespaces }, stamp);
+    if (!opened) return { ok: false, status: 404, error: 'The conversation this was asked in no longer exists' };
     const granted: AccessRequest = { ...request, status: 'granted', updatedAt: stamp };
     await this.deps.store.infrastructure.saveAccessRequest(granted);
     return { ok: true, request: granted };

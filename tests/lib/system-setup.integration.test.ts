@@ -1,22 +1,14 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { localCommands, type Progress } from '@koala/provision';
 import { containersOn, throwawayLabel, type Containers } from '@koala/provision/testing';
 import { seedImageCommand, VM_TOOLS } from './disposable-vm.js';
-import { APT, DNF4, DNF5, heldPackageCache, packageCache, type PackageCache } from './package-cache.js';
+import { commandsInSudoLog, DISTRIBUTIONS, PERSON, personWithSudo, REPO, SETUP_MADE_FOR, SUDO_LOG } from './distributions.js';
+import { heldPackageCache, packageCache, type PackageCache } from './package-cache.js';
 
-const REPO = path.resolve(import.meta.dirname, '../..');
 const REPO_TYPESCRIPT = (JSON.parse(readFileSync(path.join(REPO, 'node_modules/typescript/package.json'), 'utf8')) as { version: string }).version;
-const SETUP_MADE_FOR = createHash('sha256').update(readFileSync(path.join(REPO, 'scripts/lib/system-setup.sh'))).digest('hex');
-const FEDORA = 'fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e';
-const ALMALINUX = 'almalinux:10@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375';
-const UBUNTU = 'ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18';
-const DEBIAN = 'debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2';
-const SUDO_LOG = '/var/log/koala-sudo.log';
-const PERSON = 'person';
 
 interface Computer {
   asRoot(script: string): Promise<string>;
@@ -37,21 +29,11 @@ async function computer(containers: Containers, started: string[], image: string
   const as = (user: string) => (script: string) => containers.exec(name, ['bash', '-c', `${script} 2>&1`], { user });
   const asRoot = as('0');
   await asRoot(cache.prepared);
-  await asRoot([
-    sudoInstalled,
-    `useradd -m ${PERSON}`,
-    `printf 'Defaults logfile=${SUDO_LOG}\\nDefaults loglinelen=0\\n${PERSON} ALL=(ALL) NOPASSWD: ALL\\n' > /etc/sudoers.d/${PERSON}`,
-    `chmod 440 /etc/sudoers.d/${PERSON}`,
-  ].join(' && '));
+  await asRoot(personWithSudo(sudoInstalled));
   return {
     asRoot,
     asPerson: as(PERSON),
-    ranAsRoot: async () => (await asRoot(`touch ${SUDO_LOG} && cat ${SUDO_LOG}`))
-      .split('\n')
-      .map((line) => /COMMAND=(\S+)(.*)$/.exec(line))
-      .filter((found): found is RegExpExecArray => found !== null)
-      .map((found) => `${path.basename(found[1]!)}${found[2]}`)
-      .filter((command) => command !== 'validate'),
+    ranAsRoot: async () => commandsInSudoLog(await asRoot(`touch ${SUDO_LOG} && cat ${SUDO_LOG}`)),
   };
 }
 
@@ -89,18 +71,17 @@ const VM_READY = [
   'ssh-keygen -q -t ed25519 -N "" -f key && echo key made',
 ].join('\n');
 
-const APT_SUDO = 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sudo >/dev/null';
 const CURL_FROM_APT = 'env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates';
 
 describe.each([
-  { family: 'Fedora', image: FEDORA, manager: DNF5, sudoInstalled: 'dnf -y -q install sudo', packages: 'rpm -qa | sort | sha256sum', curl: undefined, docker: /^dnf .* install docker-ce-29\.9\.0 docker-ce-cli-29\.9\.0 / },
-  { family: 'AlmaLinux', image: ALMALINUX, manager: DNF4, sudoInstalled: 'dnf -y -q install sudo', packages: 'rpm -qa | sort | sha256sum', curl: undefined, docker: /^dnf .* install docker-ce-29\.9\.0 docker-ce-cli-29\.9\.0 / },
-  { family: 'Ubuntu', image: UBUNTU, manager: APT, sudoInstalled: APT_SUDO, packages: 'dpkg-query -W | sort | sha256sum', curl: CURL_FROM_APT, docker: /^env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce=5:29\.9\.0-1~ubuntu\.24\.04~noble / },
-  { family: 'Debian', image: DEBIAN, manager: APT, sudoInstalled: APT_SUDO, packages: 'dpkg-query -W | sort | sha256sum', curl: CURL_FROM_APT, docker: /^env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce=5:29\.9\.0-1~debian\.13~trixie / },
+  { family: 'Fedora', ...DISTRIBUTIONS.Fedora, packages: 'rpm -qa | sort | sha256sum', curl: undefined, docker: /^dnf .* install docker-ce-29\.9\.0 docker-ce-cli-29\.9\.0 / },
+  { family: 'AlmaLinux', ...DISTRIBUTIONS.AlmaLinux, packages: 'rpm -qa | sort | sha256sum', curl: undefined, docker: /^dnf .* install docker-ce-29\.9\.0 docker-ce-cli-29\.9\.0 / },
+  { family: 'Ubuntu', ...DISTRIBUTIONS.Ubuntu, packages: 'dpkg-query -W | sort | sha256sum', curl: CURL_FROM_APT, docker: /^env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce=5:29\.9\.0-1~ubuntu\.24\.04~noble / },
+  { family: 'Debian', ...DISTRIBUTIONS.Debian, packages: 'dpkg-query -W | sort | sha256sum', curl: CURL_FROM_APT, docker: /^env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce=5:29\.9\.0-1~debian\.13~trixie / },
 ])('npm run setup on a fresh $family computer, as a person who may use sudo', ({ family, image, manager, sudoInstalled, packages, curl, docker }) => {
   it('runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there', async () => {
     const progress = progressOf(family);
-    const cache = packageCache(image, manager, SETUP_MADE_FOR, homedir());
+    const cache = packageCache(image, manager, SETUP_MADE_FOR);
     progress.step(`waiting for ${cache.what}, which one run on this computer holds at a time`);
     await heldPackageCache(cache, async () => {
       const containers = containersOn(localCommands(process.env), progress);
@@ -124,7 +105,7 @@ describe.each([
         expect(await box.ranAsRoot()).toEqual([...vmOnly, ...rest]);
         expect(await box.asPerson('docker --version')).toMatch(/^Docker version 29\.9\.0,/);
         expect(await box.asPerson('/usr/local/bin/node -v && /usr/local/bin/npm -v >/dev/null && stat -c %U "$(readlink -f /usr/local/bin/node)"')).toMatch(/^v22\.23\.4\nroot\s*$/);
-        expect(await box.asPerson('for program in unzip lsof; do command -v "$program" >/dev/null && echo "$program is here" || echo "$program is missing"; done')).toBe('unzip is here\nlsof is here');
+        expect(await box.asPerson('for program in unzip lsof bwrap; do command -v "$program" >/dev/null && echo "$program is here" || echo "$program is missing"; done')).toBe('unzip is here\nlsof is here\nbwrap is here');
         expect((await box.asRoot(`id -nG ${PERSON}`)).split(/\s+/)).toContain('docker');
 
         progress.step('the dev tools, as the person, with no sudo: the language server on the repository\'s own TypeScript, and Claude Code asked for');

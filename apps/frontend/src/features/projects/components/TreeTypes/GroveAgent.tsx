@@ -45,14 +45,14 @@ export function GroveAgent({ value, onChange }: {
           ))}
         </select>
         {procedure && (
-          <a href={`#/studio/procedures/${procedure}`} className="flex items-center gap-1 text-[11px] text-emerald-400 hover:text-emerald-300">
+          <a href={`#/agents/procedures/${procedure}`} className="flex items-center gap-1 text-[11px] text-emerald-400 hover:text-emerald-300">
             open {procedure} <ExternalLink size={11} />
           </a>
         )}
       </div>}
       <p className="text-[11px] text-slate-500 mt-1">
         Its procedure is how a tree of this type grows: which agents work, judge and plan its leaves, and every limit
-        on them. Copy it in the Studio to change any of that.
+        on them. Copy it on Agents, under Procedures, to change any of that.
       </p>
     </div>
   );

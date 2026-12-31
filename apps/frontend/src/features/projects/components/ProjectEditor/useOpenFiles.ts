@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { getProjectFileContent, saveProjectFileContent, deleteProjectFile } from '../../api/project-files.js'
 import { errorMessage } from '../../../../api/client.js'
+import { useUnsaved } from '../../../platform'
 import { isDirty, type OpenFile } from './shared.js'
 
 export function useOpenFiles(projectId: string) {
@@ -14,6 +15,8 @@ export function useOpenFiles(projectId: string) {
   const [conflictPath, setConflictPath] = useState<string | null>(null)
 
   const active = openFiles.find((f) => f.path === activePath) ?? null
+  const edited = openFiles.filter(isDirty).map((f) => f.path)
+  useUnsaved(edited.length > 0, edited.join(', '))
 
   const loadFile = async (path: string) => {
     const fresh = await getProjectFileContent(projectId, path)

@@ -5,6 +5,8 @@ export type { ConsolidationReport } from './lib/memory-consolidate.js';
 export { indexerFrom, indexingFrom, indexMemories, removeMemories, searchMemories, searcherFrom, similarTo, unindexerFrom } from './lib/memory-index.js';
 export type { MemoryIndexer, MemoryIndexing, MemorySearcher, MemoryUnindexer } from './lib/memory-index.js';
 export { memoryPointer, memoryPointerDown, recalledInOrder, roomForMemories } from './lib/memory-recall.js';
+export { keptFrom } from './lib/kept-from.js';
+export type { GrantKeeping, KeptFrom, TalkHeard } from './lib/kept-from.js';
 export { buildMemoryContext } from './lib/memory-store.js';
 export type { MemoryItem, PracticeTrial } from './lib/memory-store.js';
 export { memoriesRouter } from './routes/memories.js';

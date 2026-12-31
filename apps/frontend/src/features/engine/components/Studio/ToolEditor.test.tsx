@@ -5,6 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ToolEditor from './ToolEditor'
 import { blanksIn, blankTool, commandProblems } from './tool-forms'
 import type { EngineTool } from '../../api/engineTools'
+import { Queried } from '../../../../test/queried'
+import { refused } from '../../../../test/refused'
+import { unsavedNow } from '../../../platform'
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -76,6 +79,20 @@ describe('the tools a person can edit', () => {
       command: 'rg --count {pattern}',
       needs: ['jq'],
     })))
+  })
+
+  it('is named among what signing out would lose while it holds edits not saved, and no more once they are saved', async () => {
+    vi.mocked(saveEngineTool).mockResolvedValue({ tool: tool({ mine: true }), rebuilding: ['executor'], failed: [] })
+    await edit('jq_query')
+    expect(unsavedNow()).toEqual([])
+    const command = screen.getByLabelText('Command it runs in the workspace')
+    await userEvent.type(command, ' .')
+    expect(unsavedNow()).toEqual(['jq_query'])
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/executor is rebuilding a workspace/)).toBeInTheDocument()
+    expect(unsavedNow()).toEqual([])
+    await userEvent.type(command, '/')
+    expect(unsavedNow()).toEqual(['jq_query'])
   })
 
   it('saves a tool stored before the two flags were required, saying false rather than nothing', async () => {
@@ -157,6 +174,48 @@ describe('the tools a person can edit', () => {
     expect(screen.getByText('the command fills in {nowhere}, which is not an argument')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     expect(saveEngineTool).not.toHaveBeenCalled()
+  })
+
+  it('says every reason a tool was not saved, and keeps what was written', async () => {
+    vi.mocked(saveEngineTool).mockRejectedValueOnce(refused(400, { error: 'That tool cannot be saved.', problems: ['nothing installs rg'] }))
+    await edit('jq_query')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('That tool cannot be saved.')).toBeInTheDocument()
+    expect(screen.getByText('nothing installs rg')).toBeInTheDocument()
+    expect(screen.getByLabelText('Command it runs in the workspace')).toHaveValue('rg --count {pattern}')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('closes under the name it was saved by, and under none when nothing was saved', async () => {
+    const onClose = vi.fn()
+    vi.mocked(saveEngineTool).mockImplementation(async (saved) => ({ tool: saved as EngineTool, rebuilding: [], failed: [] }))
+    render(<Queried><ToolEditor tool={tool({ name: 'jq_query', mine: true })} onClose={onClose} /></Queried>)
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenLastCalledWith(undefined)
+
+    const name = screen.getByLabelText('Name the model calls it by')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'count_every_line')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onClose).toHaveBeenLastCalledWith('count_every_line'))
+  })
+
+  it('closes under the name it was saved by after telling who is rebuilding', async () => {
+    const onClose = vi.fn()
+    vi.mocked(saveEngineTool).mockImplementation(async (saved) => ({ tool: saved as EngineTool, rebuilding: ['executor'], failed: [] }))
+    render(<Queried><ToolEditor tool={tool({ name: 'jq_query', mine: true })} onClose={onClose} /></Queried>)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/executor is rebuilding a workspace/)).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledWith('jq_query')
+  })
+
+  it('says why a copy could not be deleted', async () => {
+    vi.mocked(deleteEngineTool).mockRejectedValueOnce(refused(409, { error: 'executor still holds it.' }))
+    await edit('jq_query')
+    await userEvent.click(screen.getByRole('button', { name: 'Delete my copy' }))
+    expect(await screen.findByText('executor still holds it.')).toBeInTheDocument()
   })
 
   it('only offers to delete a tool of your own', async () => {
