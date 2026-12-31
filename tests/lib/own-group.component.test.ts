@@ -35,14 +35,16 @@ const SYSTEMCTL = [
 interface Started { pid: number | undefined; said: () => string; heard: (words: string) => Promise<void>; ended: Promise<number | null> }
 interface Computer { repo: string; commit: string; folder: string; start: (stage: string) => Started; record: () => GateRecord | undefined; units: () => string[] }
 
-function computer(systemdRun = MAKES_THE_GROUP): Computer {
+const NO_SESSION = 'echo "Failed to connect to user scope bus via local transport: no session here" >&2; exit 1';
+
+function computer(systemdRun = MAKES_THE_GROUP, systemctl = SYSTEMCTL): Computer {
   const folder = mkdtempSync(join(tmpdir(), 'koala-own-group-'));
   folders.push(folder);
   const bin = join(folder, 'bin');
   const repo = join(folder, 'repo');
   mkdirSync(join(repo, 'tests'), { recursive: true });
   mkdirSync(bin);
-  standIn(bin, 'systemctl', SYSTEMCTL);
+  standIn(bin, 'systemctl', systemctl);
   standIn(bin, 'systemd-run', systemdRun);
   standIn(bin, 'journalctl', 'if [ -e "$STANDIN/memory-ended" ]; then echo "koala-soak: systemd-oomd killed 3 process(es) in this unit."; fi');
   const git = (...args: string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
@@ -75,7 +77,7 @@ function computer(systemdRun = MAKES_THE_GROUP): Computer {
       mkdirSync(folder + '/cgroup');
       writeFileSync(folder + '/cgroup/memory.events', 'oom 0\\noom_kill 0\\n');
       const apart = spawn('sleep', ['infinity'], { detached: true, stdio: 'ignore' });
-      spawnSync('bash', ['-c', 'echo "$0 $1 $$" | tr " " "\\\\n" > "$STANDIN/cgroup/cgroup.procs"; trap \\'echo "the suite cleaned its VMs"; kill -0 $1 && echo "the dev stack was left alone"; kill $1 $!; exit 143\\' TERM; echo "a suite runs"; sleep infinity & wait', String(process.pid), String(apart.pid)], { stdio: ['ignore', 'inherit', 'inherit'] });
+      spawnSync('bash', ['-c', 'trap \\'echo "the suite cleaned its VMs"; kill -0 $1 && echo "what runs apart was left alone"; kill $1 $!; exit 143\\' TERM; echo "a suite runs"; sleep infinity & wait', String(process.pid), String(apart.pid)], { stdio: ['ignore', 'inherit', 'inherit'] });
     }
     setInterval(() => {}, 1000);
     console.log('soaking as ' + process.pid + ' with ' + stage);
@@ -116,20 +118,20 @@ describe('a soak started by the small process that records how it ends', () => {
     process.kill(-soak.pid!, 'SIGINT');
     expect(await soak.ended).toBe(130);
     expect(soak.said()).toContain('its VMs are cleaned up');
-    expect(units()).toEqual([`koala-soak-${soak.pid}-record.scope`, `koala-soak-${soak.pid}.scope`]);
+    expect(units()).toEqual([`koala-soak-${soak.pid}-try.scope`, `koala-soak-${soak.pid}-record.scope`, `koala-soak-${soak.pid}.scope`]);
     expect(record()!.soaking).toBeUndefined();
     expect(record()!.soakEndings).toEqual([expect.objectContaining({ how: 'stopped', unit: `koala-soak-${soak.pid}.scope`, unfinished: ['test:release-live'] })]);
     expect(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: repo, encoding: 'utf8' })).toMatch(/ending early in the soak, stopped, with release-live not finished/);
   });
 
-  it('hands a stop sent to it alone, as stopping the nightly service does, to the suite the soak is running, and leaves the dev stack be', async () => {
+  it('hands a stop sent to it alone, as stopping the nightly service does, to the suite the soak is running, and leaves what runs in a process group apart be', async () => {
     const { start, record } = computer();
     const soak = start('runs a suite');
     await soak.heard('a suite runs');
     process.kill(soak.pid!, 'SIGTERM');
     await soak.heard('the suite cleaned its VMs');
     expect(await soak.ended).toBe(143);
-    expect(soak.said()).toContain('the dev stack was left alone');
+    expect(soak.said()).toContain('what runs apart was left alone');
     expect(record()!.soakEndings).toEqual([expect.objectContaining({ how: 'stopped' })]);
   });
 
@@ -153,7 +155,38 @@ describe('a soak started by the small process that records how it ends', () => {
     expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()).toBe(commit);
   });
 
-  it('never soaks when systemd cannot make the group, and ends failing with systemd\'s reason', async () => {
+  it('soaks in the terminal\'s own group where there is no session, says so, cleans up at Ctrl-C and records that it was stopped, asking systemd nothing more', async () => {
+    const { start, record, units } = computer(MAKES_THE_GROUP, NO_SESSION);
+    const soak = start('cleans');
+    await soak.heard('soaking as');
+    expect(soak.said()).toContain('(Failed to connect to user scope bus via local transport: no session here), so it runs in the terminal\'s own group');
+    process.kill(-soak.pid!, 'SIGINT');
+    expect(await soak.ended).toBe(130);
+    expect(soak.said()).toContain('its VMs are cleaned up');
+    expect(units()).toEqual([]);
+    expect(record()!.soakEndings).toEqual([expect.objectContaining({ how: 'stopped', unit: `koala-soak-${soak.pid}`, ungrouped: 'Failed to connect to user scope bus via local transport: no session here' })]);
+  });
+
+  it('hands a stop sent to it alone to the suite there too, and records one that failed, and one that was killed without guessing why', async () => {
+    const stopped = computer(MAKES_THE_GROUP, NO_SESSION);
+    const suite = stopped.start('runs a suite');
+    await suite.heard('a suite runs');
+    process.kill(suite.pid!, 'SIGTERM');
+    await suite.heard('the suite cleaned its VMs');
+    expect(await suite.ended).toBe(143);
+    const failed = computer(MAKES_THE_GROUP, NO_SESSION);
+    expect(await failed.start('fails').ended).toBe(1);
+    expect(failed.record()!.soakEndings).toEqual([expect.objectContaining({ how: 'failed' })]);
+    const killed = computer(MAKES_THE_GROUP, NO_SESSION);
+    const soak = killed.start('runs');
+    await soak.heard('soaking as');
+    process.kill(soakPidIn(soak.said()), 'SIGKILL');
+    expect(await soak.ended).toBe(137);
+    expect(killed.record()!.soakEndings).toEqual([expect.objectContaining({ how: 'killed' })]);
+    expect(soak.said()).toContain('nothing here can say whether for memory');
+  });
+
+  it('never soaks when systemd is there and fails to make the group, and ends failing with systemd\'s reason', async () => {
     const { start, record } = computer('echo "Failed to start transient scope unit: refused here" >&2; exit 1');
     const soak = start('runs');
     expect(await soak.ended).toBe(1);

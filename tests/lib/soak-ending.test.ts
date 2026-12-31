@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GateRecord, SoakEnding } from './gates.js';
-import { earlyEnd, endedRecord, endingSaid, howEnded, lastEndingSaid, ledgerEnded, settledResult, soakBegun, type GroupLook } from './soak-ending.js';
+import { besideIn, earlyEnd, endedRecord, endingSaid, howEnded, lastEndingSaid, ledgerEnded, settledResult, soakBegun, type GroupLook, type RunningProcess } from './soak-ending.js';
 
 const UNIT = 'koala-soak-4242.scope';
 const BEGAN = '2026-12-30T09:00:00.000Z';
@@ -22,6 +22,13 @@ describe('how a soak ended', () => {
     ['memory', { code: null, signal: 'SIGKILL' }, 'oom-kill', ''],
   ] as const)('is %s for %j with systemd\'s result "%s"', (how, exit, result, journal) => {
     expect(howEnded(exit, result, journal)).toBe(how);
+  });
+});
+
+describe('what a stop sent to the soak alone is handed on to', () => {
+  it('is everything the soak started that a Ctrl-C in its terminal would have reached, and nothing else', () => {
+    const at = (pid: number, parent: number, group: number): RunningProcess => ({ pid, parent, group });
+    expect(besideIn([at(1, 0, 1), at(10, 1, 10), at(20, 10, 10), at(30, 20, 10), at(31, 30, 10), at(40, 20, 40), at(41, 40, 40), at(50, 10, 10)], 20)).toEqual([30, 31]);
   });
 });
 
@@ -97,6 +104,25 @@ describe('what the next soak says of the last', () => {
 
   it('says of one ended without the watchdog that it was not running', () => {
     expect(endingSaid(ending('kernel', { watchdog: 'inactive' }))).toContain('the memory watchdog was not running (inactive)');
+  });
+
+  describe('that ran in the terminal\'s own group', () => {
+    const { watchdog: _none, ...there } = ending('unknown', { unit: 'koala-soak-4242', ungrouped: 'there is no systemd here' });
+
+    it('says that nothing recorded its end and where it ran, naming memory as one thing that could have ended both', () => {
+      expect(lastEndingSaid({ commit: 'c', soakEndings: [there] })).toBe(`the last soak of this commit, begun ${BEGAN}, did not finish: nothing recorded how it ended; it ran in the terminal's own group (there is no systemd here), so a memory shortage, the terminal closing or a restart may have ended it with what records it, or it is still running. Not finished then: release-live`);
+    });
+
+    it('says of one that was killed that nothing there can tell whether memory was why, and of one stopped where it ran', () => {
+      expect(endingSaid({ ...there, how: 'killed' })).toBe(`it was killed at ${AT}, and nothing here can say whether for memory; it ran in the terminal's own group (there is no systemd here)`);
+      expect(endingSaid({ ...there, how: 'stopped' })).toMatch(/^it was stopped at .*; it ran in the terminal's own group \(there is no systemd here\)$/);
+    });
+
+    it('keeps the fact on the commit\'s record from its start to its end', () => {
+      const begun = soakBegun({ commit: 'c' }, { unit: 'koala-soak-9', ungrouped: 'there is no systemd here' }, AT);
+      expect(begun.soaking).toEqual({ unit: 'koala-soak-9', ungrouped: 'there is no systemd here', began: AT, running: [] });
+      expect(soakBegun(begun, { unit: 'koala-soak-10.scope', watchdog: 'active' }, AT).soakEndings).toEqual([{ unit: 'koala-soak-9', ungrouped: 'there is no systemd here', began: AT, at: AT, how: 'unknown', unfinished: [] }]);
+    });
   });
 });
 

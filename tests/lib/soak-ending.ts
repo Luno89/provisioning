@@ -25,6 +25,14 @@ export function howEnded({ code, signal }: SoakExit, result: string, journal: st
   return (signal === null ? STOPPED_CODES.includes(code!) : STOPPED.includes(signal)) ? 'stopped' : 'killed';
 }
 
+export interface RunningProcess { pid: number; parent: number; group: number }
+
+export function besideIn(running: readonly RunningProcess[], soak: number): number[] {
+  const group = running.find(({ pid }) => pid === soak)?.group;
+  const under = (parent: number): number[] => running.filter((one) => one.parent === parent).flatMap((one) => [...(one.group === group ? [one.pid] : []), ...under(one.pid)]);
+  return under(soak);
+}
+
 export interface GroupLook { active: boolean; result: string; cgroup: string }
 
 export interface Settling { look: () => Promise<GroupLook>; memoryEnded: (cgroup: string) => Promise<boolean>; pause: () => Promise<void> }
@@ -37,22 +45,27 @@ export async function settledResult({ look, memoryEnded, pause }: Settling): Pro
   }
 }
 
-function saidOf({ unit, at, how }: SoakEnding): string {
+function saidOf({ unit, at, how, ungrouped }: SoakEnding): string {
   const systemd = `(systemd: ${unit}, Result=${OOM})`;
   switch (how) {
     case 'watchdog': return `the memory watchdog ended the soak's group at ${at}, as this computer ran short of memory ${systemd}`;
     case 'kernel': return `the kernel's out-of-memory killer ended a program of the soak's at ${at}, and systemd stopped the rest of its group ${systemd}`;
     case 'memory': return `the soak's group was ended for memory at ${at} ${systemd}, and its journal does not say whether by the watchdog or by the kernel`;
     case 'stopped': return `it was stopped at ${at}, by Ctrl-C, by its terminal closing or by a stop sent to it`;
-    case 'killed': return `it was killed at ${at}, and as far as systemd knows that had nothing to do with memory`;
-    case 'unknown': return 'nothing recorded how it ended: it is still running, or what records it was ended too, as a restart does';
+    case 'killed': return `it was killed at ${at}, and ${ungrouped === undefined ? 'as far as systemd knows that had nothing to do with memory' : 'nothing here can say whether for memory'}`;
+    case 'unknown': return ungrouped === undefined ? 'nothing recorded how it ended: it is still running, or what records it was ended too, as a restart does' : 'nothing recorded how it ended';
     case 'finished': return `it finished at ${at}`;
     case 'failed': return `it failed at ${at}`;
   }
 }
 
-export const endingSaid = (ending: SoakEnding): string =>
-  `${saidOf(ending)}${ending.watchdog === 'active' ? '' : `; the memory watchdog was not running (${ending.watchdog})`}`;
+function whereSaid({ how, watchdog, ungrouped }: SoakEnding): string {
+  if (ungrouped === undefined) return watchdog === 'active' ? '' : `; the memory watchdog was not running (${watchdog})`;
+  const lost = how === 'unknown' ? ', so a memory shortage, the terminal closing or a restart may have ended it with what records it, or it is still running' : '';
+  return `; it ran in the terminal's own group (${ungrouped})${lost}`;
+}
+
+export const endingSaid = (ending: SoakEnding): string => `${saidOf(ending)}${whereSaid(ending)}`;
 
 const names = (scripts: readonly string[]): string => scripts.map(shortName).join(', ');
 

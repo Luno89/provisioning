@@ -1,13 +1,13 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import { commitLedger, readRecord, writeRecord } from './lib/gate-records.js';
-import { inSoakGroup } from './lib/own-group.js';
+import { soakStartOf } from './lib/own-group.js';
 import { here } from './lib/processes.js';
 import { forwardStops } from './lib/run-live-signals.js';
-import { earlyEnd, endedFromOutside, endedRecord, endingSaid, howEnded, ledgerEnded, settledResult, type GroupLook, type SoakExit } from './lib/soak-ending.js';
+import { besideIn, earlyEnd, endedFromOutside, endedRecord, endingSaid, howEnded, ledgerEnded, settledResult, type GroupLook, type RunningProcess, type SoakExit } from './lib/soak-ending.js';
 import { RUN_LOG_FILES } from './lib/step-names.js';
 
 const CGROUPS = '/sys/fs/cgroup';
@@ -22,22 +22,25 @@ async function lookAt(unit: string): Promise<GroupLook> {
   return { active: ['active', 'deactivating'].includes(value('ActiveState')), result: value('Result'), cgroup: value('ControlGroup') };
 }
 
-const processGroupOf = (pid: number): number => Number(readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ')[2]);
-
-function stopBeside(pid: number, group: number): void {
+function unlessGone<T>(act: () => T): T | undefined {
   try {
-    if (processGroupOf(pid) === group) process.kill(pid, 'SIGTERM');
+    return act();
   } catch (err) {
-    if (!['ENOENT', 'ESRCH'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+    if (['ENOENT', 'ESRCH'].includes((err as NodeJS.ErrnoException).code ?? '')) return undefined;
+    throw err;
   }
 }
 
-async function stopWhatItRuns(unit: string, soak: number): Promise<void> {
-  const { cgroup } = await lookAt(unit);
-  const members = join(CGROUPS, cgroup, 'cgroup.procs');
-  if (cgroup === '' || !existsSync(members)) return;
-  const group = processGroupOf(process.pid);
-  for (const pid of readFileSync(members, 'utf8').split('\n').filter(Boolean).map(Number)) if (pid !== soak) stopBeside(pid, group);
+function processNow(pid: number): RunningProcess | undefined {
+  const stat = unlessGone(() => readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  if (stat === undefined) return undefined;
+  const [, parent, group] = stat.replace(/^.*\) /s, '').split(' ');
+  return { pid, parent: Number(parent), group: Number(group) };
+}
+
+function stopWhatItRuns(soak: number): void {
+  const running = readdirSync('/proc').filter((name) => /^\d+$/.test(name)).flatMap((name) => processNow(Number(name)) ?? []);
+  for (const pid of besideIn(running, soak)) unlessGone(() => process.kill(pid, 'SIGTERM'));
 }
 
 async function memoryEnded(cgroup: string): Promise<boolean> {
@@ -48,14 +51,19 @@ async function memoryEnded(cgroup: string): Promise<boolean> {
   return (await here.run({ command: 'python3', args: ['-I', '-c', ENDED_BY_WATCHDOG, folder] })).code !== UNMARKED;
 }
 
+async function systemdOf(unit: string): Promise<{ result: string; journal: string }> {
+  const pause = (): Promise<void> => new Promise((done) => { setTimeout(done, LOOK_AGAIN_MS); });
+  const result = await settledResult({ look: () => lookAt(unit), memoryEnded, pause });
+  const journal = await here.run({ command: 'journalctl', args: ['--user', '-u', unit, '-o', 'cat', '--no-pager'] });
+  return { result, journal: journal.stdout };
+}
+
 async function record(unit: string, repo: string, code: string, exit: SoakExit): Promise<void> {
   const kept = readRecord(repo, code);
   if (kept?.soaking?.unit !== unit) return;
   const { running, ...soaking } = kept.soaking;
-  const pause = (): Promise<void> => new Promise((done) => { setTimeout(done, LOOK_AGAIN_MS); });
-  const result = endedFromOutside(exit) ? await settledResult({ look: () => lookAt(unit), memoryEnded, pause }) : '';
-  const journal = await here.run({ command: 'journalctl', args: ['--user', '-u', unit, '-o', 'cat', '--no-pager'] });
-  const how = howEnded(exit, result, journal.stdout);
+  const { result, journal } = endedFromOutside(exit) && soaking.ungrouped === undefined ? await systemdOf(unit) : { result: '', journal: '' };
+  const how = howEnded(exit, result, journal);
   const ending = { ...soaking, at: new Date().toISOString(), how, unfinished: running };
   writeRecord(repo, endedRecord(kept, ending));
   if (!earlyEnd(how)) return;
@@ -63,14 +71,12 @@ async function record(unit: string, repo: string, code: string, exit: SoakExit):
   console.error(`\n✗ soak: ${endingSaid(ending)}. It is on the commit's record${committed ? ', and the live ledger is committed on top' : ''}`);
 }
 
-const [unit, repo, code, ...command] = process.argv.slice(2);
-if (unit === undefined || repo === undefined || code === undefined || command.length === 0) throw new Error('the soak starts this itself: npm run soak');
-const [program, ...args] = inSoakGroup(unit, command);
-const soak = spawn(program!, args, { stdio: 'inherit' });
+const [unit, repo, code, ungrouped, ...asked] = process.argv.slice(2);
+if (unit === undefined || repo === undefined || code === undefined || ungrouped === undefined || asked.length === 0) throw new Error('the soak starts this itself: npm run soak');
+const { command: [program, ...args], env } = soakStartOf(unit, ungrouped, asked);
+const soak = spawn(program!, args, { stdio: 'inherit', env });
+process.on('SIGTERM', () => { stopWhatItRuns(soak.pid!); });
 forwardStops(process, soak);
-let told: Promise<void> | undefined;
-process.on('SIGTERM', () => { told ??= stopWhatItRuns(unit, soak.pid!).catch((err: Error) => { console.error(`what the soak was running could not be told to stop: ${err.message}`); }); });
 const [exitCode, signal] = await once(soak, 'exit') as [number | null, NodeJS.Signals | null];
-await told;
 await record(unit, repo, code, { code: exitCode, signal });
 process.exit(exitCode ?? 128 + constants.signals[signal!]);
