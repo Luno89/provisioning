@@ -1917,4 +1917,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Before changing code a worker finds, audits and where missing writes the tests that will prove the change, and runs those first. A worker proves a change with a test first and then only the tests the change reaches, layer by layer up to the VM suites, from the graph the coupler keeps; it does not run ship or whole layers. Ship plans every step the same way; a pass counts for ship only where it was run on the completely merged code, never on code that has changed since (2026-12-31T07:23, narrowing the carrying of worktree passes agreed at 05:59): what a change reaches runs again after its merge, since a merge can take the wrong side, and what two changes both touched is dirty. The details are settled by building it. The gain looked for first is workers running only the tests they need. A hook refuses a wider run than the change reaches and keeps count of runs that could not have caught anything and of which layer caught each failure, so the layers that catch most are made fast. A piece of work is two agents: one finds the code and the tests and writes the failing test, the other fixes the code against those tests. Decided 2026-12-31; none of it is built on main yet.',
   },
+  {
+    id: 'a-run-that-ran-nothing-is-no-signal',
+    subject: 'What a live suite that failed before running anything says about its last good proof',
+    terms: ['coupling', 'proofs', 'live suites', 'empty failure'],
+    words: [
+      { at: '2026-12-31T07:28', answering: 'Should a live suite\'s run that failed before running anything be ignored when a real pass exists?', text: 'Yeah it shouldn\'t count, a run that didn\'t run isn\'t signal' },
+    ],
+    reading: 'A run of a live suite that failed before running any code proves nothing and disproves nothing: the coupling check leaves it out whenever the test has a proof that ran code, so it never hides a real pass. A failed run that did run code counts as before, a test whose only proof is an empty failure is still listed as failed, and a real pass still stops counting once the code it ran changes. Built on the branch fix/empty-failed-run-proves-nothing (1ccc871d4, 2026-12-28); not on main when this was decided.',
+  },
 ];
