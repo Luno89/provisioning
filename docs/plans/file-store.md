@@ -55,7 +55,7 @@ browser never talks to the store.
 | Content-Type on put, read back on stat | `ObjectStore.ts:76`; `ObjectStore.ts:136-138` (old buckets only) | read |
 | Not-found as a code | `NotFound`/`NoSuchKey` (`ObjectStore.ts:29-32`) | read |
 | Temporary failures | `SlowDown`, `ServiceUnavailable`, `InternalError`, `RequestTimeout`, `XMinioServerNotInitialized` (`packages/engine-core/src/failures.ts:32`, `:143`) | concept `dependencies` |
-| Health | `GET /minio/health/live` (`platform/lib/dependencies.ts:19`, `:191`; `platform/wiring/dependencies.ts:84`); the chart's readiness `GET /minio/health/ready` (`charts/instance/templates/minio.yaml:49-53`) | refs `minioHealthUrl` |
+| Health | `GET /minio/health/ready` (`platform/lib/dependencies.ts:19`, `:191`; `platform/wiring/dependencies.ts:84`); the chart's readiness `GET /minio/health/ready` (`charts/instance/templates/minio.yaml:49-53`) | refs `minioHealthUrl` |
 
 The S3 client is the `minio` npm package 8.0.7 (`apps/backend/package.json:57`), imported only by `ObjectStore.ts:2`,
 `MinioArtifactStore.ts:1` (a type) and `ObjectStore.test.ts`. Its last release was 2026-02-27 and its maker has left open source
