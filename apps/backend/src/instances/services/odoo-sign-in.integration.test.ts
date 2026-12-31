@@ -225,14 +225,14 @@ beforeAll(async () => {
       return waiting('Odoo HTTP port not listening yet');
     }
   }, () => odooContainer!.ended(ctx, quiet));
-}, 240_000);
+});
 
 afterAll(async () => {
   if (odooContainer?.remove) await odooContainer.remove(ctx, quiet);
   if (filestoreVolume) await execFileAsync('docker', ['volume', 'rm', filestoreVolume]).catch((err: Error) => { if (!/no such volume/i.test(err.message)) throw err; });
   if (pgContainer?.remove) await pgContainer.remove(ctx, quiet);
   if (root) await root.close();
-}, 60_000);
+});
 
 describe('real Odoo 20 container signing in through real RootProvider (PKCE S256 + RS256)', () => {
   it('serves its own sign-in page from the database its setup step made, before and without Koala\'s sign-in, and the step run again leaves that database as it is', async () => {
@@ -242,7 +242,7 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     expect(await login.text()).toContain('name="login"');
     const selector = await fetch(`http://odoo.localhost:${odooPort}/web`, { redirect: 'manual' });
     expect(selector.headers.get('location') ?? '').not.toContain('/web/database/selector');
-  }, 60_000);
+  });
 
   it('gives the administrator the deploy\'s password once, and refuses a Postgres password that is not the deploy\'s with why', async () => {
     expect(databaseStepsSaid[0]).toContain('Set Odoo\'s administrator password to this deploy\'s own');
@@ -258,7 +258,7 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     };
     expect((await signIn(ADMIN_PASSWORD)).result?.uid).toBe(2);
     expect((await signIn('admin')).result?.uid).toBeUndefined();
-  }, 60_000);
+  });
 
   it('auto-redirects /web/login to root with PKCE S256, completes code exchange + RS256 JWKS verification, lands as admin, and keeps client secret out of Postgres', async () => {
     await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
@@ -351,7 +351,7 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     ]);
     expect(dbDump).toContain('Koala');
     expect(dbDump).not.toContain(clientSecret);
-  }, 60_000);
+  });
 
   type OdooSession = { uid?: number | false | null; username?: string; is_admin?: boolean; is_system?: boolean };
   const sessionHeld = async (cookie: string): Promise<OdooSession> => {
@@ -406,7 +406,7 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     expect(first.session.uid).not.toBe(2);
     expect(await signInToOdoo(COLLABORATOR.id)).toMatchObject({ session: { uid: first.session.uid, username: COLLABORATOR.email } });
     expect(await signInToOdoo(OWNER.id)).toMatchObject({ session: { uid: 2, username: OWNER.email, is_system: true } });
-  }, 120_000);
+  });
 
   it('ends someone\'s open Odoo session when they sign out everywhere, by the command Odoo\'s description names, and keeps their account for their next sign-in', async () => {
     await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
@@ -422,7 +422,7 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     expect(await sessionHeld(owners.cookie)).toMatchObject({ uid: 2 });
     expect(await odooAccount(COLLABORATOR.email)).toBe('t');
     expect(await signInToOdoo(COLLABORATOR.id)).toMatchObject({ session: { uid: held.session.uid, is_system: true } });
-  }, 180_000);
+  });
 
   it('makes no account for someone the Odoo is not shared with: root refuses them and Odoo says the sign-in failed', async () => {
     await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
@@ -432,7 +432,7 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
       '-tAc', `SELECT count(*) FROM res_users WHERE login = '${STRANGER.email}'`,
     ]);
     expect(stdout.trim()).toBe('0');
-  }, 60_000);
+  });
 
   it('removed from the project, someone\'s open Odoo session ends at once, their account is disabled with its data kept, and root no longer signs them in', async () => {
     await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
@@ -446,5 +446,5 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     expect(await odooAccount(COLLABORATOR.email)).toBe('f');
     expect(await signInToOdoo(COLLABORATOR.id)).toEqual({ landed: expect.stringContaining('oauth_error') as unknown });
     expect(await signInToOdoo(OWNER.id)).toMatchObject({ session: { uid: 2, is_system: true } });
-  }, 180_000);
+  });
 });

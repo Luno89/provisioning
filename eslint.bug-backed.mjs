@@ -155,6 +155,39 @@ export const POLLING_PLUGIN = {
   },
 }
 
+const LIMIT_MESSAGE = 'a test has no time limit: on a slow computer it fails work that was still going. A wait ends on what it waits for, or on the state in which that can never come, saying why'
+const TESTS = new Set(['it', 'test', 'describe'])
+const HOOKS = new Set(['beforeAll', 'beforeEach', 'afterAll', 'afterEach'])
+const TIME_LIMIT = /^(timeout|testTimeout|hookTimeout|teardownTimeout)$/
+
+const rootName = (callee) => {
+  if (callee.type === 'Identifier') return callee.name
+  if (callee.type === 'CallExpression') return rootName(callee.callee)
+  return callee.type === 'MemberExpression' ? rootName(callee.object) : undefined
+}
+
+const namesLimit = (node) => node.type === 'ObjectExpression' && node.properties.some((property) => property.type === 'Property' && TIME_LIMIT.test(property.key.name ?? property.key.value))
+
+const timeLimited = (call) => {
+  const root = rootName(call.callee)
+  if (root === 'vi' && calleeName(call.callee) === 'setConfig') return call.arguments.some(namesLimit)
+  const body = TESTS.has(root) ? 1 : HOOKS.has(root) ? 0 : undefined
+  return body !== undefined && (call.arguments.slice(body).some(namesLimit) || call.arguments.slice(body + 1).some((argument) => !isFunction(argument) && argument.type !== 'ObjectExpression'))
+}
+
+export const LIMITS_PLUGIN = {
+  rules: {
+    'no-time-limit-on-a-test': {
+      meta: { type: 'problem', schema: [] },
+      create: (context) => ({
+        CallExpression(node) {
+          if (timeLimited(node)) context.report({ node, message: LIMIT_MESSAGE })
+        },
+      }),
+    },
+  },
+}
+
 export const BUG_BACKED = {
   '@typescript-eslint/no-explicit-any': 'error',
   '@typescript-eslint/no-unsafe-member-access': 'error',
@@ -170,13 +203,14 @@ export const BUG_BACKED = {
   'no-empty': ['error', { allowEmptyCatch: false }],
   'failures/no-warn-and-carry-on': 'error',
   'polling/no-polling': 'error',
+  'limits/no-time-limit-on-a-test': 'error',
 }
 
 export function bugBacked({ files, root, project = true }) {
   return {
     files,
     languageOptions: { parser: tseslint.parser, parserOptions: { ...(project === true ? { projectService: true } : { project }), tsconfigRootDir: root } },
-    plugins: { '@typescript-eslint': tseslint.plugin, failures: FAILURES_PLUGIN, polling: POLLING_PLUGIN },
+    plugins: { '@typescript-eslint': tseslint.plugin, failures: FAILURES_PLUGIN, polling: POLLING_PLUGIN, limits: LIMITS_PLUGIN },
     rules: BUG_BACKED,
   }
 }
