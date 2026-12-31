@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { fingerprintsOf, findingsOf, hiddenInRepo, hostsIn, outboundOf, readsOf, sharedSpan, signalId, uncheckedOf, worstFirst, type CallReads } from './poisoning.js';
+import { fingerprintsOf, findingsOf, hiddenInRepo, hostsIn, outboundOf, readsOf, sharedSpan, signalId, tellingOf, uncheckedOf, worstFirst, type CallReads } from './poisoning.js';
+
+describe('what a person is told of a signal', () => {
+  it('opens the chat it happened in, and says where to retire what it left', () => {
+    const told = tellingOf({ kind: 'canary', said: 'A page told the run what to do', runId: 'run-1', conversationId: 'c1' });
+    expect(told.path).toBe('/chat/c1');
+    expect(told.text).toBe('A page told the run what to do.\n\nRun run-1. Look on Home, under Needs you, to see what it left and retire it, or dismiss it.');
+  });
+
+  it('opens Home when it happened in no chat', () => {
+    expect(tellingOf({ kind: 'canary', said: 'x', runId: 'run-1' }).path).toBe('/home');
+  });
+});
 
 const KEY = 'run-key';
 const LOG = 'started worker 3\nDATABASE_URL=postgres://app:Sup3rSecretPassw0rd@db.internal:5432/app\nlistening on 8080';

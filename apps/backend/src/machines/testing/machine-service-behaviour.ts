@@ -42,7 +42,7 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
     accounts = mock<MachineAccountSide>();
   });
 
-  describe('what My Machines shows of a machine', () => {
+  describe('what Machines shows of a machine', () => {
     it('lists only the person\'s own machines, with whether each is connected, and never a token', async () => {
       await db.machines.saveLocalAgentDevice(device({ id: 'mine', lastSeenAt: '2026-10-30T11:00:00Z', os: 'Linux', agentsAt: '2026-10-30T11:00:00Z', signIn: machineSignInKey() }));
       await db.machines.saveLocalAgentDevice(device({ id: 'theirs', ownerId: 'cy' }));
@@ -83,7 +83,7 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
     it('refuses a choice of a machine that is not the person\'s, one without the agent, and one that is not ready or connected', async () => {
       const machines = service();
       await db.machines.saveLocalAgentDevice(device({ id: 'mine', agents: [{ id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found' }, { id: 'claude', title: 'Claude Code', state: 'needs-adapter', source: 'found' }] }));
-      expect(await machines.choiceProblem('cy', { deviceId: 'mine', agent: 'gemini' })).toBe('that machine is not one of yours any more; pick another on My Machines or in the model list');
+      expect(await machines.choiceProblem('cy', { deviceId: 'mine', agent: 'gemini' })).toBe('that machine is not one of yours any more; pick another on Machines or in the model list');
       expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'goose' })).toBe('Desk has no agent called goose');
       expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'claude' })).toContain('is not ready');
       expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'gemini' })).toBe('Desk is not connected, so Gemini CLI cannot answer');
@@ -125,6 +125,26 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
       const [after] = await machines.list('bo');
       expect(after?.agents.map((agent) => agent.id)).toEqual(['gemini']);
       expect(after).not.toHaveProperty('agentsNotSetUp');
+    });
+
+    it('shows whether a machine runs its agents inside bubblewrap, or why it runs none, as its last report says, and neither for a machine that says neither', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
+      const machines = service();
+      devices.status.mockReturnValue({ online: true });
+      const why = 'bubblewrap is not installed here, and coding agents run only inside it. Install it with: sudo dnf install -y bubblewrap';
+      await machines.recordAgents('mine', { refused: why, agents: [{ id: 'gemini', title: 'Gemini CLI', state: 'refused', source: 'found', reason: why }] });
+      const [refused] = await machines.list('bo');
+      expect(refused).toMatchObject({ agentsRefused: why, agents: [{ id: 'gemini', state: 'refused', reason: why }] });
+      expect(refused).not.toHaveProperty('agentsConfined');
+      expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'gemini' })).toBe(`Gemini CLI on Desk is not ready: ${why}`);
+      await machines.recordAgents('mine', { confined: true, agents: [] });
+      const [confined] = await machines.list('bo');
+      expect(confined).toMatchObject({ agentsConfined: true });
+      expect(confined).not.toHaveProperty('agentsRefused');
+      await machines.recordAgents('mine', { agents: [] });
+      const [older] = await machines.list('bo');
+      expect(older).not.toHaveProperty('agentsConfined');
+      expect(older).not.toHaveProperty('agentsRefused');
     });
 
     it('notes when a machine was last connected here', async () => {
@@ -171,6 +191,37 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
     });
   });
 
+  describe('what of a home the agents of a machine reach', () => {
+    it('is shown as the machine last said it, and not at all once it says it runs none', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
+      const machines = service();
+      const reach = { hidden: ['~/.ssh'], writable: ['~/.npm'] };
+      await machines.recordAgents('mine', { confined: true, agents: [], reach });
+      expect((await machines.list('bo'))[0]).toMatchObject({ agentsReach: reach, hiddenFolders: [] });
+      await machines.recordAgents('mine', { refused: 'bubblewrap is not installed here', agents: [] });
+      expect((await machines.list('bo'))[0]).not.toHaveProperty('agentsReach');
+    });
+
+    it('leaves out the folders the person hides, which are kept, handed to the machine and told to it at once', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
+      const machines = service();
+      expect(await machines.setHiddenFolders('bo', 'mine', ['~/clients/', '~/clients'])).toMatchObject({ ok: true, value: { hiddenFolders: ['~/clients'] } });
+      expect(devices.tell).toHaveBeenCalledWith('mine', 'agents:changed');
+      expect(await machines.agentSettings('mine')).toEqual({ manual: [], signIns: {}, hiddenFolders: ['~/clients'] });
+      expect((await machines.list('bo'))[0]?.hiddenFolders).toEqual(['~/clients']);
+      expect(await machines.setHiddenFolders('bo', 'mine', [])).toMatchObject({ ok: true, value: { hiddenFolders: [] } });
+    });
+
+    it('is changed by its owner alone, and never to hide what every program needs', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
+      const machines = service();
+      expect(await machines.setHiddenFolders('cy', 'mine', ['~/clients'])).toEqual({ ok: false, status: 404, error: 'no such machine' });
+      expect(await machines.setHiddenFolders('bo', 'mine', ['/usr'])).toEqual({ ok: false, status: 400, error: '/usr cannot be hidden: every program on the machine needs it' });
+      expect(devices.tell).not.toHaveBeenCalled();
+      expect((await stored('mine'))?.hiddenFolders).toBeUndefined();
+    });
+  });
+
   describe('choosing how an agent signs in on a machine', () => {
     const signsIn = () => device({ id: 'mine', name: 'desk', agents: [
       { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }], noSession: 'Authentication required' },
@@ -180,12 +231,12 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
     it('keeps the choice on the machine, tells the machine to look again, shows it at once and hands it to the machine', async () => {
       await db.machines.saveLocalAgentDevice(signsIn());
       const machines = service();
-      expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'antigravity' })).toBe('choose how Antigravity signs in on desk, on My Machines');
+      expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'antigravity' })).toBe('choose how Antigravity signs in on desk, on Machines');
       expect(await machines.setAgentSignIn('bo', 'mine', 'antigravity', 'oauth-personal')).toMatchObject({ ok: true, value: { agentSignIns: { antigravity: 'oauth-personal' } } });
       expect(devices.tell).toHaveBeenCalledWith('mine', 'agents:changed');
       expect((await machines.list('bo'))[0]?.agentSignIns).toEqual({ antigravity: 'oauth-personal' });
-      expect(await machines.agentSettings('mine')).toEqual({ manual: [], signIns: { antigravity: 'oauth-personal' } });
-      expect(await machines.agentSettings('gone')).toEqual({ manual: [], signIns: {} });
+      expect(await machines.agentSettings('mine')).toEqual({ manual: [], signIns: { antigravity: 'oauth-personal' }, hiddenFolders: [] });
+      expect(await machines.agentSettings('gone')).toEqual({ manual: [], signIns: {}, hiddenFolders: [] });
       devices.status.mockReturnValue({ online: true });
       expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'antigravity' })).toBeUndefined();
     });
@@ -236,9 +287,17 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
   describe('machines come and go through root', () => {
     it('makes the command and removes a machine through the account side', async () => {
       accounts.createJoinCode.calledWith('bo').mockResolvedValue({ code: 'c', command: 'curl root', expiresAt: 'then' });
-      accounts.remove.calledWith('bo', 'mine').mockResolvedValue(true);
+      accounts.remove.mockResolvedValue(true);
       expect(await service().createJoinCode('bo')).toEqual({ code: 'c', command: 'curl root', expiresAt: 'then' });
-      expect(await service().remove('bo', 'mine')).toBe(true);
+      expect(await service().remove('bo', 'mine', { address: '203.0.113.4' })).toBe(true);
+      expect(accounts.remove).toHaveBeenCalledWith('bo', 'mine', { address: '203.0.113.4' });
+    });
+
+    it('says which projects go with a machine of the person\'s, and nothing of someone else\'s machine', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine', name: 'laptop', ownerId: 'bo' }));
+      projects.keptOnlyOn.calledWith('bo', 'mine').mockResolvedValue([{ id: 'p1', name: 'laptop - koala' }, { id: 'p2', name: 'Notes' }]);
+      expect(await service().goesWith('bo', 'mine')).toEqual({ projects: [{ id: 'p1', name: 'laptop - koala' }, { id: 'p2', name: 'Notes' }] });
+      expect(await service().goesWith('ann', 'mine')).toBeUndefined();
     });
 
     it('makes a machine that arrives its project, and forgets one that leaves: closes its connection, deletes its project and its cluster\'s records, root having told the machine', async () => {

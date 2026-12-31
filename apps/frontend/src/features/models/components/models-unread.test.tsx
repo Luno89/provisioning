@@ -6,8 +6,7 @@ import { DefaultModelPicker } from './DefaultModelPicker'
 import { ModelConfigDrawer } from './ModelConfigDrawer'
 import { ModelPicker } from './ModelPicker'
 import ModelSelector from './ModelSelector/ModelSelector'
-import ModelsView from './ModelsView'
-import { FirstModel } from './FirstModel'
+import { ModelProviders } from './ModelProviders'
 import { MachineChoices } from '../../machines'
 import { api as clientApi } from '../../../api/client'
 
@@ -133,11 +132,11 @@ describe('the model picker when Koala cannot read what it offers', () => {
   })
 })
 
-describe('the models page when Koala cannot read the providers', () => {
+describe('the providers\' keys when Koala cannot read the providers', () => {
   it('says it could not read them, with Try again, and lists them once it answers', async () => {
     answers.set('/credentials/llm', { providers: [{ key: 'openrouter', label: 'OpenRouter', connected: false, fields: [], modelCount: 0 }] })
     failsUntilBack('/credentials/llm')
-    renderIt(<ModelsView />)
+    renderIt(<ModelProviders />)
     await saysUnreadThenShows('model providers', () => screen.findByTestId('model-provider'))
   })
 
@@ -147,7 +146,7 @@ describe('the models page when Koala cannot read the providers', () => {
       fields: [{ key: 'machineId', label: 'Machine', kind: 'machine', placeholder: 'Type an address instead', optional: true }],
     }] })
     failsUntilBack('/mesh/local-agents')
-    renderIt(<ModelsView />)
+    renderIt(<ModelProviders />)
     const card = await screen.findByTestId('model-provider')
     fireEvent.click(within(card).getByRole('button', { name: 'Connect' }))
     const notice = await within(card).findByRole('alert')
@@ -156,25 +155,5 @@ describe('the models page when Koala cannot read the providers', () => {
     fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
     expect(await within(card).findByRole('option', { name: 'desk' })).toBeInTheDocument()
     expect(within(card).queryByRole('alert')).toBeNull()
-  })
-})
-
-describe('the first-model prompt when Koala cannot read what the person has', () => {
-  beforeEach(() => {
-    answers.set('/models', [])
-    answers.set('/models/default', { defaultModelId: null, globalModelOverride: false })
-    answers.set('/mesh/local-agents', [])
-  })
-
-  it.each([
-    ['models', '/models'],
-    ['default model', '/models/default'],
-    ['machines', '/mesh/local-agents'],
-  ])('says it could not read the %s rather than telling them they have no model', async (what, url) => {
-    failsUntilBack(url)
-    renderIt(<FirstModel />)
-    expect(await screen.findAllByRole('alert')).not.toHaveLength(0)
-    expect(screen.queryByRole('link', { name: 'Connect OpenRouter' })).toBeNull()
-    await saysUnreadThenShows(what, () => screen.findByRole('link', { name: 'Connect OpenRouter' }))
   })
 })

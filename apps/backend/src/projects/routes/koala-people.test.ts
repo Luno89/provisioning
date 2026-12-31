@@ -22,6 +22,7 @@ function rootSaying(answer?: { ok: false; status: 404 | 503; error: string }) {
   };
   const people: Asks = {
     everyone: () => said(EVERYONE, 'everyone'),
+    signIns: (before) => said({ signIns: [] }, 'signIns', before),
     removeEverywhere: (personId) => said({ removed: 2 }, 'removeEverywhere', personId),
     shareApp: (app, email, as) => said({ emailed: true }, 'shareApp', app, email, as),
     setAppRole: (app, personId, as) => said({ app, as }, 'setAppRole', app, personId, as),

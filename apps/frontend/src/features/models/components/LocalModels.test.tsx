@@ -1,15 +1,15 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../../api/client'
 import { Queried } from '../../../test/queried'
 import { saysItCouldNotRead } from '../../../test/read-failed'
 import { refused } from '../../../test/refused'
-import { useShellStore } from '../../platform'
 import { useDefaultModel } from '../api'
 import { DownloadedOnMachines, OnYourMachines } from './LocalModels'
 
-vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'put'))
+vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'put', 'delete'))
+
+vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 
 const get = vi.mocked(api.get)
 const put = vi.mocked(api.put)
@@ -23,9 +23,27 @@ const weights = {
   totalBytes: 19e9,
 }
 
-const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><DownloadedOnMachines /></QueryClientProvider>)
+const answers = new Map<string, unknown>()
+const failsOnce = new Map<string, Error>()
 
-beforeEach(() => { vi.resetAllMocks() })
+const answering = () => get.mockImplementation(async (path: string) => {
+  const failure = failsOnce.get(path)
+  if (failure) {
+    failsOnce.delete(path)
+    throw failure
+  }
+  if (!answers.has(path)) throw new Error(`nothing answers ${path}`)
+  return { data: answers.get(path) }
+})
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  answers.clear()
+  failsOnce.clear()
+  answers.set('/clusters', [{ id: 'c1', name: 'Desk' }])
+  answers.set('/models/rate-limits', { buckets: [] })
+  answering()
+})
 
 describe('the models running on a person\'s machines', () => {
   const house = { id: 'm1', name: 'house', source: 'deployment', sourceLabel: 'vLLM', model: 'Qwen/Qwen3-8B', clusterId: 'c1', contextTokens: 32768 }
@@ -43,8 +61,12 @@ describe('the models running on a person\'s machines', () => {
 
   beforeEach(() => {
     chosen = null
-    useShellStore.getState().setView('settings')
-    get.mockImplementation(async (path: string) => ({ data: path === '/clusters' ? [{ id: 'c1', name: 'Desk' }] : path === '/models/default' ? { defaultModelId: chosen, globalModelOverride: false } : [house, onTheMesh, elsewhere] }))
+    answers.set('/models', [house, onTheMesh, elsewhere])
+    get.mockImplementation(async (path: string) => {
+      if (path === '/models/default') return { data: { defaultModelId: chosen, globalModelOverride: false } }
+      if (!answers.has(path)) throw new Error(`nothing answers ${path}`)
+      return { data: answers.get(path) }
+    })
   })
 
   it('lists each with the machine it runs on, and leaves out those running elsewhere', async () => {
@@ -57,10 +79,10 @@ describe('the models running on a person\'s machines', () => {
   it('makes the one picked the default, and offers it for none that cannot run a chat, saying why', async () => {
     put.mockImplementation(async (_path, body) => { chosen = (body as { modelId: string }).modelId; return { data: { defaultModelId: chosen } } })
     await showRunning()
-    expect(row('llama3').getByRole('button', { name: 'Make default' })).toBeDisabled()
+    expect(row('llama3').getByRole('button', { name: 'Make llama3 the default' })).toBeDisabled()
     expect(row('llama3').getByText('It cannot call tools')).toBeInTheDocument()
 
-    fireEvent.click(row('Qwen/Qwen3-8B · house').getByRole('button', { name: 'Make default' }))
+    fireEvent.click(row('Qwen/Qwen3-8B · house').getByRole('button', { name: 'Make Qwen/Qwen3-8B · house the default' }))
     expect(await screen.findByText('default is m1')).toBeInTheDocument()
     expect(put).toHaveBeenCalledWith('/models/default', { modelId: 'm1' })
   })
@@ -68,52 +90,74 @@ describe('the models running on a person\'s machines', () => {
   it('says why when the default could not be changed', async () => {
     put.mockRejectedValue(refused(409, { error: 'Only the owner can change the default model' }))
     await showRunning()
-    fireEvent.click(row('Qwen/Qwen3-8B · house').getByRole('button', { name: 'Make default' }))
+    fireEvent.click(row('Qwen/Qwen3-8B · house').getByRole('button', { name: 'Make Qwen/Qwen3-8B · house the default' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Only the owner can change the default model')
     expect(screen.getByText('default is none')).toBeInTheDocument()
   })
 
-  it('goes to where the model\'s app is managed', async () => {
+  it('goes to where each is managed: the app that serves it, or the connection that reaches it', async () => {
     await showRunning()
-    fireEvent.click(row('Qwen/Qwen3-8B · house').getByRole('button', { name: 'Manage' }))
-    await waitFor(() => expect(useShellStore.getState().view).toBe('infrastructure'))
+    expect(row('Qwen/Qwen3-8B · house').getByRole('link', { name: 'Manage Qwen/Qwen3-8B · house' })).toHaveAttribute('href', '#/apps/m1')
+    expect(row('llama3').getByRole('link', { name: 'Manage llama3' })).toHaveAttribute('href', '#/settings/connections')
+  })
+
+  it('says nothing runs yet when nothing does, and how to start', async () => {
+    answers.set('/models', [elsewhere])
+    render(<Queried><OnYourMachines /></Queried>)
+    expect(await screen.findByText(/Nothing is running yet/)).toBeInTheDocument()
   })
 })
 
-describe('what is downloaded on each machine', () => {
-  it('goes to My Machines, where downloaded weights are removed', async () => {
-    useShellStore.getState().setView('settings')
-    get.mockResolvedValueOnce({ data: [device('desk', true)] }).mockResolvedValueOnce({ data: weights })
-    show()
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove in My Machines' }))
-    expect(useShellStore.getState().view).toBe('mesh')
+describe('what is downloaded on each machine and not running', () => {
+  const show = () => render(<Queried><DownloadedOnMachines /></Queried>)
+
+  beforeEach(() => {
+    answers.set('/mesh/local-agents', [device('desk', true)])
+    answers.set('/mesh/local-agents/desk/models', weights)
   })
 
-  it('lists each machine\'s weights with their size and what uses them, and calls unfinished ones partial', async () => {
-    get.mockResolvedValueOnce({ data: [device('desk', true)] }).mockResolvedValueOnce({ data: weights })
+  it('names each machine with the way to everything it keeps, where a model in use is seen too', async () => {
     show()
-    expect(await screen.findByText('qwen-qwen3-8b')).toBeInTheDocument()
-    expect(screen.getByText('16.0 GB · used by chat')).toBeInTheDocument()
-    expect(screen.getByText('3.0 GB · partial')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'desk' })).toHaveAttribute('href', '#/machines/desk/models')
+  })
+
+  it('lists each machine\'s unused weights with their size, calls unfinished ones partial, and leaves out those an app uses', async () => {
+    show()
+    const row = (await screen.findByText('minicpm-rad')).closest('li')!
+    expect(row).toHaveTextContent('desk · 2.8 GB · partial')
+    expect(screen.queryByText('qwen-qwen3-8b')).toBeNull()
+  })
+
+  it('says every model a machine keeps is in use when all are', async () => {
+    answers.set('/mesh/local-agents/desk/models', { models: [weights.models[0]], totalBytes: 16e9 })
+    show()
+    expect(await screen.findByText('Every model downloaded on this machine is used by an app.')).toBeInTheDocument()
   })
 
   it('says a machine\'s downloads could not be read, and why, with Try again, rather than showing none', async () => {
-    get.mockResolvedValueOnce({ data: [device('desk', true)] }).mockRejectedValueOnce(new Error('desk did not answer')).mockResolvedValueOnce({ data: weights })
+    failsOnce.set('/mesh/local-agents/desk/models', new Error('desk did not answer'))
     show()
-    await saysItCouldNotRead('downloaded models on desk', 'desk did not answer', () => screen.findByText('qwen-qwen3-8b'))
+    await saysItCouldNotRead('downloaded models on desk', 'desk did not answer', () => screen.findByText('minicpm-rad'))
   })
 
   it('says the machines themselves could not be read', async () => {
-    get.mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValueOnce({ data: [device('desk', true)] }).mockResolvedValueOnce({ data: weights })
+    failsOnce.set('/mesh/local-agents', new Error('Request failed with status code 502'))
     show()
-    await saysItCouldNotRead('machines', 'Request failed with status code 502', () => screen.findByText('qwen-qwen3-8b'))
+    await saysItCouldNotRead('machines', 'Request failed with status code 502', () => screen.findByText('minicpm-rad'))
   })
 
   it('says a machine keeps none when it was read and keeps none, and that an offline one cannot be read', async () => {
-    get.mockResolvedValueOnce({ data: [device('desk', true), device('laptop', false)] }).mockResolvedValueOnce({ data: { models: [], totalBytes: 0 } })
+    answers.set('/mesh/local-agents', [device('desk', true), device('laptop', false)])
+    answers.set('/mesh/local-agents/desk/models', { models: [], totalBytes: 0 })
     show()
     expect(await screen.findByText('No downloaded models on this machine.')).toBeInTheDocument()
     expect(screen.getByText('laptop')).toBeInTheDocument()
     expect(screen.getByText(/agent is offline/)).toBeInTheDocument()
+  })
+
+  it('says there are no machines to keep a model when the person has none', async () => {
+    answers.set('/mesh/local-agents', [])
+    show()
+    expect(await screen.findByText(/You have no machines yet/)).toBeInTheDocument()
   })
 })

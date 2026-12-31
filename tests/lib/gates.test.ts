@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { hotfixFromRecord, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
-import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, suitesBeside, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { hotfixFromRecord, ledgerMessage, LEDGER_FILES, LOWER_STEPS, voidedBy, voidedResults, voidSaid, RUN_LOG_FILES, SHIP_LEDGER_FILES, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
+import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
-import { KOALA_MACHINE_MB } from './lab-root.js';
+import { memoryForSuite, memoryOfRound, startedByGate, suiteStart } from './gates.js';
+import { KOALA_MACHINE_MB, LAB_ROOT_MB, MESH_MACHINE_MB, OTHER_MACHINE_MB } from './vm-memory.js';
 
 const shipped = { at: '2026-10-24T01:00:00.000Z', steps: [] };
 const released = (version: string) => ({ ...shipped, version, previous: 'v2026.10.23' });
@@ -150,6 +151,7 @@ describe('the gates', () => {
     expect(scripts['setup:binaries']).toBe('bash scripts/setup-binaries.sh');
     const binaries = readFileSync(new URL('../../scripts/setup-binaries.sh', import.meta.url), 'utf8');
     expect(binaries).not.toMatch(/\.env|npm ci|cdktf|docker info/);
+    expect(binaries.match(/.*bin\/terraform -version.*/g)).toEqual([expect.stringContaining('CHECKPOINT_DISABLE=1 ./bin/terraform -version')]);
     expect(readFileSync(new URL('../../scripts/setup.sh', import.meta.url), 'utf8')).toContain('bash scripts/setup-binaries.sh');
   });
 
@@ -350,14 +352,36 @@ describe('checking a release before tagging it', () => {
     expect(roundsOf(items, 60000, 2).map((round) => round.map((item) => item.id))).toEqual([['restore', 'mesh'], ['mail']]);
   });
 
-  it('counts how many suites the disk has room for side by side, and one when it has room for none so the room check is what refuses', () => {
-    expect(suitesBeside(131.7 * 1024 ** 3, 120 * 1024 ** 3)).toBe(1);
-    expect(suitesBeside(250 * 1024 ** 3, 120 * 1024 ** 3)).toBe(2);
-    expect(suitesBeside(90 * 1024 ** 3, 120 * 1024 ** 3)).toBe(1);
-  });
-
   it('gives every release step a memory size, so none is packed as free', () => {
     expect(RELEASE_STEPS.filter((step) => !step.memoryMB).map((step) => step.script)).toEqual([]);
+  });
+
+  it('asks for each VM suite what the VMs it has running at once are given: instance-live lets the owner\'s machine go before it boots the leaving person\'s', () => {
+    const asked = Object.fromEntries(RELEASE_STEPS.map((step) => [shortName(step.script), step.memoryMB]));
+    expect(asked).toEqual({
+      'mesh-live': LAB_ROOT_MB + KOALA_MACHINE_MB + MESH_MACHINE_MB + OTHER_MACHINE_MB,
+      'routing-live': LAB_ROOT_MB + KOALA_MACHINE_MB,
+      'root-metrics-live': LAB_ROOT_MB + KOALA_MACHINE_MB,
+      'instance-live': LAB_ROOT_MB + KOALA_MACHINE_MB,
+      'hardening-live': 2048,
+      'restore-live': LAB_ROOT_MB * 2,
+      'release-live': LAB_ROOT_MB + KOALA_MACHINE_MB,
+    });
+    expect([LAB_ROOT_MB, KOALA_MACHINE_MB, MESH_MACHINE_MB, OTHER_MACHINE_MB]).toEqual([12288, 20480, 6144, 2048]);
+  });
+
+  it('asks for a round what every suite beside another in it takes', () => {
+    const [round] = roundsOf(roundEntriesOf(RELEASE_STEPS), 40960 + 2048);
+    expect(memoryOfRound(round!)).toBe(40960 + 2048);
+    expect(memoryOfRound([{ steps: [] }])).toBe(0);
+  });
+
+  it('asks for a suite started on its own what its VMs take, and nothing where it boots no world: one handed world A, a rehearsal going on from its candidate, or a suite with no VM', () => {
+    expect(memoryForSuite('mesh-live', {}, [])).toBe(40960);
+    expect(memoryForSuite('mesh-live', { KOALA_WORLD_A: '/tmp/world-a.json' }, [])).toBe(0);
+    expect(memoryForSuite('release-live', {}, ['--keep'])).toBe(32768);
+    expect(memoryForSuite('release-live', {}, ['--keep', '--from-candidate'])).toBe(0);
+    expect(memoryForSuite('browser-live', {}, [])).toBe(0);
   });
 
   it('runs root-metrics-live among the VM suites, packed with the memory of world A it stands up when run alone: the lab root and the owner\'s machine VM', () => {
@@ -519,6 +543,10 @@ describe('the order ship runs its steps in', () => {
     const stopped = ranInOrder(steps, outcome('setup:binaries'));
     expect(ran).toEqual(['setup:binaries']);
     expect(stopped.stopped).toBe(stoppedBy(steps[0]!));
+    ran.length = 0;
+    const first = ranInOrder(steps, outcome('test:unit'), true);
+    expect(ran).toEqual(['setup:binaries', 'test:unit']);
+    expect(first.stopped).toBe('typecheck and the unit tier failed, and this run stops at its first failure');
   });
 
   it('names a failed step\'s tests by the failures the step recorded while it ran, each with why', () => {
@@ -540,7 +568,7 @@ describe('the order ship runs its steps in', () => {
 
   it('run the soak through one runner, which the release check names too', () => {
     const scripts = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { scripts: Record<string, string> }).scripts;
-    expect(scripts.soak).toBe('tsx tests/soak.ts');
+    expect(scripts.soak).toBe('node --import tsx tests/soak.ts');
     expect(scripts['release:check']).toBe('npm run soak');
     expect(scripts['soak:schedule']).toBe('bash scripts/soak-schedule.sh install');
     expect(RUNNERS).toEqual(expect.arrayContaining(['tests/ship.ts', 'tests/soak.ts', 'tests/release.ts']));
@@ -643,6 +671,52 @@ describe('a VM suite, the top layer, starting only once every layer below it pas
 
   it('holds every VM suite of the release to it', () => {
     for (const suite of VM_SUITES) expect(vmSuiteRefusal(`test:${suite.script}`, C, gates([]), [])).toBeDefined();
+  });
+});
+
+describe('one suite a person runs by hand, on the commit checked out, whatever the layers below it did there', () => {
+  const C = '4f1c2a9e0b7d3e5f6a8b9c0d1e2f3a4b5c6d7e8f';
+  const step = (script: string) => ({ name: script, script, minutes: 1 });
+  const lower = ['setup:binaries', 'test:unit', 'lint', 'test:integration:coupled', 'test:coupling'].map(step);
+  const gates = (checked: ReturnType<typeof step>[]) => ({ record: { commit: C, checked }, onlyLedgerSinceParent: false });
+  const byHand = { byGate: false, binaries: ['kubectl', 'helm'] };
+  const ALONE = 'release-live runs alone on 4f1c2a9e0b7d: every layer, gathering what each runs; the coupling rules, over the unit and integration tiers have not passed on it, so this run proves release-live alone. A pass is kept in tests/LAST-PASSED.md as run alone and counts toward no ship, soak or release, which run every layer on the commit they judge';
+
+  it('starts a VM suite though lower layers never ran on the commit, saying which have not passed and that the run proves the suite alone', () => {
+    expect(suiteStart('test:release-live', C, gates(lower.slice(0, 3)), [], byHand)).toEqual({ alone: ALONE });
+    expect(suiteStart('test:mesh-live', C, { onlyLedgerSinceParent: false }, [], byHand)).toEqual({ alone: expect.stringMatching(/^mesh-live runs alone on 4f1c2a9e0b7d: the pinned binaries, fetched and checked; typecheck and the unit tier; lint; .* have not passed on it, so this run proves mesh-live alone\./) });
+  });
+
+  it('names a lower layer that failed on the commit among those not passed', () => {
+    const failed = [{ name: 'lint', script: 'lint', at: '2026-12-13T01:00:00.000Z', why: [] }];
+    expect(suiteStart('test:browser-live', C, { record: { commit: C, checked: [lower[0]!, lower[1]!, lower[3]!, lower[4]!], failed }, onlyLedgerSinceParent: false }, [], byHand)).toEqual({ alone: expect.stringMatching(/^browser-live runs alone on 4f1c2a9e0b7d: lint has not passed on it, so this run proves browser-live alone\./) });
+  });
+
+  it('says nothing of running alone once every lower layer passed on the commit', () => {
+    expect(suiteStart('test:release-live', C, gates(lower), [], byHand)).toEqual({});
+  });
+
+  it('still refuses a VM suite a checkout carrying what is not committed', () => {
+    expect(suiteStart('test:release-live', C, gates([]), ['tests/lib/lab-root.ts'], byHand)).toEqual({ refused: 'release-live is a VM suite and runs on a commit, and this checkout carries what is not committed: tests/lib/lab-root.ts' });
+  });
+
+  it('refuses a run alone when no pinned binary is fetched, saying how to fetch them', () => {
+    expect(suiteStart('test:release-live', C, gates([]), [], { byGate: false, binaries: [] })).toEqual({ refused: 'release-live runs the pinned binaries, which have not been fetched into bin on this checkout: run npm run setup:binaries' });
+  });
+
+  it('holds a suite a gate starts to every lower layer having run on the commit, as before', () => {
+    const byGate = { byGate: true, binaries: ['kubectl'] };
+    expect(suiteStart('test:mesh-live', C, gates(lower.slice(0, 3)), [], byGate)).toEqual({ refused: vmSuiteRefusal('test:mesh-live', C, gates(lower.slice(0, 3)), []) });
+    expect(vmSuiteRefusal('test:mesh-live', C, gates(lower.slice(0, 3)), [])).toMatch(/runs only once every layer below it passed/);
+    const failed = [{ name: lower[3]!.script, script: lower[3]!.script, at: '2026-12-13T01:00:00.000Z', why: ['a > b: c'] }];
+    const ran = { record: { commit: C, checked: [...lower.slice(0, 3), lower[4]!], failed }, onlyLedgerSinceParent: false };
+    expect(suiteStart('test:mesh-live', C, ran, [], byGate)).toEqual({ said: lowerFailures('test:mesh-live', C, ran) });
+    expect(suiteStart('test:mesh-live', C, gates(lower), [], byGate)).toEqual({});
+  });
+
+  it('knows a gate started it by what every gate hands the suites it starts', () => {
+    expect(startedByGate({ KOALA_GATE_FAILURES: '/x/tests/test-failures.json' })).toBe(true);
+    expect(startedByGate({})).toBe(false);
   });
 });
 
@@ -904,6 +978,79 @@ describe('marking an earlier commit on main shipped from its own record', () => 
     const without = all.filter((step) => step.script !== missing.script);
     expect(shippedByRecord(without, [], '2026-12-14T15:00:00.000Z')).toEqual({ refused: `it has not passed ${shortName(missing.script)} on this commit; ship it from main's head, which runs what it lacks` });
     expect(shippedByRecord(all, [{ name: missing.name, script: missing.script, at: '2026-12-14T06:00:00.000Z', why: ['red'] }], '2026-12-14T15:00:00.000Z')).toEqual({ refused: `it has not passed ${shortName(missing.script)} on this commit; ship it from main's head, which runs what it lacks` });
+  });
+});
+
+describe('a file that changes in the checkout while a gate runs', () => {
+  const every = [...SHIP_STEPS, ...LOWER_STEPS, ...SOAK_STEPS];
+  const unit = { name: 'unit', script: 'test:unit' };
+  const live = { name: 'the v1 flows, live', script: 'test:v1-live' };
+
+  it('voids only the steps that read it: an agent\'s own settings void the unit tier and the gather, and no live or VM suite', () => {
+    const changed = ['.claude/settings.json'];
+    expect(voidedBy('test:unit', changed)).toEqual(changed);
+    expect(voidedBy('test:integration:coupled', changed)).toEqual(changed);
+    expect(SOAK_STEPS.filter((step) => voidedBy(step.script, changed).length > 0)).toEqual([]);
+    expect(voidedBy('lint', changed)).toEqual([]);
+    expect(voidedBy('lint', ['eslint.config.mjs'])).toEqual(['eslint.config.mjs']);
+    expect(voidedBy('test:unit', ['eslint.config.mjs'])).toEqual([]);
+  });
+
+  it('voids every step when it is source, which every step reads', () => {
+    const changed = ['apps/backend/src/platform/accounts/accounts.ts'];
+    expect(every.filter((step) => voidedBy(step.script, changed).length === 0)).toEqual([]);
+  });
+
+  it('voids every step when nothing says who reads it', () => {
+    for (const path of ['something/new.toml', 'tests/', 'Dockerfile', '.claudeignore']) {
+      expect(every.filter((step) => voidedBy(step.script, [path]).length === 0), path).toEqual([]);
+    }
+  });
+
+  it('voids nothing when nothing reads it', () => {
+    expect(every.filter((step) => voidedBy(step.script, ['.notes.txt', '.vscode/settings.json']).length > 0)).toEqual([]);
+  });
+
+  it('is said as that step\'s failure, naming the file and only the files it reads', () => {
+    const changed = ['.vscode/settings.json', '.claude/settings.json', 'apps/backend/src/index.ts'];
+    expect(voidSaid(unit, changed, 'while')).toBe('.claude/settings.json, apps/backend/src/index.ts changed in the checkout while unit ran, and unit reads them, so what it tested is not this commit; it runs again once the checkout is back');
+    expect(voidSaid(unit, ['.claude/settings.json'], 'before')).toBe('not run: .claude/settings.json is not as this commit has it, and unit reads it, so a run would not test this commit; it runs once the checkout is back');
+    expect(voidSaid(live, ['.claude/settings.json'], 'while')).toBeUndefined();
+    expect(voidSaid(live, [], 'before')).toBeUndefined();
+    expect(voidSaid(live, Array.from({ length: 10 }, (_, at) => `src/${at}.ts`), 'while')).toContain('src/7.ts, … changed in the checkout');
+  });
+
+  it('turns a suite of a round that read it into a failure, and leaves the others of the round as they ended', () => {
+    const results = [
+      { step: live, passed: true, minutes: 3 },
+      { step: unit, passed: true, minutes: 1 },
+      { step: { name: 'release, live', script: 'test:release-live' }, passed: false, minutes: 0, notRun: 'world A could not be built' },
+    ];
+    const judged = voidedResults(results, ['.claude/settings.json']);
+    expect(judged[0]).toEqual(results[0]);
+    expect(judged[1]).toEqual({ ...results[1], passed: false, voided: voidSaid(unit, ['.claude/settings.json'], 'while') });
+    expect(judged[2]).toEqual(results[2]);
+    expect(voidedResults(results, ['apps/backend/src/index.ts']).map((one) => one.passed)).toEqual([false, false, false]);
+    expect(voidedResults(results, [])).toEqual(results);
+  });
+});
+
+describe('what a gate commits of its ledger', () => {
+  it('is, for the soak, only the log of runs, and for ship everything its steps keep but the untested list, which only a person\'s prune changes', () => {
+    expect(RUN_LOG_FILES).toEqual(['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/test-failures.json']);
+    expect(SHIP_LEDGER_FILES).toEqual(LEDGER_FILES.filter((path) => path !== 'tests/coupling/untested.json'));
+    expect(RUN_LOG_FILES.every((path) => SHIP_LEDGER_FILES.includes(path))).toBe(true);
+    expect(LEDGER_FILES).toContain('tests/coupling/untested.json');
+  });
+
+  it('says in one style what the commit passed or failed, for ship as it always has and for the soak by name', () => {
+    expect(ledgerMessage('0123456789abcdef', 'ship', [])).toBe('The live ledger records 0123456789ab passing ship');
+    expect(ledgerMessage('0123456789abcdef', 'ship', [], ['test:unit', 'test:coupling'])).toBe('The live ledger records 0123456789ab passing unit, coupling');
+    expect(ledgerMessage('0123456789abcdef', 'ship', ['test:unit', 'lint'])).toBe('The live ledger records 0123456789ab failing unit, lint');
+    expect(ledgerMessage('0123456789abcdef', 'ship', undefined)).toBe('The live ledger records 0123456789ab failing before its steps ran');
+    expect(ledgerMessage('0123456789abcdef', 'soak', [])).toBe('The live ledger records 0123456789ab passing soak');
+    expect(ledgerMessage('0123456789abcdef', 'soak', ['test:v1-live', 'test:release-live'])).toBe('The live ledger records 0123456789ab failing v1-live, release-live in the soak');
+    expect(ledgerMessage('0123456789abcdef', 'soak', undefined)).toBe('The live ledger records 0123456789ab not yet soaked, with no suite failing');
   });
 });
 

@@ -5,7 +5,7 @@ import { useCan } from '../../platform'
 import { Section } from '../../monitoring'
 import { useProvisioning, useSetUpAgain } from '../hooks/useProvisioning'
 import { provisioningShown, type PieceShown, type SetupShown } from '../lib/provisioning'
-import { QuietButton } from './Parts'
+import { Button } from '../../../shared/components/Button'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
@@ -56,7 +56,7 @@ function Setup({ setup }: { setup: SetupShown }) {
       {setup.root && <p role="alert" className="text-rose-300">{setup.root}</p>}
       {setup.again && (
         <div className="flex items-center gap-2">
-          <QuietButton onClick={() => again.mutate(setup.key)} disabled={again.isPending}><RotateCcw size={11} /> Set up again</QuietButton>
+          <Button small onClick={() => again.mutate(setup.key)} disabled={again.isPending}><RotateCcw size={11} /> Set up again</Button>
           {again.isError && <span className="text-[11px] text-rose-300">{errorMessage(again.error)}</span>}
         </div>
       )}

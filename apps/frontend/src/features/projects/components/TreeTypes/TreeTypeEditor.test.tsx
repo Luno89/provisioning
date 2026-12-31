@@ -1,10 +1,12 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TreeTypeEditor, type TreeTypeSection } from './TreeTypeEditor.js';
 import * as groveApi from '../../api/grove.js';
 import * as agentsApi from '../../../engine/api/agents.js';
 import type { TreeType } from '../../types/grove.js';
+import { unsavedNow } from '../../../platform';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
@@ -84,6 +86,21 @@ describe('editing a tree type', () => {
     expect(screen.queryByDisplayValue('A service exposing tools over MCP.')).toBeNull();
   });
 
+  it('is named among what signing out would lose while it holds edits not saved, a new one from its first words on', async () => {
+    const kept = renderEditor(treeType());
+    const summary = await screen.findByDisplayValue('A service exposing tools over MCP.');
+    expect(unsavedNow()).toEqual([]);
+    fireEvent.change(summary, { target: { value: 'Mine' } });
+    expect(unsavedNow()).toEqual(['MCP server']);
+    kept.unmount();
+    expect(unsavedNow()).toEqual([]);
+
+    renderEditor(undefined, [treeType()], undefined, 'My Cool Type');
+    expect(unsavedNow()).toEqual([]);
+    fireEvent.change(screen.getByPlaceholderText('My new type'), { target: { value: 'Other Type' } });
+    expect(unsavedNow()).toEqual(['Other Type']);
+  });
+
   it('editing a field enables Save, and saving calls updateTreeType with the full record', async () => {
     vi.mocked(groveApi.updateTreeType).mockResolvedValue(treeType({ summary: 'Updated summary' }));
     renderEditor(treeType());
@@ -123,6 +140,19 @@ describe('editing a tree type', () => {
   it('refuses to enable Create until id, label, summary and doneMeans are filled', () => {
     renderEditor(undefined);
     expect(screen.getByRole('button', { name: /create/i })).toBeDisabled();
+  });
+
+  it('opens the network to an address on the ports typed, and leaves out what is no port', async () => {
+    vi.mocked(groveApi.updateTreeType).mockImplementation(async (_id, saved) => saved as TreeType);
+    renderEditor(treeType(), [treeType()], 'bindings');
+    await userEvent.click(screen.getByRole('button', { name: 'Add egress rule' }));
+    await userEvent.type(screen.getByPlaceholderText('10.0.0.0/8'), '10.1.0.0/16');
+    const ports = screen.getByPlaceholderText('ports (comma-sep)');
+    await userEvent.type(ports, '80, 443');
+    expect(ports).toHaveValue('80, 443');
+    await userEvent.type(ports, ', web');
+    await userEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(groveApi.updateTreeType).toHaveBeenCalledWith('mcp-server', expect.objectContaining({ egress: [{ cidr: '10.1.0.0/16', ports: [80, 443] }] })));
   });
 
   it('declares a secret the app needs from the vault, where it comes from and who it signs in as, and saves it', async () => {
@@ -178,10 +208,10 @@ describe('editing a tree type', () => {
     await waitFor(() => expect(agent.querySelectorAll('option')).toHaveLength(AGENTS.length + 1));
   });
 
-  it('links the agent to its procedure in the Studio, where its stages and limits are', async () => {
+  it('links the agent to its procedure on Agents, where its stages and limits are', async () => {
     renderEditor(treeType({ agent: 'grove-paper' }), [treeType()], 'grown-by');
     const link = await screen.findByRole('link', { name: /open grove-paper-run/i });
-    expect(link).toHaveAttribute('href', '#/studio/procedures/grove-paper-run');
+    expect(link).toHaveAttribute('href', '#/agents/procedures/grove-paper-run');
   });
 
   it('leaves the agent out of the record when it is put back to the default', async () => {

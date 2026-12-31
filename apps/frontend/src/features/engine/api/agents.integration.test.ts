@@ -32,7 +32,7 @@ describe('the Studio\'s agents, as the browser asks for them', () => {
 
   it('saves the person\'s own agent and reads it back as theirs', async () => {
     const koala = await getAgent('koala')
-    const saved = await saveAgent({ ...koala, slug: 'helper', name: 'Helper', description: 'Helps with the GPU machine', usedBy: [] })
+    const saved = await saveAgent({ ...koala, contentName: undefined, slug: 'helper', name: 'Helper', description: 'Helps with the GPU machine', usedBy: [] })
     expect(saved).toEqual(objectWith({ slug: 'helper', name: 'Helper', description: 'Helps with the GPU machine' }))
     expect(await getAgent('helper')).toEqual(objectWith({ slug: 'helper', mine: true }))
   })

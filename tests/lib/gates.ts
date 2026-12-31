@@ -2,14 +2,30 @@ import { createHash } from 'node:crypto';
 import { COOLING_OFF_DAYS, devOnly, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 import { measuring } from '../coupling/live.js';
 import { codeRuns, shellRuns } from './script-runs.js';
+import { shortName } from './step-names.js';
+import { WORLD_A_VARIABLE } from './suite-contract.js';
+import { KOALA_MACHINE_MB, LAB_ROOT_MB, MESH_MACHINE_MB, OTHER_MACHINE_MB } from './vm-memory.js';
 
+export { RUN_LOG_FILES, shortName } from './step-names.js';
 export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json', 'tests/vulnerabilities.json'];
 
+export const UNTESTED_FILE = 'tests/coupling/untested.json';
+export const SHIP_LEDGER_FILES = LEDGER_FILES.filter((path) => path !== UNTESTED_FILE);
+
+export function ledgerMessage(commit: string, lane: 'ship' | 'soak', failed: readonly string[] | undefined, passed?: readonly string[]): string {
+  const records = `The live ledger records ${commit.slice(0, 12)}`;
+  const names = (scripts: readonly string[]): string => scripts.map((script) => script.replace(/^test:/, '')).join(', ');
+  if (failed === undefined) return lane === 'soak' ? `${records} not yet soaked, with no suite failing` : `${records} failing before its steps ran`;
+  if (failed.length > 0) return `${records} failing ${names(failed)}${lane === 'soak' ? ' in the soak' : ''}`;
+  return `${records} passing ${passed ? names(passed) : lane}`;
+}
+
 export interface GateStep { name: string; script: string; ownKoala?: true; runnersCanary?: true; neverCarried?: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
+const WORLD_A_MB = LAB_ROOT_MB + KOALA_MACHINE_MB;
 
 export const UNIT_STEPS: GateStep[] = [
   { name: 'the pinned binaries, fetched and checked', script: 'setup:binaries', stopsRun: 'every later step runs the pinned binaries it fetches' },
@@ -22,7 +38,7 @@ export const INTEGRATION_STEPS: GateStep[] = [
 ];
 
 export const E2E_STEPS: GateStep[] = [
-  { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live', ownKoala: true, runnersCanary: true },
+  { name: 'a person in a browser: sign-in, a first model and a chat, Home, Settings, sign-out', script: 'test:browser-live', ownKoala: true, runnersCanary: true },
   { name: 'the mechanics checks', script: 'test:checks-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and then TabbyAPI on NVIDIA or Radiance on AMD deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
@@ -39,13 +55,13 @@ export const SHIP_STEPS: GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...L
 const GATHERING: readonly string[] = INTEGRATION_STEPS.map((step) => step.script);
 
 export const RELEASE_STEPS: GateStep[] = [
-  { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 40960, world: WORLD_A },
-  { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 32768, world: WORLD_A },
-  { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 32768, world: WORLD_A },
-  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A, destroysWorld: true },
+  { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: WORLD_A_MB + MESH_MACHINE_MB + OTHER_MACHINE_MB, world: WORLD_A },
+  { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: WORLD_A_MB, world: WORLD_A },
+  { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: WORLD_A_MB, world: WORLD_A },
+  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: WORLD_A_MB, world: WORLD_A, destroysWorld: true },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048, runnersCanary: true },
-  { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
-  { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768, neverCarried: 'rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' },
+  { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: LAB_ROOT_MB * 2 },
+  { name: 'the release rehearsal', script: 'test:release-live', memoryMB: LAB_ROOT_MB + KOALA_MACHINE_MB, neverCarried: 'rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' },
 ];
 
 export const SOAK_STEPS: GateStep[] = [...E2E_STEPS, ...RELEASE_STEPS];
@@ -71,12 +87,18 @@ export type StepScope =
 
 export interface StepPassed { name: string; script: string; minutes: number; at?: string | undefined; scope?: StepScope | undefined }
 
-export interface StepFailed { name: string; script: string; at: string; why: string[]; files?: string[] | undefined }
+export interface StepFailed { name: string; script: string; at: string; why: string[]; files?: string[] | undefined; minutes?: number | undefined; log?: string | undefined }
 
 export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
 
+export interface Soaking { unit: string; began: string; watchdog?: string; ungrouped?: string; running: readonly string[] }
+
+export interface SoakEnding { unit: string; began: string; at: string; how: 'finished' | 'failed' | 'stopped' | 'watchdog' | 'kernel' | 'memory' | 'killed' | 'unknown'; watchdog?: string; ungrouped?: string; unfinished: readonly string[] }
+
 export interface GateRecord {
   commit: string;
+  soaking?: Soaking | undefined;
+  soakEndings?: SoakEnding[] | undefined;
   checked?: StepPassed[] | undefined;
   failed?: StepFailed[] | undefined;
   checks?: string[] | undefined;
@@ -190,7 +212,29 @@ export const readersOf = (path: string): readonly string[] | undefined => REPO_C
 
 const readBy = (script: string, path: string): boolean => readersOf(path)?.includes(script) ?? true;
 
-export const readByGather = (paths: readonly string[]): string[] => paths.filter((path) => !LEDGER_FILES.includes(path) && readBy(GATHER_SCRIPT, path));
+export const voidedBy = (script: string, changed: readonly string[]): string[] => changed.filter((path) => readBy(script, path));
+
+const VOID_NAMED = 8;
+
+export function voidSaid(step: GateStep, changed: readonly string[], when: 'before' | 'while'): string | undefined {
+  const read = voidedBy(step.script, changed);
+  if (read.length === 0) return undefined;
+  const named = `${read.slice(0, VOID_NAMED).join(', ')}${read.length > VOID_NAMED ? ', …' : ''}`;
+  const short = step.script.replace(/^test:/, '');
+  const one = read.length === 1;
+  return when === 'while'
+    ? `${named} changed in the checkout while ${step.name} ran, and ${short} reads ${one ? 'it' : 'them'}, so what it tested is not this commit; it runs again once the checkout is back`
+    : `not run: ${named} ${one ? 'is' : 'are'} not as this commit has ${one ? 'it' : 'them'}, and ${short} reads ${one ? 'it' : 'them'}, so a run would not test this commit; it runs once the checkout is back`;
+}
+
+export function voidedResults<T extends { step: GateStep; passed: boolean; notRun?: string }>(finished: readonly T[], changed: readonly string[]): Array<T & { voided?: string }> {
+  return finished.map((result) => {
+    const voided = result.notRun === undefined ? voidSaid(result.step, changed, 'while') : undefined;
+    return voided === undefined ? result : { ...result, passed: false, voided };
+  });
+}
+
+export const readByGather =(paths: readonly string[]): string[] => paths.filter((path) => !LEDGER_FILES.includes(path) && readBy(GATHER_SCRIPT, path));
 
 export const SHELL_SCRIPT = /^scripts\/.*\.sh$/;
 
@@ -318,7 +362,7 @@ export type StepOutcome ={ passed: StepPassed } | { failed: StepFailed };
 
 export interface InOrder { passed: StepPassed[]; failed: StepFailed[]; stopped?: string }
 
-export function ranInOrder(steps: readonly GateStep[], runOne: (step: GateStep, index: number) => StepOutcome): InOrder {
+export function ranInOrder(steps: readonly GateStep[], runOne: (step: GateStep, index: number) => StepOutcome, stopAtFirst = false): InOrder {
   const done: InOrder = { passed: [], failed: [] };
   for (const [index, step] of steps.entries()) {
     const outcome = runOne(step, index);
@@ -327,7 +371,7 @@ export function ranInOrder(steps: readonly GateStep[], runOne: (step: GateStep, 
       continue;
     }
     done.failed.push(outcome.failed);
-    const stopped = stoppedBy(step);
+    const stopped = stoppedBy(step) ?? (stopAtFirst ? `${step.name} failed, and this run stops at its first failure` : undefined);
     if (stopped) return { ...done, stopped };
   }
   return done;
@@ -478,10 +522,37 @@ export const suiteFileOf = (script: string): string | undefined => (/^test:.+-li
 
 export const LOWER_STEPS: readonly GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...LAYER_STEPS];
 
+const uncommittedRefusal = (script: string, uncommitted: readonly string[]): string | undefined =>
+  RELEASE_STEPS.some((step) => step.script === script) && uncommitted.length > 0
+    ? `${shortName(script)} is a VM suite and runs on a commit, and this checkout carries what is not committed: ${uncommitted.join(', ')}`
+    : undefined;
+
+export const startedByGate = (env: NodeJS.ProcessEnv): boolean => env.KOALA_GATE_FAILURES !== undefined;
+
+export type SuiteStart = { refused: string } | { alone: string } | { said?: string };
+
+export function suiteStart(script: string, commit: string, gates: PushedGates, uncommitted: readonly string[], by: { byGate: boolean; binaries: readonly string[] }): SuiteStart {
+  if (by.byGate) {
+    const refused = vmSuiteRefusal(script, commit, gates, uncommitted);
+    if (refused) return { refused };
+    const said = lowerFailures(script, commit, gates);
+    return said ? { said } : {};
+  }
+  const dirty = uncommittedRefusal(script, uncommitted);
+  if (dirty) return { refused: dirty };
+  const passed = checkedThrough(gates).map((step) => step.script);
+  const lacking = LOWER_STEPS.filter((step) => !passed.includes(step.script));
+  if (lacking.length === 0) return {};
+  const suite = shortName(script);
+  if (by.binaries.length === 0 && lacking.some((step) => step.stopsRun)) return { refused: `${suite} runs the pinned binaries, which have not been fetched into bin on this checkout: run npm run setup:binaries` };
+  return { alone: `${suite} runs alone on ${commit.slice(0, 12)}: ${lacking.map((step) => step.name).join('; ')} ${lacking.length === 1 ? 'has' : 'have'} not passed on it, so this run proves ${suite} alone. A pass is kept in tests/LAST-PASSED.md as run alone and counts toward no ship, soak or release, which run every layer on the commit they judge` };
+}
+
 export function vmSuiteRefusal(script: string, commit: string, gates: PushedGates, uncommitted: readonly string[]): string | undefined {
   if (!RELEASE_STEPS.some((step) => step.script === script)) return undefined;
   const suite = shortName(script);
-  if (uncommitted.length > 0) return `${suite} is a VM suite and runs on a commit, and this checkout carries what is not committed: ${uncommitted.join(', ')}`;
+  const dirty = uncommittedRefusal(script, uncommitted);
+  if (dirty) return dirty;
   const ran = [...checkedThrough(gates), ...failedThrough(gates)].map((step) => step.script);
   const missing = LOWER_STEPS.filter((step) => !ran.includes(step.script));
   if (missing.length === 0) return undefined;
@@ -497,8 +568,6 @@ export function lowerFailures(script: string, commit: string, gates: PushedGates
 export const CHECKS_STEP = 'test:checks-live';
 
 export { checksToRun } from './checks-to-run.js';
-
-export const shortName = (script: string): string => script.replace(/^test:/, '');
 
 export const unmetNeeds = (steps: readonly GateStep[]): string | undefined => {
   for (const [at, step] of steps.entries()) {
@@ -555,8 +624,6 @@ export function bookingHooks(book: StepBook, scopes: Readonly<Record<string, Ste
   };
 }
 
-export const suitesBeside = (freeBytes: number, eachNeeds: number): number => Math.max(1, Math.floor(freeBytes / eachNeeds));
-
 export function roundsOf<T extends { memoryMB?: number | undefined; alone?: true | undefined }>(items: readonly T[], availableMB: number, beside = Infinity): T[][] {
   const rounds: T[][] = items.filter((item) => item.alone).map((item) => [item]);
   const waiting = items.filter((item) => !item.alone).sort((a, b) => (b.memoryMB ?? 0) - (a.memoryMB ?? 0));
@@ -597,7 +664,16 @@ export function roundEntriesOf(steps: readonly GateStep[]): RoundEntry[] {
   return entries;
 }
 
-export const roundsSaid = (rounds: readonly (readonly RoundEntry[])[]): string =>
+export const memoryOfRound = (round: readonly RoundEntry[]): number => round.reduce((sum, entry) => sum + (entry.memoryMB ?? 0), 0);
+
+export const FROM_CANDIDATE = '--from-candidate';
+
+export function memoryForSuite(suite: string, env: NodeJS.ProcessEnv, args: readonly string[]): number {
+  if (env[WORLD_A_VARIABLE] !== undefined || args.includes(FROM_CANDIDATE)) return 0;
+  return RELEASE_STEPS.find((step) => shortName(step.script) === suite)?.memoryMB ?? 0;
+}
+
+export const roundsSaid =(rounds: readonly (readonly RoundEntry[])[]): string =>
   rounds.map((round) => round.map((entry) => {
     const suites = entry.steps.map((step) => shortName(step.script));
     return entry.world === undefined ? suites.join(' + ') : `world ${entry.world} (${suites.join(', ')})`;

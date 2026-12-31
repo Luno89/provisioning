@@ -2,6 +2,7 @@ import type { Construct } from "constructs";
 import { Release } from "../.gen/providers/helm/release";
 import { HELM_CEILING_SECONDS } from "../lib/helm-ceiling.js";
 import { chartRepository } from "../lib/chart-source.js";
+import { GRAFANA_ASKS_NOBODY } from "../lib/grafana-asks-nobody.js";
 import { InMonitoringNamespace } from "./owned-namespace.js";
 
 export class MonitoringStack extends InMonitoringNamespace {
@@ -24,6 +25,7 @@ export class MonitoringStack extends InMonitoringNamespace {
           name: "grafana.enabled",
           value: "true",
         },
+        ...GRAFANA_ASKS_NOBODY,
         ...(process.env.KOALA_CLUSTER === "true" ? [{ name: "prometheus.prometheusSpec.enableRemoteWriteReceiver", value: "true" }] : []),
       ],
     });

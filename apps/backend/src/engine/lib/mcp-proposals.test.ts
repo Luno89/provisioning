@@ -52,7 +52,7 @@ describe('a proposed MCP server', () => {
     ]);
 
     expect(draftServerProposal({ server: 'docs', agents: ['executor'], why: 'w' }, known())).toEqual({ problem: 'executor already holds docs' });
-    expect(draftServerProposal({ server: 'docs', agents: ['planner'], notes: 'n', why: 'w' }, known())).toEqual({ problem: 'a server you already have is changed on its page in the Studio; propose only who should hold it' });
+    expect(draftServerProposal({ server: 'docs', agents: ['planner'], notes: 'n', why: 'w' }, known())).toEqual({ problem: 'a server you already have is changed on its page on Agents, under Tools; propose only who should hold it' });
   });
 
   it('adds a new one only when it makes sense', () => {

@@ -20,6 +20,10 @@ export const labFirewall = (lan: string, apiPort: number): string[] =>
 
 const field = (line: string, name: string): string | undefined => new RegExp(`(?:^|\\s)${name}=("?)([^"\\s]+)\\1`).exec(line)?.[2];
 
+export const auditLogged = (types: string): string => `sudo ausearch --input-logs -m ${types} -ts boot`;
+
+export const SELINUX_DENIALS = auditLogged('AVC,USER_AVC,SELINUX_ERR');
+
 export function selinuxDenials(ausearch: string): string[] {
   return ausearch.split('\n').filter((line) => /avc:\s+denied/.test(line)).map((line) => {
     const permissions = /denied\s+\{\s*([^}]+?)\s*\}/.exec(line)?.[1] ?? '';

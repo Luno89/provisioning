@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { INFRASTRUCTURE_PAGE, ROOT_HEALTH_PAGE } from '@koala/engine-core/web-pages';
+import { HOME_PAGE, ROOT_HEALTH_PAGE } from '@koala/engine-core/web-pages';
 import { GONE_STATUSES } from '../../platform/lib/dependencies.js';
 
 export interface VapidKeys {
@@ -92,7 +92,7 @@ export const TEST_PUSH: PushMessage = { title: 'Koala can reach this device', bo
 export const alertPush = (episode: { name: string; summary: string }, change: 'fired' | 'resolved'): PushMessage => ({
   title: change === 'fired' ? `Alert: ${episode.name}` : `Resolved: ${episode.name}`,
   body: episode.summary || (change === 'fired' ? 'An alert you set is firing.' : 'An alert you set has resolved.'),
-  path: `/#${INFRASTRUCTURE_PAGE}`,
+  path: `/#${HOME_PAGE}`,
   tag: `alert-${episode.name}`,
 });
 
@@ -102,7 +102,7 @@ export const rootAlertPush = (episode: { name: string; summary: string }, change
 export const askingPush = (tool: string): PushMessage => ({
   title: 'A run is waiting for you',
   body: `It asks to use ${tool}. Open Koala to allow it or not.`,
-  path: '/#/infrastructure',
+  path: `/#${HOME_PAGE}`,
   tag: 'koala-asking',
 });
 

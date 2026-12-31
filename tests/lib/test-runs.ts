@@ -24,6 +24,17 @@ export function keepStatus(dir: string, status: RunStatus): void {
 
 export const dropStatus = (dir: string, pid: number): void => rmSync(join(dir, `${pid}.json`), { force: true });
 
+const cutFile = (dir: string, run: string): string => join(dir, `cut-${run}`);
+
+export function keepCut(dir: string, run: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(cutFile(dir, run), '');
+}
+
+export const dropCut = (dir: string, run: string): void => rmSync(cutFile(dir, run), { force: true });
+
+export const cutKept = (dir: string, run: string): boolean => existsSync(cutFile(dir, run));
+
 const ENDED_FILE = /^ended-(\d+)\.json$/;
 
 export function keepEnded(dir: string, status: RunStatus): void {
@@ -75,6 +86,78 @@ export function keepDoing(dir: string, run: string, doing: WorkerDoing): void {
 }
 
 export const dropDoing = (dir: string, run: string): void => rmSync(join(dir, `${run}.w${process.pid}-${threadId}.json`), { force: true });
+
+export interface WorkerAt { pid: number; doing: string; since: number }
+
+export function workerOf(dir: string, run: number, file: string, path: string): WorkerAt | undefined {
+  if (!existsSync(dir)) return undefined;
+  for (const name of readdirSync(dir)) {
+    const match = WORKER_FILE.exec(name);
+    if (!match || Number(match[1]) !== run) continue;
+    const doing = readJson<WorkerDoing>(join(dir, name));
+    if (doing && (doing.file === file || doing.path === path)) return { pid: Number(match[2]), doing: doing.doing, since: doing.since };
+  }
+  return undefined;
+}
+
+export function workersRunning(dir: string): Map<number, string> {
+  const files = new Map<number, string>();
+  if (!existsSync(dir)) return files;
+  for (const name of readdirSync(dir)) {
+    const pid = Number(WORKER_FILE.exec(name)?.[2]);
+    if (!pid) continue;
+    const path = readJson<WorkerDoing>(join(dir, name))?.path;
+    if (path !== undefined) files.set(pid, path);
+  }
+  return files;
+}
+
+const WAITING_FILE = /^waiting-(\d+)\.json$/;
+
+const waitingFile = (dir: string, pid: number): string => join(dir, `waiting-${pid}.json`);
+
+interface KeptWaiting { what: string; needsMB?: number }
+
+export function keepWaiting(dir: string, pid: number, what: string, needsMB?: number): void {
+  mkdirSync(dir, { recursive: true });
+  const file = waitingFile(dir, pid);
+  writeFileSync(`${file}.next`, JSON.stringify({ what, needsMB }));
+  renameSync(`${file}.next`, file);
+}
+
+export const dropWaiting = (dir: string, pid: number): void => rmSync(waitingFile(dir, pid), { force: true });
+
+export function waitingAmong(dir: string, pids: readonly number[]): string | undefined {
+  if (!existsSync(dir)) return undefined;
+  const among = new Set(pids);
+  for (const name of readdirSync(dir)) {
+    const pid = Number(WAITING_FILE.exec(name)?.[1]);
+    if (!among.has(pid)) continue;
+    const kept = readJson<KeptWaiting>(join(dir, name));
+    if (kept) return kept.what;
+  }
+  return undefined;
+}
+
+export function memoryWaits(dir: string): Map<number, number> {
+  const waits = new Map<number, number>();
+  if (!existsSync(dir)) return waits;
+  for (const name of readdirSync(dir)) {
+    const pid = Number(WAITING_FILE.exec(name)?.[1]);
+    const needsMB = pid ? readJson<KeptWaiting>(join(dir, name))?.needsMB : undefined;
+    if (needsMB !== undefined) waits.set(pid, needsMB);
+  }
+  return waits;
+}
+
+export async function whileWaiting<T>(what: string, wait: () => Promise<T>, dir: string = runsDir(), pid: number = process.pid): Promise<T> {
+  keepWaiting(dir, pid, what);
+  try {
+    return await wait();
+  } finally {
+    dropWaiting(dir, pid);
+  }
+}
 
 export function liveRuns(dir: string = runsDir()): RunStatus[] {
   if (!existsSync(dir)) return [];
@@ -128,7 +211,7 @@ export function statusReport(runs: readonly RunStatus[], now: number): string[] 
 }
 
 export interface TaskShape { id: string; name: string; type: 'test' | 'suite'; mode: string; suite?: TaskShape; file?: TaskShape; tasks?: TaskShape[]; result?: { state?: string } }
-export interface WorkerDoing { file: string; doing: string; since: number }
+export interface WorkerDoing { file: string; path?: string; doing: string; since: number }
 
 export const RUN_PID = 'KOALA_TEST_RUN_PID';
 

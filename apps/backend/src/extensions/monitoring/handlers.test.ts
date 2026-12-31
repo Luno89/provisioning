@@ -52,10 +52,10 @@ describe('the monitoring tools', () => {
     expect(saved).toHaveLength(1);
   });
 
-  it('say on the card and to the agent that a firing alert shows on the Infrastructure page, where alerts are', async () => {
+  it('say on the card and to the agent that a firing alert shows on Home, under Needs you', async () => {
     await call(PROPOSE_ALERT, { app: 'Books', kind: 'down', why: 'they asked' });
-    expect(saved[0]?.detail[1]).toBe('When it fires you get a notice in the project\'s channel (or this conversation) and it shows on the Infrastructure page.');
-    expect(MONITORING_TOOLS.find((tool) => tool.name === PROPOSE_ALERT)?.guidance).toContain('and on the Infrastructure page.');
+    expect(saved[0]?.detail[1]).toBe('When it fires you get a notice in the project\'s channel (or this conversation) and it shows on Home, under Needs you.');
+    expect(MONITORING_TOOLS.find((tool) => tool.name === PROPOSE_ALERT)?.guidance).toContain('and on Home, under Needs you.');
   });
 
   it('take a threshold sent as text, and refuse one out of range before asking the cluster', async () => {

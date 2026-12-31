@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { appRoleOf, changeOn, holds, inviteCodeHash, inviteExpiry, joinedBy, newInviteCode, sharedInviteOf, type InviteMetadata, type MailMessage, type PeopleChange, type Principal, type ProjectShare, type Share, type SharedThing, type UserMetadata } from '../../platform/index.js';
 import { DEFAULT_INVITE_LIMITS, projectInviteRefusal, type InviteLimits } from '../lib/project-invite-limits.js';
-import { appInviteMail, appRoleLowered, deletedMail, invitationState, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedWithView, waitingOn, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
+import { appInviteMail, appRoleLowered, deletedMail, invitationState, inviteView, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedWithView, waitingOn, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
 import { appThing, projectThing } from '../lib/shares.js';
 import { emailProblem, normalEmail } from '../lib/sign-up.js';
 import type { AccountsStore } from '../store.js';
@@ -17,7 +17,9 @@ const NOT_HELD: Readonly<Record<SharedThing['kind'], { owner: string; person: st
 
 const APP_NOT_SIGNING_IN = 'Root signs no one in to that app yet, so it cannot be shared: it is shared once its sign-in through root is set up';
 
-const inOrder = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names.join(''));
+const ROLE_BY_ID = 'Send the role by its id.';
+
+const inOrder =(names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names.join(''));
 
 const roleRefusal = (app: AppOnKoala, as: unknown): string | undefined =>
   (typeof as === 'string' && app.choices.includes(as) ? undefined : `${app.name} has no role "${String(as)}"; its roles are ${inOrder(app.choices)}`);
@@ -155,14 +157,16 @@ export class People {
     this.deps.changed(changeOn(request.instanceId, to, []));
     const link = joinLink(this.deps.rootUrl, code);
     const sent = await this.send(email, mail(inviter.email, link));
-    return { ok: true, value: { invite: { id: invite.id, email, createdAt: invite.createdAt, expiresAt: invite.expiresAt! }, link, ...sent } };
+    return { ok: true, value: { invite: inviteView(invite), link, ...sent } };
   }
 
-  invite(request: ProjectOfKoala & { email: unknown }): Promise<PeopleOutcome<InviteSent>> {
+  async invite(request: ProjectOfKoala & { email: unknown; as?: unknown }): Promise<PeopleOutcome<InviteSent>> {
+    const { as } = request;
+    if (as !== undefined && (typeof as !== 'string' || !as.trim())) return { ok: false, status: 400, error: ROLE_BY_ID };
     return this.inviting(
       request,
       { ...projectThing(request.projectId), name: request.projectName },
-      { project: { instanceId: request.instanceId, projectId: request.projectId, name: request.projectName, role: 'collaborator' } },
+      { project: { instanceId: request.instanceId, projectId: request.projectId, name: request.projectName, role: 'collaborator', ...(as === undefined ? {} : { as: as.trim() }) } },
       (inviterEmail, link) => projectInviteMail({ inviterEmail, projectName: request.projectName, link }),
     );
   }

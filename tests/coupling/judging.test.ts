@@ -5,7 +5,8 @@ import { freshPlaces } from '../lib/fresh-places.js';
 import { HELP, ran, SAVE, SAVE_CALLS_HELP, STORE, STORE_INSERTS, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
 import { foldedSaid, foldStaged, judgeWith, liveProofSaid, NO_EVIDENCE, type Evidence } from './judging.js';
-import { proofsIn } from './proof-store.js';
+import { KEPT_PER_TEST, proofsIn } from './proof-store.js';
+import { chosenProofs } from './proofs.js';
 import { writeRan } from './ran-record.js';
 import { RUN_ENDED, runTag } from './staged.js';
 
@@ -114,6 +115,30 @@ describe('the runs staged since the last judging', () => {
     foldStaged(staged, store, graph, NOW, running);
 
     expect(proofsIn(store).map(({ test, testHash }) => [test, testHash]).sort()).toEqual([['save.test.ts', 't2'], ['store.test.ts', 't1'], ['unwritten.test.ts', 'u1']]);
+  });
+
+  it('never lets one checkout\'s runs push another checkout\'s proof out of the store they share, however many times the other runs the same test file on its own code', () => {
+    const place = aPlace();
+    const store = join(place, 'proofs');
+    const main = join(place, 'main', 'tests', '.coupling', 'staged');
+    const branch = join(place, 'redesign', 'tests', '.coupling', 'staged');
+    const onMain = aRun(main, 'r1');
+    ranSave(onMain, 'save.json', 'save.test.ts');
+    ended(onMain, '2026-12-13T09:00:00.000Z', { 'save.test.ts': 'passed' }, { 'save.test.ts': 't1' });
+    foldStaged(main, store, graph, NOW, running);
+
+    for (let edit = 0; edit < KEPT_PER_TEST + 2; edit += 1) {
+      const content = `redesigned-${edit}`;
+      const run = aRun(branch, `r${edit}`);
+      writeRan(join(run, 'save.json'), { testFile: 'save.test.ts', files: { [SAVE]: [ran(1, 'save')] }, hashes: { [SAVE]: content, 'save.test.ts': 't1' } });
+      ended(run, `2026-12-13T1${edit}:00:00.000Z`, { 'save.test.ts': 'passed' }, { 'save.test.ts': 't1' });
+      foldStaged(branch, store, graph, { ...NOW, [SAVE]: content }, running);
+    }
+
+    const held = proofsIn(store);
+    expect(held.filter((proof) => proof.files[SAVE] === 's1').map((proof) => proof.at)).toEqual(['2026-12-13T09:00:00.000Z']);
+    expect(held.filter((proof) => proof.files[SAVE] !== 's1')).toHaveLength(KEPT_PER_TEST);
+    expect(chosenProofs(held, { ...NOW, 'save.test.ts': 't1' }, () => false, () => false).map((proof) => [proof.at, proof.files])).toEqual([['2026-12-13T09:00:00.000Z', { [SAVE]: 's1' }]]);
   });
 
   it('says by name each run that never ended and why, apart from the runs still going and the test files a stopped run left unsaid', () => {

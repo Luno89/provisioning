@@ -1,6 +1,7 @@
 import { type AreaStore, fieldChanges, fromDoc, toDoc } from '../platform/lib/collection.js';
 import type { Collection, Db, Document } from 'mongodb';
 import { keepWrittenDocuments, watchDeletes, watchWrites, type Watching } from '../platform/lib/change-streams.js';
+import { sessionOf, type Tx } from '../platform/lib/transaction.js';
 import type { LocalAgentDeviceMetadata } from '../platform/index.js';
 import type { MachineJoinCode } from './lib/machines.js';
 
@@ -32,9 +33,9 @@ export interface DeviceGoneWait { ready: Promise<void>; gone: Promise<DeviceWait
 
 export interface MachinesStore extends AreaStore {
   getLocalAgentDevices(): Promise<LocalAgentDeviceMetadata[]>;
-  saveLocalAgentDevice(device: LocalAgentDeviceMetadata): Promise<void>;
+  saveLocalAgentDevice(device: LocalAgentDeviceMetadata, tx?: Tx): Promise<void>;
   updateLocalAgentDevice(id: string, change: DeviceChange): Promise<boolean>;
-  deleteLocalAgentDevice(id: string): Promise<void>;
+  deleteLocalAgentDevice(id: string, tx?: Tx): Promise<void>;
   markDevicesRemoving(ownerId: string, startedAt: string): Promise<{ id: string; name: string }[]>;
   watchDeviceRemovals(on: (device: LocalAgentDeviceMetadata) => void): Watching;
   untilDeviceGone(id: string, stop: AbortSignal): Promise<DeviceWait>;
@@ -46,7 +47,7 @@ export interface MachinesStore extends AreaStore {
   getMachineJoinsOf(deviceId: string): Promise<MachineJoinCode[]>;
   updateMachineJoin(hash: string, change: JoinChange): Promise<boolean>;
   deleteMachineJoin(hash: string): Promise<boolean>;
-  deleteMachineJoinsOf(deviceId: string, keep?: string): Promise<number>;
+  deleteMachineJoinsOf(deviceId: string, keep?: string, tx?: Tx): Promise<number>;
 }
 
 export class MongoMachinesStore implements MachinesStore {
@@ -78,9 +79,9 @@ export class MongoMachinesStore implements MachinesStore {
     return (await this.localAgentDevices.find({}).toArray()).map(doc => fromDoc<LocalAgentDeviceMetadata>(doc));
   }
 
-  async saveLocalAgentDevice(device: LocalAgentDeviceMetadata): Promise<void> {
+  async saveLocalAgentDevice(device: LocalAgentDeviceMetadata, tx?: Tx): Promise<void> {
     const { _id, ...filter } = toDoc(device);
-    await this.localAgentDevices.replaceOne({ _id: device.id }, filter, { upsert: true });
+    await this.localAgentDevices.replaceOne({ _id: device.id }, filter, { upsert: true, ...sessionOf(tx) });
   }
 
   async updateLocalAgentDevice(id: string, change: DeviceChange): Promise<boolean> {
@@ -92,8 +93,8 @@ export class MongoMachinesStore implements MachinesStore {
     return result.matchedCount === 1;
   }
 
-  async deleteLocalAgentDevice(id: string): Promise<void> {
-    await this.localAgentDevices.deleteOne({ _id: id });
+  async deleteLocalAgentDevice(id: string, tx?: Tx): Promise<void> {
+    await this.localAgentDevices.deleteOne({ _id: id }, sessionOf(tx));
   }
 
   async markDevicesRemoving(ownerId: string, startedAt: string): Promise<{ id: string; name: string }[]> {
@@ -171,7 +172,7 @@ export class MongoMachinesStore implements MachinesStore {
     return (await this.machineJoinCodes.deleteOne({ _id: hash as never })).deletedCount === 1;
   }
 
-  async deleteMachineJoinsOf(deviceId: string, keep?: string): Promise<number> {
-    return (await this.machineJoinCodes.deleteMany({ deviceId, ...(keep ? { _id: { $ne: keep as never } } : {}) })).deletedCount;
+  async deleteMachineJoinsOf(deviceId: string, keep?: string, tx?: Tx): Promise<number> {
+    return (await this.machineJoinCodes.deleteMany({ deviceId, ...(keep ? { _id: { $ne: keep as never } } : {}) }, sessionOf(tx))).deletedCount;
   }
 }

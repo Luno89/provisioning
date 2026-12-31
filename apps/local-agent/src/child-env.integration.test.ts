@@ -27,14 +27,14 @@ describe('what a child process of the machine agent is handed', () => {
   });
 
   it('gives a model\'s command neither the device token nor a platform key', async () => {
-    const driver = createLocalFsDriver({ rootDir: work, deviceId: 'desk' });
+    const driver = createLocalFsDriver({ rootDir: work, deviceId: 'desk', hides: async () => [] });
     const names = namesIn((await driver.exec({ command: 'env | cut -d= -f1' })).stdout);
     expect(names).toContain('PATH');
     for (const secret of SECRETS) expect(names).not.toContain(secret);
   });
 
   it('gives a command a run asks for neither the device token nor a platform key', async () => {
-    const names = namesIn((await runCommand(work, 'env | cut -d= -f1')).stdout);
+    const names = namesIn((await runCommand({ rootDir: work, hides: [] },'env | cut -d= -f1')).stdout);
     expect(names).toContain('PATH');
     for (const secret of SECRETS) expect(names).not.toContain(secret);
   });

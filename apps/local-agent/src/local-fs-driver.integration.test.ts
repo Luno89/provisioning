@@ -23,6 +23,7 @@ const driverFor = (scope?: { path?: string; worktree?: string }) =>
   createLocalFsDriver({
     rootDir,
     deviceId: 'tallgeese',
+    hides: async () => [],
     ...(scope ? { scope } : {}),
   });
 

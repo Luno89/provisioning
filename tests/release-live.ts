@@ -1,5 +1,6 @@
 import { markFailing } from './lib/failure-evidence.js';
 import { liveSteps, StepsFailed } from './lib/live-steps.js';
+import { keepPortEvidence, rootPublicPorts, scanCommand, scanned } from './lib/port-evidence.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -11,20 +12,24 @@ import { inspect } from 'node:util';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { attachDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage } from './lib/app-image.js';
+import { sweptAfter } from './lib/leftovers-sweep.js';
 import { readRehearsedRoot, recordRehearsedRoot } from './lib/rehearsed-root.js';
 import { firstAccount, gitSshTo, imageOnRoot, inVm, labRootVm, openRootToLan, originOf, ownersKoala, sh, untilRootReady } from './lib/lab-root.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, LAB_DOMAIN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, setupCodeFrom, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
+import { LAB_CA, LAB_DOMAIN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, noted, platformLogsNamed, revisionRunning, selinuxDenials, SELINUX_DENIALS, STAND_IN_REF, setupCodeFrom, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
+import { procedureSavePath } from './lib/save-procedure.js';
 import { droppedPastGap, type Miss } from './lib/dropped-requests.js';
 import { temporalProbeProblems, temporalProbeScript, type TemporalProbeResult } from './lib/temporal-probe.js';
 import { instanceServiceToken } from './lib/instance-token.js';
 import { readyAt } from '../apps/backend/src/platform/testing/ready-at.js';
+import { rootServicesIn } from '../apps/backend/src/platform/wiring/root-services.js';
+import { headscaleAddressCommand } from '../apps/backend/src/platform/testing/headscale-address.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const UPGRADE_GAP_ALLOWED_MS = 10_000;
@@ -39,6 +44,7 @@ const ROOT_PORT = ROOT_API_PORT;
 const TLS_PORT = 18443;
 const IMAGE_REPO = 'nowrinkles/app';
 const REPO_DIR = ROOT_REPO;
+const ROOT_HEADSCALE = rootServicesIn(REPO_DIR).headscale.url;
 const UPDATE_SH = '/opt/koala-release/update.sh';
 const NAMESPACE = 'nowrinkles';
 const RESUME_FILE = join(REPO, 'tests', '.vm-work', 'release-live-resume.json');
@@ -77,7 +83,7 @@ const note = (message: string) => console.log(`  ${message}`);
 const minutes = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)} min`;
 
 async function noSelinuxDenials(vm: DisposableVm, after: string): Promise<void> {
-  const { code, out } = await inVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot');
+  const { code, out } = await inVm(vm, SELINUX_DENIALS);
   if (code !== 0 && !out.includes('<no matches>')) throw new Error(`ausearch could not read root's audit log: ${out.slice(-1000)}`);
   assert.deepEqual(selinuxDenials(out), [], `SELinux denied root something after ${after}:\n${out.slice(-4000)}`);
 }
@@ -272,7 +278,7 @@ async function main(): Promise<void> {
     }, gone);
   };
   const sandboxedRun = async (id: string) => {
-    const saved = await onInstance(`/api/procedures/${id}`, { method: 'PUT', body: SANDBOX_PROCEDURE(id) });
+    const saved = await onInstance(procedureSavePath(id, await onInstance(`/api/procedures/${id}`)), { method: 'PUT', body: SANDBOX_PROCEDURE(id) });
     assert.equal(saved.status, 200, saved.body);
     const started = json<{ runId: string }>(await onInstance('/api/engine/runs', { method: 'POST', body: { agent: 'executor', message: 'live', procedure: id } }));
     const traces = await until(`the sandboxed run ${id} finishing`, async () => {
@@ -404,7 +410,7 @@ async function main(): Promise<void> {
 
   if (!resumed) {
     steps.dependent('root-bootstrap', 'root: a disposable AlmaLinux 10 VM on a lab network, bootstrapped by the real bootstrap.sh in lab mode', async () => {
-    labRoot = await labRootVm('release-root', TLS_PORT, 12288, 80, (vm) => { root = vm; });
+    labRoot = await labRootVm('release-root', TLS_PORT, 80, (vm) => { root = vm; });
     root = labRoot.vm;
     note(`lab DNS answers *.${DOMAIN} with ${ROOT_LAN}`);
     await releaseTagsOnRoot(root, previous, candidate, candidateTag, true);
@@ -532,22 +538,12 @@ async function main(): Promise<void> {
     const pods = JSON.parse(await sh(root, `${ROOT_KUBECTL} get pods -A -o json`)) as { items: { spec: { containers: { ports?: { hostPort?: number }[] }[] } }[] };
     const hostPorts = pods.items.flatMap((pod) => pod.spec.containers.flatMap((container) => (container.ports ?? []).map((port) => port.hostPort ?? 0))).filter((port) => port > 0);
     const candidates = [...new Set([80, ...listening, ...nodePorts, ...hostPorts])].filter((port) => Number.isInteger(port) && port > 0).sort((a, b) => a - b);
-    const scanner = Buffer.from([
-      'import asyncio, sys',
-      'async def probe(port):',
-      '    try:',
-      '        _, writer = await asyncio.open_connection(sys.argv[1], port)',
-      '        writer.close()',
-      '        return port',
-      '    except OSError:',
-      '        return None',
-      'async def scan():',
-      '    found = await asyncio.gather(*(probe(int(port)) for port in sys.argv[2:]))',
-      '    print(" ".join(str(port) for port in found if port))',
-      'asyncio.run(scan())',
-    ].join('\n')).toString('base64');
-    const answering = (await sh(instance, `echo ${scanner} | base64 -d > /tmp/scan.py && python3 /tmp/scan.py ${ROOT_LAN} ${candidates.join(' ')}`)).trim().split(/\s+/).filter(Boolean).map(Number);
-    assert.deepEqual(answering, [22, 53, 443, ROOT_PORT].sort((a, b) => a - b), `of the ${candidates.length} ports root listens on or its cluster serves (${candidates.join(', ')}), root answers the instance on ${answering.join(', ')}`);
+    const scan = scanned(await sh(instance, scanCommand(ROOT_LAN, candidates)));
+    const answering = scan.filter((each) => each.answered).map((each) => each.port);
+    const allowed = [...rootPublicPorts(), 53, ROOT_PORT].sort((a, b) => a - b);
+    const beyond = scan.filter((each) => each.answered && !allowed.includes(each.port));
+    const kept = beyond.length ? `; ${beyond.map((each) => `${each.port} answered ${each.after} s into the scan`).join(', ')}; ${await keepPortEvidence({ host: ROOT_LAN, scan, beyond: beyond.map((each) => each.port), root: async (command) => (await inVm(root, command)).out, prober: async (command) => (await inVm(instance, command)).out })}` : '';
+    assert.deepEqual(answering, allowed, `of the ${candidates.length} ports root listens on or its cluster serves (${candidates.join(', ')}), root answers the instance on ${answering.join(', ')}${kept}`);
     note(`every port root listens on or its cluster serves (${candidates.length}), HTTP (80) included, probed from the instance: only ${answering.join(', ')} answer, HTTP (80), the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
     });
 
@@ -738,7 +734,7 @@ async function main(): Promise<void> {
     }, gone);
     await until(`https://${instanceHost} through root's Caddy after the restart`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
     c.cookie = await handoff();
-    restarted = await until("the instance's My Machines showing the machine connected again", async () => {
+    restarted = await until("the instance's Machines showing the machine connected again", async () => {
       const seen = await instanceMachine(machineId);
       return seen?.online && seen.connectedAt !== beforeRestart.connectedAt ? seen : waiting(seen ? `${seen.online ? 'online' : 'offline'}, connected at ${seen.connectedAt}` : 'it is not listed');
     }, gone);
@@ -763,7 +759,7 @@ async function main(): Promise<void> {
     }, gone);
     assert.equal(rejoined.id, machineId, `running the join again made a new machine, ${rejoined.id}, in place of ${machineId}`);
     const atRoot = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines;
-    assert.deepEqual(atRoot.map((machine) => [machine.id, machine.holdsKoala]), [[machineId, true]], `root's My Machines does not list the one machine holding Koala: ${JSON.stringify(atRoot)}`);
+    assert.deepEqual(atRoot.map((machine) => [machine.id, machine.holdsKoala]), [[machineId, true]], `root's Machines does not list the one machine holding Koala: ${JSON.stringify(atRoot)}`);
     assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering once the join ran again');
     note(`still one machine, ${machineId}, holding the owner's Koala`);
 
@@ -819,7 +815,7 @@ async function main(): Promise<void> {
   const toCandidate = Date.now();
   await sh(root, `sudo bash ${REPO_DIR}/scripts/root-node/release-watch.sh ${CANDIDATE_REF}`, true);
   note(`release-watch.sh ${CANDIDATE_REF} (${candidateTag}), with the update.sh ${PREVIOUS_LABEL} brought as a real root runs it, took ${minutes(toCandidate)}`);
-  assert.match(await sh(root, `sudo grep '^server_url:' ${REPO_DIR}/headscale/config/config.yaml; sudo docker exec provisioning-headscale printenv HEADSCALE_SERVER_URL || true`), new RegExp(`https://mesh\\.${DOMAIN.replace('.', '\\.')}`), 'root\'s Headscale lost its mesh address in the update');
+  assert.equal((await sh(root, headscaleAddressCommand(ROOT_HEADSCALE))).trim(), `https://mesh.${DOMAIN}`, 'root\'s Headscale lost its mesh address in the update');
   assert.equal(await rootHead(), candidate, 'root is not on the candidate');
   assert.equal(await rootReleaseTag(), candidateTag, 'root does not offer instances the candidate image');
   assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
@@ -871,6 +867,39 @@ async function main(): Promise<void> {
   ranBefore = await agentOnMachine();
   assert.deepEqual({ bundle: ranBefore.bundle, active: ranBefore.active }, { bundle: previousAgent, active: 'active' }, `the machine does not run the agent ${previousTag} names as its service`);
   note(`on ${previousTag} the machine runs the agent its Koala names, ${previousAgent.slice(0, 12)}, as pid ${ranBefore.pid}`);
+  });
+
+  steps.independent('root-watched', "root, watched since the update, tells its operator of an SSH sign-in, a sudo, a planted key, a new user and a new port, each once", async () => {
+  const root = rootVm();
+  await untilRootTold(root, 'Root is watched from now on');
+  await sh(root, 'sudo /usr/bin/uptime >/dev/null');
+  await untilRootTold(root, 'signed in to root over SSH from ');
+  await untilRootTold(root, 'used sudo on root to run /usr/bin/uptime as root');
+  await sh(root, [
+    'sudo useradd rehearsal-eve',
+    'sudo mkdir -p /home/rehearsal-eve/.ssh',
+    'rm -f /tmp/planted /tmp/planted.pub && ssh-keygen -q -t ed25519 -N "" -f /tmp/planted && sudo cp /tmp/planted.pub /home/rehearsal-eve/.ssh/authorized_keys',
+    'sudo systemd-run --quiet --unit=rehearsal-listener python3 -m http.server 4444',
+    'until ss -Hltn "( sport = :4444 )" | grep -q 4444; do sleep 0.2; done',
+  ].join(' && '));
+  await sh(root, 'sudo systemctl start koala-watch-check.service && sudo systemctl start koala-watch-check.service');
+  for (const planted of ['a new user, rehearsal-eve', 'a new SSH key in /home/rehearsal-eve/.ssh/authorized_keys', 'something new listens on tcp 0.0.0.0:4444 by rehearsal-listener.service']) {
+    assert.equal(await toldByRoot(root, planted), 1, `root's watch did not tell once of "${planted}"`);
+  }
+  await sh(root, 'sudo systemctl stop rehearsal-listener && sudo userdel -r rehearsal-eve && sudo bash /usr/local/libexec/koala-watch/root-watch.sh accept');
+  note('root told of the sign-in, the sudo, and once each of the planted key, user and port');
+  });
+
+  steps.independent('root-access-log', "root's web access log holds a request with who, what and how it ended, and neither its query nor the token in its path", async () => {
+  const root = rootVm();
+  const secret = `t${Date.now().toString(36)}`;
+  await https(`app.${DOMAIN}`, `/api/people/invitation/${secret}?code=${secret}`, { headers: { 'user-agent': 'rehearsal-access-log' } });
+  const line = await until("the request in root's access log", async () => {
+    const found = (await inVm(root, `sudo grep -h rehearsal-access-log /var/log/koala-caddy/access.log | tail -1`)).out.trim();
+    return found.startsWith('{') ? found : waiting('no line names the request yet');
+  }, gone);
+  assert.ok(line.includes('/api/people/invitation/REDACTED') && !line.includes(secret), `root's access log keeps what it should mask: ${line}`);
+  note(`root's access log says ${line}`);
   });
 
   steps.dependent('instance-upgrades', 'the instance upgrades itself through the real check-in, from the release before to the candidate', async () => {
@@ -1006,10 +1035,16 @@ async function main(): Promise<void> {
   steps.dependent('both-roll-back', `both roll back: update.sh ${PREVIOUS_LABEL} on root, helm rollback on the instance`, async () => {
   const root = rootVm();
   const back = Date.now();
+  await sh(root, 'sudo systemctl start koala-watch-check.service');
+  const toldBefore = await toldByRoot(root, 'Root changed');
   await sh(root, `sudo bash ${UPDATE_SH} ${previous}`, true);
   note(`update.sh ${PREVIOUS_LABEL} took ${minutes(back)}`);
+  await sh(root, 'sudo systemctl start koala-watch-check.service');
+  assert.equal(await toldByRoot(root, 'Root changed'), toldBefore, `root's watch told of what update.sh changed: ${await sh(root, `sudo sh -c 'ls -t /var/lib/koala-watch/queue/*-change-* /var/lib/koala-watch/sent/*-change-* 2>/dev/null | head -1 | xargs cat'`)}`);
+  note('root\'s watch told nothing of what the update changed');
   assert.equal(await rootHead(), previous, 'root is not back on the previous release');
   assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image again');
+  assert.equal((await sh(root, headscaleAddressCommand(ROOT_HEADSCALE))).trim(), `https://mesh.${DOMAIN}`, 'root\'s Headscale lost its mesh address in the rollback');
   await until(`root answering on ${PREVIOUS_LABEL}, which says nothing of its own readiness`, previousRootAnswers, gone);
   await keepRootSession(previousTag);
   const previousSplits = run('git', ['ls-tree', '--name-only', previous, 'scripts/root-node/units.sh']).trim() !== ''
@@ -1071,6 +1106,13 @@ async function main(): Promise<void> {
   passed = true;
 }
 
+async function toldByRoot(vm: DisposableVm, what: string): Promise<number> {
+  return Number((await sh(vm, `sudo sh -c 'cat /var/lib/koala-watch/queue/* /var/lib/koala-watch/sent/* 2>/dev/null | grep -cF -- "$1" || true' _ ${JSON.stringify(what)}`)).trim());
+}
+
+const untilRootTold = (vm: DisposableVm, what: string): Promise<true> =>
+  until(`root telling its operator "${what}"`, async () => ((await toldByRoot(vm, what)) > 0 ? true : waiting('no event says so yet')), gone);
+
 async function whatTheVmsSaid(err: unknown): Promise<void> {
   if (root) {
     const seen = await inVm(root, 'cd /opt/nowrinkles && sudo docker compose -f docker-compose.temporal.yml ps -a; sudo docker compose -f docker-compose.temporal.yml logs --no-color --tail 120 temporal');
@@ -1105,7 +1147,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   });
 }
 
-main()
+const rehearsed = (): Promise<void> => main()
   .catch(async (err) => {
     console.error(err);
     markFailing();
@@ -1120,3 +1162,5 @@ main()
     }
     await teardown();
   });
+
+await (process.argv.includes('--keep') ? rehearsed() : sweptAfter('rehearsal', REPO, rehearsed));

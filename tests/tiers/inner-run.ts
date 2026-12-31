@@ -3,10 +3,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
 import type { Failures } from '../lib/audits.js';
+import { CHANGED_FILES, FAILED_FIRST, SAID_AT_ONCE, STOP_AT_FIRST } from '../lib/at-once.js';
+import { PASSED_OFF, PASSED_ON } from '../lib/passed-on.js';
 import { here } from '../lib/processes.js';
+import { GATE_BRANCH } from './stuck-verdicts.js';
 import { RUN_PARENT_VARIABLE, RUN_VARIABLE, WORLD_VARIABLE } from '@koala/environments';
 import { GROUP, RUN_PID } from '../lib/test-runs.js';
-import { SETUP_LIMIT_ASKED } from '../lib/timings.js';
+import { LAYER_LIMIT_ASKED, SETUP_LIMIT_ASKED, SWEEP_LIMIT_ASKED, TEST_LIMIT_ASKED } from '../lib/timings.js';
 import { RECORD_VARIABLE } from './own-dependencies.js';
 import { TIMED_LOCK_HELD, TIMED_LOCKS } from './timed-lock.js';
 import { COLLECTION, COLLECTION_OFF, RUN_TAG } from '../coupling/staged.js';
@@ -36,7 +39,14 @@ export const OUTER_RUN_VARIABLES: readonly string[] = [
   SHARED_VARIABLE,
   TIMED_LOCK_HELD,
   TIMED_LOCKS,
+  TEST_LIMIT_ASKED,
   SETUP_LIMIT_ASKED,
+  SWEEP_LIMIT_ASKED,
+  LAYER_LIMIT_ASKED,
+  GATE_BRANCH,
+  SAID_AT_ONCE,
+  STOP_AT_FIRST,
+  FAILED_FIRST,
 ];
 
 export type InnerEnv = Record<string, string | undefined>;
@@ -44,6 +54,8 @@ export type InnerEnv = Record<string, string | undefined>;
 export const innerRunEnv = (mode: InnerEnv = {}): InnerEnv => ({
   ...Object.fromEntries(OUTER_RUN_VARIABLES.map((name) => [name, undefined])),
   [COLLECTION]: COLLECTION_OFF,
+  [PASSED_ON]: PASSED_OFF,
+  [CHANGED_FILES]: '',
   ...mode,
 });
 

@@ -8,8 +8,9 @@ import { seedBindingTypes, seedAppSpecs, seedConstructBackedTypes, VLLM_VERSION 
 import { seedTreeTypes, stampTreeVersions } from '../projects/index.js';
 import {
   seedWorkspaceImages, retireStoredBuiltInProcedures, retireStoredBuiltInPersonas, seedEngineTools,
-  migrateAgentHandOffs, migrateAgentTools, migrateMcpServers, migrateToDependencies, APPROVE_ASK_MIGRATION, dropApproveAskSetting,
+  migrateAgentHandOffs, migrateAgentTools, migrateMcpServers, migrateToDependencies, APPROVE_ASK_MIGRATION, dropApproveAskSetting, procedureSavesFor,
 } from '../engine/index.js';
+import { directoryFromDatabase } from '../engine-host/registries/agent-directory.js';
 import { seedToolCallParsers } from '../models/index.js';
 import { failedStep } from './failed-step.js';
 import { SHIPPED_DEPENDENCIES } from '../extensions/workspace-dependencies.js';
@@ -59,6 +60,12 @@ export async function seedAll(db: Database) {
     for (const left of needs.left) console.warn(`[seed] left as it was: ${left}`);
     return { toolsNamingNeeds: needs.toolsMoved, serversNamingNeeds: needs.serversMoved, dependenciesMade: needs.dependenciesMade };
   }));
+  counts.versionsKept = (await runOnce(ledger, 'definition-versions', now, async () => {
+    const directory = directoryFromDatabase(db);
+    let kept = await procedureSavesFor(db).keepAsTheyStand(await db.engine.getProcedures());
+    for (const owner of await db.accounts.getUsers()) kept += await directory.keepAsTheyStand(owner.id);
+    return { kept };
+  })).kept ?? 0;
   return counts;
 }
 

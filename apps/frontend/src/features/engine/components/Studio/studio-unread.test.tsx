@@ -15,6 +15,7 @@ const reads = vi.hoisted(() => ({ failing: '' as string, retried: [] as string[]
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => params.current,
+  useSearch: () => ({}),
   useNavigate: () => vi.fn(),
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }))
@@ -37,7 +38,8 @@ vi.mock('./shared', async (orig) => ({
   ...(await orig<typeof import('./shared')>()),
   useAgents: read('agents', [agent]),
   useEngineAgents: read('agents that can run', []),
-  useProcedureList: read('procedures', { procedures: [procedure], unreadable: [] }),
+  useProcedureList: read('procedures', { procedures: [procedure], unreadable: [], deleted: [] }),
+  useDeletedAgents: read('deleted agents', []),
   useEngineTools: read('tools', [tool]),
   useMcpCatalogue: read('MCP servers', { servers: [server], templates: [] }),
 }))
@@ -58,6 +60,7 @@ vi.mock('./AgentEditor', stub)
 vi.mock('./ToolEditor', stub)
 vi.mock('./ProcedureEditor', stub)
 vi.mock('./AgentTryIt', stub)
+vi.mock('./DefinitionHistory', stub)
 vi.mock('../../../checks/components/CheckList', stub)
 vi.mock('../../../checks/components/Coverage', stub)
 vi.mock('../../../checks/components/ComparePanel', stub)
@@ -83,7 +86,7 @@ const saysUnread = (what: string) => {
 }
 
 describe('the studio when the Koala cannot read what it shows', () => {
-  it.each(['agents', 'procedures', 'checks', 'check runs', 'proposed checks', 'proposed agent changes'])('the agents explorer says it could not read its %s', (what) => {
+  it.each(['agents', 'procedures', 'checks', 'check runs', 'proposed checks', 'proposed agent changes', 'deleted agents'])('the agents explorer says it could not read its %s', (what) => {
     reads.failing = what
     render(<AgentExplorer />)
     saysUnread(what)

@@ -169,7 +169,7 @@ export function withdrawalsHeld(
 
 export function withdrawalMail(held: WithdrawalHeld, rootRelease: InstanceRelease | undefined): { subject: string; text: string } {
   const where = held.name ? `Your instance ${held.name}` : 'Your instance';
-  const offer = rootRelease ? ` Root runs ${rootRelease.version}; you can move to it in your instance's Settings → Updates, or switch automatic updates back on.` : ' You can pick another release in your instance\'s Settings → Updates.';
+  const offer = rootRelease ? ` Root runs ${rootRelease.version}; you can move to it in your instance's Settings › This Koala, or switch automatic updates back on.` : ' You can pick another release in your instance\'s Settings › This Koala.';
   return {
     subject: `${held.release.version} was withdrawn`,
     text: `${where} is set to run ${held.release.version}, which was withdrawn when ${held.release.withdrawn!.by}. It stays on it until you choose otherwise.${offer}`,

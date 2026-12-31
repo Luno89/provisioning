@@ -567,6 +567,22 @@ describe('AdoptPlanWorkflow', () => {
     expect(w.files.get('repo/PLAN.md')).toContain('- **Note on screen** (`leaf-a`): cancelled');
   });
 
+  it('applies an estimate to the stories alone: no sandbox is made for it, no worker stopped, no document written and the tree not run', async () => {
+    const w = changeWorld({ treeId: 'tree-c', why: 'asked to estimate', points: [{ leafId: 'leaf-a', points: 5 }, { leafId: 'leaf-b', points: 2 }], before: [], outcome: [] });
+    const written = new Map(w.files);
+
+    const result = await adopt(w, 'p3');
+
+    expect(result).toMatchObject({ status: 'adopted', treeId: 'tree-c', growing: { started: false } });
+    expect(result).not.toHaveProperty('commit');
+    expect([...w.leaves.values()].map((leaf) => [leaf.id, leaf.points, leaf.status])).toEqual([['leaf-a', 5, 'running'], ['leaf-b', 2, 'pending']]);
+    expect(w.provisioned).toEqual([]);
+    expect(w.stopped).toEqual([]);
+    expect(w.files).toEqual(written);
+    expect(w.proposals[0]).toMatchObject({ status: 'adopted', adopted: { treeId: 'tree-c' } });
+    expect(w.told).toEqual(['user-1']);
+  });
+
   it('keeps building the plan while the records cannot be reached, however many tries that takes', async () => {
     const w = world([proposal({ id: 'p10' } as never)]);
     const records = w.activities.PlanAdoptRecordsActivity;

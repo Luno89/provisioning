@@ -1,15 +1,17 @@
-import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, copyFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, copyFileSync } from 'node:fs';
+import { succeeded } from '@koala/engine-core/processes';
 import { keptOnce } from './file-lock.js';
+import { here } from './processes.js';
+import { basesNoCheckoutWants, checkoutsIn, removeBases, rootBaseName, VM_CACHE } from './vm-cache.js';
 import { join, resolve } from 'node:path';
 import { inject } from 'vitest';
 import { argvOf, commandOutput, shown, type CommandRunner, type Step } from '@koala/provision';
 import { createDisposableVm, type DisposableVm } from './disposable-vm.js';
+import { dockerDaemonForVm, hostFromVm, registriesYamlForVm } from './image-cache.js';
 import { until, waiting } from './until.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
-const CACHE = join(ROOT, 'tests', '.vm-cache');
 export const STEP_REPO = '/opt/koala-steps';
 const STEP_TRACE = '/tmp/koala-step-trace';
 const BUILT_FROM = ['scripts/root-node/almalinux.sh', 'scripts/root-node/packages.sh', 'scripts/lib/fetched.sh', 'dependencies.pins.json'];
@@ -74,14 +76,6 @@ async function pushScripts(vm: DisposableVm): Promise<void> {
 }
 
 const ALMALINUX_IMAGE = 'almalinux-10-genericcloud';
-const BASE_PREFIX = 'root-base-';
-
-export function rootBaseKey(ours: readonly Buffer[], revisions: readonly string[]): string {
-  const hash = createHash('sha256');
-  for (const file of ours) hash.update(file);
-  for (const revision of revisions) hash.update(`\0${revision}`);
-  return hash.digest('hex').slice(0, 16);
-}
 
 export function revisionOf(repomd: string, name: string): string {
   const revision = /<revision>\s*([^<\s]+)\s*<\/revision>/.exec(repomd)?.[1];
@@ -135,8 +129,10 @@ async function buildRootBase(into: string): Promise<void> {
 export interface RootBase { path: string; step: Step<unknown> }
 
 export async function rootBase(): Promise<RootBase> {
-  const name = `${BASE_PREFIX}${rootBaseKey(BUILT_FROM.map((file) => readFileSync(join(ROOT, file))), await repositoryRevisions())}.qcow2`;
-  const path = join(CACHE, name);
+  const revisions = await repositoryRevisions();
+  const name = rootBaseName(ROOT, BUILT_FROM, revisions);
+  if (!name) throw new Error(`${ROOT} lacks one of ${BUILT_FROM.join(', ')}, which root's base image is built from`);
+  const path = join(VM_CACHE, name);
   return {
     path,
     step: {
@@ -145,17 +141,31 @@ export async function rootBase(): Promise<RootBase> {
       check: async () => (existsSync(path) ? { done: true } : { done: false, why: `${path} is not built for today's scripts, pins and AlmaLinux repositories` }),
       async apply() {
         await keptOnce(path, "root's base image", buildRootBase);
-        for (const older of readdirSync(CACHE).filter((file) => file.startsWith(BASE_PREFIX) && file !== name && file.endsWith('.qcow2'))) rmSync(join(CACHE, older), { force: true });
+        const checkouts = checkoutsIn(await succeeded(here, { command: 'git', args: ['-C', ROOT, 'worktree', 'list', '--porcelain'] }));
+        removeBases(VM_CACHE, basesNoCheckoutWants(readdirSync(VM_CACHE), checkouts, BUILT_FROM, revisions));
       },
     },
   };
 }
 
-export async function stepVm(name: string, options: { reboots?: boolean } = {}): Promise<DisposableVm> {
+async function pullThroughThisComputer(vm: DisposableVm): Promise<void> {
+  const host = hostFromVm();
+  const files = [
+    { path: '/etc/rancher/k3s/registries.yaml', text: registriesYamlForVm(host), then: 'true' },
+    { path: '/etc/docker/daemon.json', text: JSON.stringify(dockerDaemonForVm(host)), then: 'sudo systemctl reload docker' },
+  ];
+  for (const { path, text, then } of files) {
+    const put = await inStepVm(vm, `sudo install -D -m 600 /dev/stdin ${path} && ${then}`, Buffer.from(text));
+    if (put.code !== 0) throw new Error(`${vm.state.name} could not be told in ${path} to pull images through this computer: ${put.out}`);
+  }
+}
+
+export async function stepVm(name: string, options: { reboots?: boolean; pullsImages?: boolean } = {}): Promise<DisposableVm> {
   const baseImage = inject('rootBase');
   if (!baseImage) throw new Error(NO_ROOT_BASE);
   const vm = await createDisposableVm(name, { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, baseImage, imageCaches: false, ...(options.reboots ? { reboots: true } : {}) });
   await pushScripts(vm);
+  if (options.pullsImages) await pullThroughThisComputer(vm);
   return vm;
 }
 

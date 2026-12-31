@@ -16,7 +16,7 @@ beforeEach(async () => {
 
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
 
-const inProject = () => createLocalFsDriver({ rootDir: root, deviceId: 'tallgeese', scope: { path: 'project' } });
+const inProject = () => createLocalFsDriver({ rootDir: root, deviceId: 'tallgeese', scope: { path: 'project' }, hides: async () => [] });
 
 describe('an agent working on files in one project of a machine', () => {
   it('reads, writes and lists from the project\'s own folder, not the machine\'s root', async () => {
@@ -42,6 +42,22 @@ describe('an agent working on files in one project of a machine', () => {
     await expect(driver.readFile('up.txt')).rejects.toThrow('"up.txt" goes through a link that leads outside the workspace');
     await expect(driver.writeFile('up.txt', 'overwritten')).rejects.toThrow('"up.txt" goes through a link that leads outside the workspace');
     expect(await fs.readFile(path.join(root, 'secret.txt'), 'utf8')).toBe('do not read me\n');
+  });
+
+  it('cannot read, write, list or delete what the person hid in it, nor delete a folder that holds it', async () => {
+    await fs.mkdir(path.join(root, 'project/src/private'));
+    await fs.writeFile(path.join(root, 'project/src/private/plan.md'), 'PRIVATE');
+    await fs.symlink('src/private', path.join(root, 'project/way-in'));
+    const driver = createLocalFsDriver({ rootDir: root, deviceId: 'tallgeese', scope: { path: 'project' }, hides: async () => [path.join(root, 'project/src/private')] });
+    const refused = 'which you hid on this machine under Machines';
+    await expect(driver.readFile('src/private/plan.md')).rejects.toThrow(refused);
+    await expect(driver.readFile('way-in/plan.md')).rejects.toThrow(refused);
+    await expect(driver.writeFile('src/private/new.md', 'x')).rejects.toThrow(refused);
+    await expect(driver.listDir('src/private')).rejects.toThrow(refused);
+    await expect(driver.deleteFile('src/private/plan.md')).rejects.toThrow(refused);
+    await expect(driver.deleteFile('src')).rejects.toThrow(refused);
+    expect(await fs.readdir(path.join(root, 'project/src/private'))).toEqual(['plan.md']);
+    expect(await driver.readFile('src/a.ts')).toBe('export const a = 1;\n');
   });
 
   it('cannot delete the project itself', async () => {

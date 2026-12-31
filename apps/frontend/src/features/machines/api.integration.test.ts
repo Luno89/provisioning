@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type AccountMachine, type LocalAgentDevice, type MachineJoinCode, createMachineJoinCode, createMyJoinCode, deleteLocalAgentDevice, dismissMachineJoin, installMachineAdapter, listLocalAgentDevices, listMachineModels, listMyMachines, putKoalaOn, removeMachineModel, setMachineAgentSignIn, setMachineAgents } from './api'
+import { type AccountMachine, type LocalAgentDevice, type MachineJoinCode, createMachineJoinCode, createMyJoinCode, deleteLocalAgentDevice, dismissMachineJoin, getMachineRemoval, installMachineAdapter, listLocalAgentDevices, listMachineModels, listMyMachines, putKoalaOn, removeMachineModel, setHiddenFolders, setMachineAgentSignIn, setMachineAgents } from './api'
 import { startBackend } from '../../test/backend/site'
 import { machinesOf, type Machines } from '../../test/backend/machines'
 import type { AccountMachine as RootMachine, MachineAccounts } from '../../../../backend/src/machines/services/MachineAccounts'
@@ -30,7 +30,7 @@ expectTypeOf<Wire<MachineView>>().toExtend<LocalAgentDevice>()
 expectTypeOf<Wire<RootMachine & { online: boolean; koalaWanted: boolean; holdsKoala: boolean }>>().toExtend<AccountMachine>()
 expectTypeOf<Wire<Awaited<ReturnType<MachineAccounts['createJoinCode']>>>>().toExtend<MachineJoinCode>()
 
-describe('My Machines, as the browser asks for it', () => {
+describe('Machines, as the browser asks for it', () => {
   it('makes a join code whose command runs the installer from this Koala', async () => {
     await backend.signIn()
     const made = await createMachineJoinCode()
@@ -54,6 +54,13 @@ describe('My Machines, as the browser asks for it', () => {
   it('refuses an agent list that is not one, with the reason the page shows', async () => {
     const [device] = await listLocalAgentDevices()
     await expect(setMachineAgents(device!.id, [{ id: '', command: '', args: [] }])).rejects.toMatchObject({ response: { status: 400, data: { error: anyOf(String) } } })
+  })
+
+  it('keeps the folders the person hides and answers with the machine as it now is, with the reason when one cannot be hidden', async () => {
+    const [device] = await listLocalAgentDevices()
+    expect(await setHiddenFolders(device!.id, ['~/clients'])).toMatchObject({ id: device!.id, hiddenFolders: ['~/clients'] })
+    await expect(setHiddenFolders(device!.id, ['/usr'])).rejects.toMatchObject({ response: { status: 400, data: { error: '/usr cannot be hidden: every program on the machine needs it' } } })
+    await expect(setHiddenFolders('nobody', [])).rejects.toMatchObject({ response: { status: 404, data: { error: 'no such machine' } } })
   })
 
   it('keeps how an agent signs in on the machine and answers with the machine as it now is, refusing a way the agent does not offer', async () => {
@@ -84,14 +91,19 @@ describe('My Machines, as the browser asks for it', () => {
     await expect(deleteLocalAgentDevice('nobody')).rejects.toMatchObject({ response: { status: 404 } })
   })
 
-  it('removes a machine, after which it is no longer listed', async () => {
+  it('removes a machine, after which it is no longer listed, and every project it said goes with it is gone', async () => {
     const [device] = await listLocalAgentDevices()
+    const itsOwn = (await backend.db.projects.getProjects()).find((project) => project.executionTarget?.kind === 'local-device' && project.executionTarget.deviceId === device!.id)!
+    await backend.db.projects.saveProject({ ...itsOwn, id: 'second-folder', name: 'Notes', executionTarget: { kind: 'local-device', deviceId: device!.id, path: 'notes' } })
+    expect((await getMachineRemoval(device!.id)).projects.map((project) => project.name).sort()).toEqual([itsOwn.name, 'Notes'].sort())
+    await expect(getMachineRemoval('nobody')).rejects.toMatchObject({ response: { status: 404 } })
     expect(await deleteLocalAgentDevice(device!.id)).toEqual({ success: true })
     expect(await listLocalAgentDevices()).toEqual([])
+    expect((await backend.db.projects.getProjects()).map((project) => project.name)).not.toEqual(expect.arrayContaining(['Notes']))
   })
 })
 
-describe('root\'s My Machines page, as the browser asks for it', () => {
+describe('root\'s Machines page, as the browser asks for it', () => {
   it('makes a join code that carries the name the person picked for their Koala', async () => {
     const made = await createMyJoinCode('bobby')
     expect(made.command).toBe(`curl -fsSL ${backend.origin}/machine.sh | sh -s -- ${made.code}`)

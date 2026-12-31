@@ -1,5 +1,6 @@
 import { databaseSecretFrom } from './odoo-release.js';
 import { describe, it, expect } from 'vitest';
+import { IMAGE_CACHES } from '@koala/environments/k3s/root';
 import { koalaRightsIn } from '../../platform/testing/pod-rights.js';
 import { readE2EReport } from '../../engine/lib/e2e.js';
 import { PLAYWRIGHT_REPORT } from '../../engine/lib/e2e-fixtures.js';
@@ -53,6 +54,12 @@ describe('the browser tests a release runs against its preview', () => {
     expect(previewAddress('shop', 'a')).toBe('http://shop-odoo-a:8069');
     expect(RUNNER_SCRIPT).toContain('npm install --no-save --no-audit --no-fund --loglevel=error @playwright/test@1.48.2');
     expect(RUNNER_SCRIPT).toContain('PLAYWRIGHT_JSON_OUTPUT_NAME=/work/e2e-results/report.json npx playwright test --reporter=line,json --output=/work/e2e-results/artifacts');
+  });
+
+  it('runs the browser tests in an image from a registry this computer caches, so a cluster started over does not download it again', () => {
+    const job = browserTestsJob({ release: 'shop', slot: 'b', items: [{ key: 'f0', path: 'e2e/a.spec.ts' }] }) as { spec: { template: { spec: { containers: { image: string }[] } } } };
+    const registry = job.spec.template.spec.containers[0]!.image.split('/')[0]!;
+    expect(IMAGE_CACHES.map((cache) => cache.registry)).toContain(registry);
   });
 
   it('sets the test login up in the preview\'s own database with the build\'s image, its password never on the command line', () => {

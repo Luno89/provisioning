@@ -1,6 +1,7 @@
 import { ROOT } from './artifacts.js';
 import { changeBetween, changeInCheckout } from './impact.js';
 import { plannedRerun, run, runKeepingProofs } from './rerun.js';
+import { startByHandHere } from '../tiers/failed-first.js';
 import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
 
 const judge = (): boolean => run('npx', ['tsx', 'tests/coupling/v2-cli.ts']);
@@ -13,6 +14,7 @@ const also = alsoAt >= 0 ? (process.argv[alsoAt + 1] ?? '').split(',').filter(Bo
 if (alsoAt >= 0 && also.length === 0) throw new Error('--also names the test files that failed where the gather last ran, comma-separated');
 
 await holdTimedLock({ folder: timedLockFolder(process.env), worktree: ROOT, command: 'refresh', env: process.env, say: (line) => console.log(line) });
+startByHandHere('the refresh');
 
 const change = since ? changeBetween(ROOT, since, 'HEAD') : changeInCheckout(ROOT);
 const planned = plannedRerun(change, also);

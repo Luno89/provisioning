@@ -32,12 +32,13 @@ export class AppBusy extends Error {
   }
 }
 
-export type Asked = Pick<AppJobAsk, 'newStorage' | 'withSettings' | 'removeModel'>;
+export type Asked = Pick<AppJobAsk, 'newStorage' | 'withSettings' | 'removeModel' | 'signInOnly'>;
 
 export const whatWasAsked = (given: Asked): Asked => ({
   ...(given.newStorage ? { newStorage: given.newStorage } : {}),
   ...(given.withSettings ? { withSettings: true } : {}),
   ...(given.removeModel ? { removeModel: true } : {}),
+  ...(given.signInOnly ? { signInOnly: true } : {}),
 });
 
 export function askOf(dep: Pick<DeploymentMetadata, 'generation'>, action: AppJobAction, given: Asked & { at: string; logPath: string }): AppJobAsk {

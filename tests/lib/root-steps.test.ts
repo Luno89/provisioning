@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mappedTrace, repositoriesOf, revisionOf, rootBaseKey, stepVm } from './root-steps.js';
+import { mappedTrace, repositoriesOf, revisionOf, stepVm } from './root-steps.js';
+import { rootBaseKey } from './vm-cache.js';
 
 describe('a shell trace taken inside a step VM', () => {
   it('names this repo\'s files where it named the VM\'s copy of them, and keeps every other line', () => {

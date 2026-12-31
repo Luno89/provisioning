@@ -8,7 +8,7 @@ import { keepProofs } from '../coupling/proof-store.js';
 import type { KeptProof } from '../coupling/proofs.js';
 import { freshPlaces } from './fresh-places.js';
 import { pushedGates, writeRecord } from './gate-runs.js';
-import { shipPlanSince, soakPlanSince } from './gate-since.js';
+import { shipPlanSince, soakPlanSince, suitesReaching } from './gate-since.js';
 import { importersAmong, importsOf, referencingIn } from './imports.js';
 import { GATED_STEPS, pushRefusal, suiteFileOf, type StepPassed, type StepPlacing } from './gates.js';
 
@@ -63,7 +63,7 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
 
   it('runs the gather over what the coupler\'s plan reaches since the gather last passed, a suite whose kept proof ran the changed code, and leaves one that never ran it as it passed there', () => {
     const { repo, commit, base, proof } = aRepo();
-    keepProofs(proofStore(repo), [proof({})]);
+    keepProofs(proofStore(repo), [proof({})], repo);
     const middle = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code the suite never ran');
     writeRecord(repo, { commit: middle, checked: [{ name: 'gather', script: 'test:integration:coupled', minutes: 1, at: NOW.toISOString(), scope: { ran: 'reaching', since: base, files: 2, of: 5 } }] });
     const head = commit({ 'apps/frontend/src/App.tsx': 'export const App = () => 1;\n' }, 'a page');
@@ -77,7 +77,7 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
     expect(found['lint']).toEqual({ ran: 'full', because: 'lint takes the whole checkout every time' });
 
     const backend = aRepo();
-    keepProofs(proofStore(backend.repo), [backend.proof({})]);
+    keepProofs(proofStore(backend.repo), [backend.proof({})], backend.repo);
     const never = backend.commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code the suite never ran');
     expect(plan(backend.repo, never)['test:v1-live']).toEqual({ ran: 'nothing', since: backend.base, passedAt: SHIPPED_AT });
     const again = backend.commit({ 'apps/backend/src/ran.ts': 'export const ran = () => 2;\n' }, 'code the suite ran');
@@ -98,7 +98,7 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
 
   it('opens only the kept proofs of the suites it places, which on a store of every test\'s are few, so planning never holds them all beside the graph', () => {
     const { repo, commit, proof } = aRepo();
-    keepProofs(proofStore(repo), [proof({})]);
+    keepProofs(proofStore(repo), [proof({})], repo);
     writeFileSync(join(proofStore(repo), 'apps_backend_src_a.test.ts.0123456789abcdef.json'), 'opened');
     const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code the suite never ran');
     expect(plan(repo, head)['test:v1-live']).toMatchObject({ ran: 'nothing' });
@@ -120,20 +120,20 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
 
   it('runs a suite in full when its kept proof is of other code than its last pass, or predates naming every file it ran', () => {
     const { repo, commit, base, proof } = aRepo();
-    keepProofs(proofStore(repo), [proof({ ran: { 'apps/backend/src/ran.ts': '0'.repeat(40) } })]);
+    keepProofs(proofStore(repo), [proof({ ran: { 'apps/backend/src/ran.ts': '0'.repeat(40) } })], repo);
     const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
     expect(plan(repo, head)['test:v1-live']).toEqual({ ran: 'full', because: `apps/backend/src/never.ts changed, and its kept proofs are of other code than ${base.slice(0, 12)}` });
 
     const older = aRepo();
     const { ran: _ran, ...withoutRan } = older.proof({});
-    keepProofs(proofStore(older.repo), [withoutRan]);
+    keepProofs(proofStore(older.repo), [withoutRan], older.repo);
     const changed = older.commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
     expect(plan(older.repo, changed)['test:v1-live']).toEqual({ ran: 'full', because: 'apps/backend/src/never.ts changed, and its kept proofs predate naming every file a run ran' });
   });
 
   it('runs a suite whose helpers changed, followed through relative and package imports, and no suite that does not import them', () => {
     const { repo, commit, proof } = aRepo();
-    keepProofs(proofStore(repo), [proof({})]);
+    keepProofs(proofStore(repo), [proof({})], repo);
     const helper = commit({ 'tests/lib/v1-helper.ts': 'export const helper = () => 2;\n' }, 'helper');
     expect(plan(repo, helper)).toMatchObject({ 'test:v1-live': { ran: 'full', because: 'tests/lib/v1-helper.ts, which it runs, changed' }, 'test:browser-live': { ran: 'nothing' } });
     const kit = commit({ 'packages/kit/testing/stand.ts': 'export const stand = () => 2;\n' }, 'kit');
@@ -172,7 +172,7 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
 
   it('runs a suite for a changed shell script when a helper it imports runs the script or a script that runs it, and leaves the others', () => {
     const { repo, commit, proof } = aRepo();
-    keepProofs(proofStore(repo), [proof({})]);
+    keepProofs(proofStore(repo), [proof({})], repo);
     const scripts = commit({
       'scripts/root-node/root-ready.sh': 'echo ready\n',
       'scripts/root-node/update.sh': 'bash "$(dirname "$0")/root-ready.sh"\n',
@@ -208,6 +208,21 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
     expect(pushRefusal('refs/heads/main', pushedGates(repo, head))).toMatch(/npm run ship/);
     writeRecord(repo, { commit: head, checked: steps, shipped: { at: NOW.toISOString(), steps } });
     expect(pushRefusal('refs/heads/main', pushedGates(repo, head))).toBeUndefined();
+  });
+});
+
+describe('the live and VM suites a change reaches, wherever they last passed', () => {
+  it('are named with why, and with what their kept proof lacks where that is why, and none is for a change no suite runs', () => {
+    const { repo, base, proof } = aRepo();
+    keepProofs(proofStore(repo), [proof({})], repo);
+    const ran = suitesReaching(repo, base, ['apps/backend/src/ran.ts']);
+    expect(ran).toContainEqual({ suite: 'v1-live', because: `apps/backend/src/ran.ts, which it ran on ${base.slice(0, 12)}, changed` });
+    expect(ran).toContainEqual({ suite: 'mesh-live', because: 'apps/backend/src/ran.ts changed, and it keeps no proof of what it runs', noProof: 'it keeps no proof of what it runs' });
+    const never = suitesReaching(repo, base, ['apps/backend/src/never.ts']).map(({ suite }) => suite);
+    expect(never).toContain('mesh-live');
+    expect(never).not.toContain('v1-live');
+    expect(suitesReaching(repo, base, ['tests/lib/v1-helper.ts'])).toEqual([{ suite: 'v1-live', because: 'tests/lib/v1-helper.ts, which it runs, changed' }]);
+    expect(suitesReaching(repo, base, ['docs/a.md'])).toEqual([]);
   });
 });
 

@@ -44,7 +44,7 @@ function changedUnitsIn(inFile: readonly Unit[], file: string, change: Change): 
   return outside ? [...inFile] : [...found];
 }
 
-const pathsOf = (change: Change): string[] => [...new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)])];
+export const pathsOf = (change: Change): string[] => [...new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)])];
 
 export function gatherChange(change: Change): Change {
   const read = new Set(readByGather(pathsOf(change)));
@@ -82,7 +82,7 @@ interface Reading { graph: Graph; tests: readonly string[]; byFile: ReadonlyMap<
 
 const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-const seenByEveryTest = (path: string): boolean => SEEN_BY_EVERY_TEST.some((pattern) => pattern.test(path));
+export const seenByEveryTest = (path: string): boolean => SEEN_BY_EVERY_TEST.some((pattern) => pattern.test(path));
 
 function foldersOf(path: string): string[] {
   const parts = path.split('/');
@@ -171,10 +171,26 @@ export type FilesToRerun ={ full: true; because: string } | { full: false; files
 export const filesToRerun = (plan: Rerun, of: number, failed: readonly string[]): FilesToRerun =>
   plan.full ? { full: true, because: `the coupler's plan runs every tier test file for ${plan.because}` } : { full: false, files: [...new Set([...plan.tests, ...plan.unheld, ...failed])].sort(), of };
 
+const callersKnown = new WeakMap<Graph, Map<string, string[]>>();
+
+function callersIn(graph: Graph): Map<string, string[]> {
+  const known = callersKnown.get(graph);
+  if (known) return known;
+  const callers = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    for (const to of edge.to) {
+      const of = callers.get(to);
+      if (of) of.push(edge.from);
+      else callers.set(to, [edge.from]);
+    }
+  }
+  callersKnown.set(graph, callers);
+  return callers;
+}
+
 export function testsReaching(graph: Graph, from: readonly string[], tests: readonly string[]): string[] {
   const runnable = new Set(tests);
-  const callers = new Map<string, string[]>();
-  for (const edge of graph.edges) for (const to of edge.to) callers.set(to, [...(callers.get(to) ?? []), edge.from]);
+  const callers = callersIn(graph);
   const picked = new Set<string>();
   const seen = new Set<string>();
   const waiting = [...from];
@@ -209,14 +225,18 @@ export function fileHashes(root: string, paths: readonly string[]): Record<strin
   return hashes;
 }
 
-export function historyIn(root: string, paths: readonly string[]): InHistory {
+export interface TreeHistory { inHistory: InHistory; everHeld: (file: string) => boolean }
+
+export function historyOf(root: string, paths: readonly string[]): TreeHistory {
   const held = new Map<string, Set<string>>();
   for (const line of git(root, ['log', '--raw', '--no-abbrev', '--no-renames', '--diff-merges=first-parent', '--format=', 'HEAD', '--', ...paths]).split('\n')) {
     const change = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\t(.+)$/.exec(line);
     if (change) held.set(change[2]!, (held.get(change[2]!) ?? new Set()).add(change[1]!));
   }
-  return (file, hash) => held.get(file)?.has(hash) ?? false;
+  return { inHistory: (file, hash) => held.get(file)?.has(hash) ?? false, everHeld: (file) => held.has(file) };
 }
+
+export const historyIn = (root: string, paths: readonly string[]): InHistory => historyOf(root, paths).inHistory;
 
 export function linesNowIn(root: string): LinesNow {
   const known = new Map<string, LineNow | undefined>();
@@ -234,12 +254,25 @@ export function linesNowIn(root: string): LinesNow {
 export const changeBetween = (root: string, base: string, head: string): Change =>
   changedLinesIn(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', base, head]));
 
+const lines = (text: string): string[] => text.split('\n').filter(Boolean);
+
+const notInGit = (root: string): string[] => lines(git(root, ['ls-files', '--others', '--exclude-standard']));
+
+export interface ChangeSince { base: string; change: Change; gone: string[] }
+
+export function changeSince(root: string, ref: string): ChangeSince {
+  const base = git(root, ['merge-base', 'HEAD', ref]).trim();
+  const named = (filter: string): string[] => lines(git(root, ['diff', '--name-only', '--no-renames', `--diff-filter=${filter}`, base]));
+  const diff = changedLinesIn(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', base]));
+  const withLines = new Set(pathsOf(diff));
+  const withoutLines = named('d').filter((path) => !withLines.has(path));
+  return { base, change: { ...diff, whole: [...new Set([...diff.whole, ...withoutLines, ...notInGit(root)])].sort() }, gone: named('D') };
+}
+
 export function changeInCheckout(root: string): Change {
-  const lines = (text: string): string[] => text.split('\n').filter(Boolean);
   const shipped = git(root, ['merge-base', 'HEAD', 'origin/main']).trim();
   const ancestry = spawnSync('git', ['merge-base', '--is-ancestor', JUDGED_FROM, shipped], { cwd: root, encoding: 'utf8' });
   if (ancestry.status !== 0 && ancestry.status !== 1) throw new Error(`git could not say whether ${JUDGED_FROM} is shipped: ${ancestry.stderr.trim()}`);
   const diff = changedLinesIn(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', changedBase({ shipped, startShipped: ancestry.status === 0 })]));
-  const untracked = lines(git(root, ['ls-files', '--others', '--exclude-standard']));
-  return { whole: [...new Set([...diff.whole, ...untracked])], lines: diff.lines, removedAfter: diff.removedAfter };
+  return { whole: [...new Set([...diff.whole, ...notInGit(root)])], lines: diff.lines, removedAfter: diff.removedAfter };
 }

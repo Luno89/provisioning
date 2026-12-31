@@ -1,33 +1,41 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, BellRing, Loader2, X } from 'lucide-react';
 import { releaseNotice, toastOf, type ToastKind } from '../features/platform';
 import Sidebar from './Sidebar';
-import { SIDEBAR_PAGES, ShellContextInstance, type ShellContext } from '../features/infrastructure';
+import Brand from './Brand';
+import More from './More';
+import PhoneBar from './PhoneBar';
+import { usePhoneWidth } from '../shared/lib/use-phone-width';
+import { Standalone } from '../shared/components/Standalone';
+import { ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
-import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
-import { AppDeployWizard } from '../features/infrastructure';
-import { AppDashboard } from '../features/infrastructure';
+import { AccountPage, JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
+import { ClusterLogs } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
-import { useCan, useShellStore, startHistorySync } from '../features/platform';
-import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSessionChanged, useSocketEvent } from '../features/platform';
+import { parseHash, useCan, useShellStore, startHistorySync } from '../features/platform';
+import { askedWhoIsSignedIn, askWhoIsSignedIn, heardChange, onRefused, reconnectSocket, useAskedAgainOnState, unsavedNow, useSessionChanged, useSigningOut, useSocketEvent } from '../features/platform';
 import { againAsked, getMe, logout, projectsOnPlace, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
 import { RootAdmin } from '../features/instances';
 import { RemoveAccountPage } from '../features/accounts';
-import { FirstModel, defaultModelKeys, providerKeys } from '../features/models';
+import { defaultModelKeys, providerKeys } from '../features/models';
+import { useHomeChanges } from '../features/home';
 import { infrastructureKeys, runningKeys } from '../features/infrastructure';
 import { listClusters, clusterKeys } from '../features/infrastructure';
-import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyResource as destroyResourceApi } from '../features/infrastructure';
+import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyResource as destroyResourceApi } from '../features/apps';
 import { listProviders, credentialKeys } from '../features/infrastructure';
-import { useGroveChanges } from '../features/projects';
+import { useGroveChanges, useTalkChanges } from '../features/projects';
 import { safeHref } from '../shared/lib/safe-href';
 import { unreadOf } from '../shared/lib/unread';
 import ReadFailed from '../shared/components/ReadFailed';
+import { KoalaLoading } from '../shared/components/KoalaLoading';
+import { LeaveQuestion } from '../shared/components/LeaveQuestion';
 
 const TOAST_TONE: Record<ToastKind, { border: string; icon: string }> = {
   destroyed: { border: 'border-green-500', icon: 'text-green-500' },
@@ -36,7 +44,97 @@ const TOAST_TONE: Record<ToastKind, { border: string; icon: string }> = {
   error: { border: 'border-rose-500', icon: 'text-rose-400' },
 };
 
+const PAGES_OF_ROOT = ['/account', '/remove-account', '/projects-on'];
+
+function Toasts() {
+  const notifications = useShellStore((s) => s.notifications);
+  const dismissNotification = useShellStore((s) => s.dismissNotification);
+  return (
+    <div className="fixed top-6 right-6 z-[60] space-y-3 max-[760px]:left-3 max-[760px]:right-3 max-[760px]:top-3">
+      {notifications.map((n) => {
+        const toast = toastOf(n);
+        const tone = TOAST_TONE[toast.kind];
+        return (
+          <div key={n.nid} className={`bg-slate-800 border-l-4 ${tone.border} p-4 rounded-lg shadow-2xl flex items-center gap-4 min-w-[300px] max-w-[420px] animate-in slide-in-from-right`}>
+            <BellRing className={`${tone.icon} shrink-0`} size={20} />
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] font-black uppercase text-slate-500 tracking-tighter">{toast.label}</div>
+              <div className="text-sm font-bold break-words">{toast.text}</div>
+            </div>
+            <button onClick={() => dismissNotification(n.nid)} aria-label="Dismiss" className="text-slate-500 hover:text-slate-200 shrink-0 self-start">
+              <X size={14} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const QUIET_BUTTON = 'rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800';
+
+function NotOpened({ children, again, leave }: { children: ReactNode; again: () => void; leave?: () => void }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
+      <div className="max-w-md space-y-4 text-center">
+        <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
+        <p role="alert" className="text-sm">{children}</p>
+        <div className="flex justify-center gap-3">
+          <button type="button" onClick={again} className={QUIET_BUTTON}>Try again</button>
+          {leave && <button type="button" onClick={leave} className={QUIET_BUTTON}>Sign out</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RootLayout() {
+  const navigate = useNavigate();
+  const setUser = useShellStore((s) => s.setUser);
+  const pushNotification = useShellStore((s) => s.pushNotification);
+  const signOut = useSigningOut();
+  const [leaving, setLeaving] = useState(false);
+  const [unsaved, setUnsaved] = useState<string | undefined>(undefined);
+
+  const leave = async () => {
+    setUnsaved(undefined);
+    setLeaving(true);
+    try {
+      const endAtRoot = safeHref(await signOut(async () => {
+        const at = await logout();
+        flushSync(() => setUser(null));
+        return at;
+      }));
+      if (endAtRoot) return window.location.assign(endAtRoot);
+      setLeaving(false);
+      void navigate({ to: '/' });
+    } catch (err) {
+      setLeaving(false);
+      pushNotification({ type: 'error', message: `Could not sign you out: ${errorMessage(err)}` });
+    }
+  };
+
+  const askToLeave = () => {
+    const edits = unsavedNow();
+    if (edits.length > 0) setUnsaved(edits.join(', '));
+    else void leave();
+  };
+
+  return (
+    <>
+      <div className="contents" inert={leaving}><Shell leaving={leaving} handleLogout={askToLeave} /></div>
+      <Toasts />
+      {unsaved !== undefined && <LeaveQuestion what={unsaved} onStay={() => setUnsaved(undefined)} onLeave={() => void leave()} />}
+      {leaving && (
+        <div role="status" className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans">
+          <p className="text-sm text-slate-300">Signing you out of Koala…</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Shell({ leaving, handleLogout }: { leaving: boolean; handleLogout: () => void }) {
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
@@ -49,19 +147,16 @@ export function RootLayout() {
 
   useEffect(() => startHistorySync(), []);
 
-  const [leaving, setLeaving] = useState(false);
-  const [showAppModal, setShowAppModal] = useState(false);
-  const [showLogModal, setShowLogModal] = useState<{ type: 'cluster' | 'app', id: string } | null>(null);
+  const phone = usePhoneWidth();
+  const showsMore = useShellStore((s) => s.moreOpen) && phone;
+
+  const [clusterLogs, setClusterLogs] = useState<string | null>(null);
   const confirmDestroy = useShellStore((s) => s.confirmDestroy);
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy);
-  const notifications = useShellStore((s) => s.notifications);
   const pushNotification = useShellStore((s) => s.pushNotification);
   const dismissNotification = useShellStore((s) => s.dismissNotification);
   const clearDestroyFor = useShellStore((s) => s.clearDestroyFor);
-  const appDeploy = useShellStore((s) => s.appDeploy);
-  const closeAppDeploy = useShellStore((s) => s.closeAppDeploy);
   
-  const [logTab, setLogTab] = useState<'general' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'modules' | 'storage'>('general');
   const [removeModelFor, setRemoveModelFor] = useState<string | null>(null);
   const removeModel = Boolean(confirmDestroy && removeModelFor === confirmDestroy.id);
 
@@ -90,21 +185,6 @@ export function RootLayout() {
     failed: (err) => { setWhoFailed(errorMessage(err)); },
   }), [setUser, setAuthLoading, whoAsked]);
 
-  const handleLogout = async () => {
-    try {
-      const endAtRoot = safeHref(await signOut({ pause: pauseShared, resume: reconnectSocket, drop: disconnectShared, endSession: logout }));
-      if (endAtRoot) {
-        setLeaving(true);
-        setUser(null);
-        return window.location.assign(endAtRoot);
-      }
-      setUser(null);
-      void navigate({ to: '/' });
-    } catch (err) {
-      console.error('Logout failed', err);
-    }
-  };
-
   const again = againAsked(window.location.search);
   const signInUrl = useQuery({ queryKey: signInKeys.place(), queryFn: signInPlace, enabled: !authLoading && (!user || again) && !leaving, staleTime: Infinity, select: (place) => place.url });
   const placement = useMyInstance(Boolean(user));
@@ -116,21 +196,23 @@ export function RootLayout() {
   const joinCode = location.pathname === '/join' ? (location.search as { code?: unknown }).code : undefined;
   const joining = joinCode === undefined ? undefined : String(joinCode);
   const projectsOnPage = location.pathname === '/projects-on';
+  const comingBack = PAGES_OF_ROOT.includes(location.pathname) ? `/#${location.href}` : undefined;
   const turnedAway = projectsOnPage && (location.search as { refused?: unknown }).refused !== undefined;
   useEffect(() => {
     const signIn = safeHref(signInUrl.data);
-    if (!user && !resume && signIn && !leaving && !joining) window.location.assign(signIn);
-  }, [user, resume, signInUrl.data, leaving, joining]);
+    if (!user && !resume && signIn && !leaving && !joining) window.location.assign(comingBack ? `${signIn}?${new URLSearchParams({ next: comingBack }).toString()}` : signIn);
+  }, [user, resume, signInUrl.data, leaving, joining, comingBack]);
   const adminPage = (location.pathname === '/admin' && can('manage-accounts')) || ((location.pathname === '/dependencies' || location.pathname === '/mail' || location.pathname === '/monitoring') && can('administer'));
   const removalPage = location.pathname === '/remove-account';
+  const accountPage = location.pathname === '/account';
   const atRoot = Boolean(placement.data && !placement.data.servesTenants);
   useEffect(() => {
     const kept = atRoot && !joining ? pendingJoin() : undefined;
     if (kept) void navigate({ to: '/join', search: { code: kept.code } as never });
   }, [atRoot, joining, navigate]);
   useEffect(() => {
-    if (placement.data && !placement.data.servesTenants && placement.data.instance && !placement.data.instance.unreachableSince && !placement.data.instance.signInWaiting && !adminPage && !removalPage && !projectsOnPage && !joining && !pendingJoin()) window.location.assign(INSTANCE_GO_URL);
-  }, [placement.data, adminPage, removalPage, projectsOnPage, joining]);
+    if (placement.data && !placement.data.servesTenants && placement.data.instance && !placement.data.instance.unreachableSince && !placement.data.instance.signInWaiting && !adminPage && !accountPage && !removalPage && !projectsOnPage && !joining && !pendingJoin()) window.location.assign(INSTANCE_GO_URL);
+  }, [placement.data, adminPage, accountPage, removalPage, projectsOnPage, joining]);
 
   const onKoala = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
   const tenant = onKoala && can('use');
@@ -144,8 +226,8 @@ export function RootLayout() {
   const projectsOnly = onKoala && !can('use') && !sentOn;
   const inProjects = location.pathname === '/projects' || location.pathname.startsWith('/projects/');
   useEffect(() => {
-    if (!projectsOnly || inProjects) return;
-    if (location.pathname !== '/') pushNotification({ type: 'info', message: `${location.pathname} is only for this Koala's owner; here are the projects you are on.` });
+    if (!projectsOnly || inProjects || location.pathname === '/') return;
+    pushNotification({ type: 'info', message: `${location.pathname} is only for this Koala's owner; here are the projects you are on.` });
     void navigate({ to: '/projects', replace: true });
   }, [projectsOnly, inProjects, navigate, location.pathname, pushNotification]);
   const clustersRead = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
@@ -156,8 +238,6 @@ export function RootLayout() {
   const providers = providersRead.data ?? [];
   const shellUnread = unreadOf({ clusters: clustersRead, apps: deploymentsRead, 'cloud providers': providersRead });
 
-  const currentDeployment = showLogModal?.type === 'app' ? deployments.find((d) => d.id === showLogModal.id) : null;
-  const currentCluster = showLogModal?.type === 'cluster' ? clusters.find((c) => c.id === showLogModal.id) : null;
   const destroyingDeployment = confirmDestroy ? deployments.find((d) => d.id === confirmDestroy.id) : undefined;
   const destroyingModel = destroyingDeployment?.appType === 'vllm'
     ? destroyingDeployment.vllmModel
@@ -170,21 +250,21 @@ export function RootLayout() {
   useSocketEvent<{ runId: string; regressions: string[] }>('bench-regression', (data) => {
     pushNotification({
       type: 'error',
-      message: `The bench found ${data.regressions.length} regression${data.regressions.length === 1 ? '' : 's'}: ${data.regressions.join(', ')} passed before and fail now. See Studio → Agents, under Checks of the agent each one is for.`,
+      message: `The bench found ${data.regressions.length} regression${data.regressions.length === 1 ? '' : 's'}: ${data.regressions.join(', ')} passed before and fail now. See Agents, under Checks of the agent each one is for.`,
     });
   });
 
   useSocketEvent<{ change: 'fired' | 'resolved'; episode: { summary: string } }>('monitoring-alert', (data) => {
     pushNotification({
       type: data.change === 'fired' ? 'error' : 'success',
-      message: data.change === 'fired' ? `Alert: ${data.episode.summary}. See Infrastructure → Needs attention.` : `Resolved: ${data.episode.summary}.`,
+      message: data.change === 'fired' ? `Alert: ${data.episode.summary}. See Home, under Needs you.` : `Resolved: ${data.episode.summary}.`,
     });
   });
 
   useSocketEvent<{ agent: string; better: string[]; worse: string[] }>('agent-change-ready', (data) => {
     pushNotification({
       type: 'info',
-      message: `A proposed prompt change for ${data.agent} has been compared on the bench (${data.better.length} better, ${data.worse.length} worse). Review it in Studio → Agents → ${data.agent} → Proposed changes.`,
+      message: `A proposed prompt change for ${data.agent} has been compared on the bench (${data.better.length} better, ${data.worse.length} worse). Review it on Agents → ${data.agent} → Proposed changes.`,
     });
   });
 
@@ -198,7 +278,8 @@ export function RootLayout() {
       pushNotification({ type: 'info', message: `${data.name ?? 'App'} was destroyed and its downloaded model was removed from the machine.` });
     }
 
-    setShowLogModal((current) => (current && current.id === data.id) ? null : current);
+    const at = parseHash(window.location.hash);
+    if (at?.view === 'apps' && at.path[0] === data.id) void navigate({ to: '/apps' });
     clearDestroyFor(data.id);
 
     void heardChange(queryClient, { queryKey: ['clusters'] });
@@ -215,6 +296,8 @@ export function RootLayout() {
   });
 
   useGroveChanges();
+  useTalkChanges();
+  useHomeChanges({ enabled: tenant && can('use') });
 
   useSocketEvent('deployment-updated', () => {
     void heardChange(queryClient, { queryKey: ['deployments'] });
@@ -238,9 +321,7 @@ export function RootLayout() {
     onSuccess: (res) => { 
       void queryClient.invalidateQueries({ queryKey: ['deployments'] }); 
       if (res.state === 'waiting') pushNotification({ type: 'info', message: res.message });
-      setShowAppModal(false); 
-      setShowLogModal({ type: 'app', id: res.id }); 
-      setLogTab('provision'); 
+      void navigate({ to: '/apps/$id/$tab', params: { id: res.id, tab: 'logs' } });
     },
     onError: reportFailure('Could not deploy the app'),
   });
@@ -253,24 +334,10 @@ export function RootLayout() {
       void queryClient.invalidateQueries({ queryKey: ['deployments'] });
       setRemoveModelFor(null);
       setConfirmDestroy(null);
-      setShowLogModal({ type: 'app', id: variables.id });
-      setLogTab('provision');
+      void navigate({ to: '/apps/$id/$tab', params: { id: variables.id, tab: 'logs' } });
     },
     onError: reportFailure('Could not destroy that'),
   });
-
-  const openDashboard = (type: 'cluster' | 'app', id: string) => {
-    setShowLogModal({ type, id });
-    setLogTab(type === 'app' ? 'general' : 'provision');
-  };
-
-  if (leaving) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans">
-        <p className="text-sm text-slate-300">Signing you out of Koala…</p>
-      </div>
-    );
-  }
 
   const signInAtRoot = () => {
     const signIn = safeHref(signInUrl.data);
@@ -279,15 +346,7 @@ export function RootLayout() {
 
   if (whoFailed !== undefined) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
-        <div className="max-w-md space-y-4 text-center">
-          <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
-          <p role="alert" className="text-sm">Koala could not tell who is signed in: {whoFailed}</p>
-          <div className="flex justify-center">
-            <button type="button" onClick={() => { setWhoFailed(undefined); setWhoAsked((asked) => asked + 1); }} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Try again</button>
-          </div>
-        </div>
-      </div>
+      <NotOpened again={() => { setWhoFailed(undefined); setWhoAsked((asked) => asked + 1); }}>Koala could not tell who is signed in: {whoFailed}</NotOpened>
     );
   }
 
@@ -298,7 +357,7 @@ export function RootLayout() {
   if (authLoading || ((!user || again) && signInUrl.isPending) || (!user && !resume && signInUrl.data) || (user && placement.isPending)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans">
-        <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
+        <KoalaLoading label={authLoading ? 'Finding out who is signed in…' : user && !again ? 'Finding your work…' : 'Opening the sign-in page…'} />
       </div>
     );
   }
@@ -309,30 +368,13 @@ export function RootLayout() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
-        <div className="max-w-md space-y-4 text-center">
-          <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
-          <p className="text-sm">Koala could not find where to sign in: {signInUrl.isError ? errorMessage(signInUrl.error) : 'the server named no place'}</p>
-          <div className="flex justify-center">
-            <button type="button" onClick={() => void signInUrl.refetch()} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Try again</button>
-          </div>
-        </div>
-      </div>
+      <NotOpened again={() => void signInUrl.refetch()}>Koala could not find where to sign in: {signInUrl.isError ? errorMessage(signInUrl.error) : 'the server named no place'}</NotOpened>
     );
   }
 
   if (placement.isError) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
-        <div className="max-w-md space-y-4 text-center">
-          <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
-          <p className="text-sm">Koala could not tell whether this server holds your work: {errorMessage(placement.error)}</p>
-          <div className="flex justify-center gap-3">
-            <button type="button" onClick={() => void placement.refetch()} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Try again</button>
-            <button type="button" onClick={() => void handleLogout()} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Sign out</button>
-          </div>
-        </div>
-      </div>
+      <NotOpened again={() => void placement.refetch()} leave={() => void handleLogout()}>Koala could not tell whether this server holds your work: {errorMessage(placement.error)}</NotOpened>
     );
   }
 
@@ -351,13 +393,24 @@ export function RootLayout() {
 
   if (placement.data && !placement.data.servesTenants && projectsOnPage && placement.data.instance) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
-        <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
-          <Launcher refused={turnedAway} />
-          <a href={INSTANCE_GO_URL} className="inline-block text-xs font-semibold text-sky-300 hover:text-sky-200">Your own Koala</a>
-        </div>
-      </div>
+      <Standalone
+        width="medium"
+        title="Shared with you"
+        about="What people have invited you to."
+        foot={(
+          <>
+            <a href={INSTANCE_GO_URL} className="underline underline-offset-2 hover:text-slate-200">Your own Koala</a>
+            <button type="button" onClick={() => void handleLogout()} className="cursor-pointer underline underline-offset-2 hover:text-slate-200">Sign out</button>
+          </>
+        )}
+      >
+        <Launcher refused={turnedAway} headed={false} />
+      </Standalone>
     );
+  }
+
+  if (placement.data && !placement.data.servesTenants && accountPage) {
+    return <AccountPage />;
   }
 
   if (placement.data && !placement.data.servesTenants && removalPage) {
@@ -372,47 +425,32 @@ export function RootLayout() {
     return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<Launcher refused={turnedAway} goStraight={!placement.data.instance} />} />;
   }
 
-  const isFullBleed = ['/chat', '/projects', '/studio/agents', '/studio/tools', '/studio/mcp-servers', '/studio/dependencies', '/studio/procedures', '/studio/tree-types'].some((prefix) => location.pathname.startsWith(prefix));
+  const isFullBleed = ['/chat', '/projects', '/agents'].some((prefix) => location.pathname.startsWith(prefix));
 
   const shellContext: ShellContext = {
     clusters,
     deployments,
+    appsRead: deploymentsRead.isSuccess && !deploymentsRead.isFetching,
     providers,
-    setShowAppModal,
-    openDashboard,
+    deployApp: (payload) => deployApp.mutate(payload),
+    openClusterLogs: setClusterLogs,
   };
 
   return (
-    <div className="h-screen max-h-screen bg-[var(--bark-900)] canopy text-slate-100 flex font-sans overflow-hidden">
-      <Sidebar pages={SIDEBAR_PAGES} onLogout={handleLogout} />
-      {tenant && <PendingApprovals />}
+    <div className={`h-screen max-h-screen bg-[var(--bark-900)] canopy text-slate-100 flex ${phone ? 'flex-col' : ''} font-sans overflow-hidden`}>
+      {phone
+        ? <header className="flex flex-none items-center gap-2 border-b border-[var(--bark-600)] bg-[var(--bark-800)] px-3.5 py-2.5"><Brand size={24} /></header>
+        : <Sidebar onLogout={handleLogout} />}
+      {tenant && location.pathname !== '/home' && <PendingApprovals />}
 
-      <main className={`flex-1 min-w-0 h-full min-h-0 ${isFullBleed ? 'p-0 overflow-hidden' : 'p-10 overflow-y-auto'} relative flex flex-col`}>
-        <div className="fixed top-6 right-6 z-[60] space-y-3">
-          {notifications.map((n) => {
-            const toast = toastOf(n);
-            const tone = TOAST_TONE[toast.kind];
-            return (
-              <div key={n.nid} className={`bg-slate-800 border-l-4 ${tone.border} p-4 rounded-lg shadow-2xl flex items-center gap-4 min-w-[300px] max-w-[420px] animate-in slide-in-from-right`}>
-                <BellRing className={`${tone.icon} shrink-0`} size={20} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[10px] font-black uppercase text-slate-500 tracking-tighter">{toast.label}</div>
-                  <div className="text-sm font-bold break-words">{toast.text}</div>
-                </div>
-                <button onClick={() => dismissNotification(n.nid)} aria-label="Dismiss" className="text-slate-500 hover:text-slate-200 shrink-0 self-start">
-                  <X size={14} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
+      {showsMore && <More onSignOut={handleLogout} />}
+      <main hidden={showsMore} className={`flex-1 min-w-0 min-h-0 ${phone ? '' : 'h-full'} ${isFullBleed ? 'p-0 overflow-hidden' : `${phone ? 'p-4' : 'p-10'} overflow-y-auto`} relative flex flex-col`}>
         {tenant && shellUnread && <ReadFailed unread={shellUnread} className="border-b border-[var(--bark-700)] px-4 py-2" />}
-        {tenant && <FirstModel />}
         <ShellContextInstance.Provider value={shellContext}>
           <Outlet />
         </ShellContextInstance.Provider>
       </main>
+      {phone && <PhoneBar />}
 
       {confirmDestroy && (
         <div className="fixed inset-0 bg-red-950/40 backdrop-blur-md flex items-center justify-center p-6 z-[70]">
@@ -457,29 +495,8 @@ export function RootLayout() {
         </div>
       )}
 
-      {showLogModal && (
-        <AppDashboard
-          key={showLogModal.id}
-          target={showLogModal}
-          deployment={currentDeployment ?? null}
-          deployments={deployments}
-          clusters={clusters}
-          cluster={currentCluster ?? null}
-          initialTab={logTab}
-          onClose={() => setShowLogModal(null)}
-        />
-      )}
+      {clusterLogs && <ClusterLogs key={clusterLogs} clusterId={clusterLogs} onClose={() => setClusterLogs(null)} />}
 
-      {(showAppModal || appDeploy) && (
-        <AppDeployWizard
-          key={appDeploy ? `app:${appDeploy.appType}` : 'app'}
-          clusters={clusters}
-          deployments={deployments}
-          preset={appDeploy as never}
-          onClose={() => { setShowAppModal(false); closeAppDeploy(); }}
-          onDeploy={(payload) => deployApp.mutate(payload as never)}
-        />
-      )}
 
 
     </div>

@@ -51,7 +51,7 @@ export function joinArgsOf(argv: readonly string[]): JoinArgs {
   if (!url) throw new JoinUsage('--url names the Koala to join');
   const chosen = adapters ?? (yes ? 'all' : 'ask');
   if (!ADAPTER_CHOICES.includes(chosen as AdapterChoice)) throw new JoinUsage(`--adapters takes ${ADAPTER_CHOICES.join(', ')}`);
-  if (!code) throw new JoinUsage(`usage: curl -fsSL ${url}/machine.sh | sh -s -- <code from My Machines>`);
+  if (!code) throw new JoinUsage(`usage: curl -fsSL ${url}/machine.sh | sh -s -- <code from Machines>`);
   return {
     code,
     url: url.replace(/\/+$/, ''),

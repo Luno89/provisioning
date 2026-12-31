@@ -6,6 +6,7 @@ import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { emptiedEachTime } from '../platform/lib/test-database.js';
 import { ClusterAccess, openedRecord, type ProvisionPieceInput } from '../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
+import { podsRefused } from '../infrastructure/testing/no-pods.js';
 import { KUBE_TOOLS } from '@koala/provision';
 import { ownClusterSteps } from './testing/own-cluster-steps.js';
 import { CannotRollOut } from './watched-apply.js';
@@ -91,7 +92,7 @@ describe('one piece of a Koala\'s setup, applied on a real cluster and kept on i
   it('fails with the workload and why once a service can never start, its record keeping the last line it said', async () => {
     const { store, input } = await opened('provision-machine-desk~searxng');
     await steps.access.kubectl(steps.access.own(), ['create', 'namespace', 'searxng']);
-    await steps.access.kubectl(steps.access.own(), ['create', 'quota', 'none', '-n', 'searxng', '--hard=pods=0']);
+    await podsRefused((args, input) => steps.access.kubectl(steps.access.own(), args, input), 'searxng');
 
     const failed = await ProvisionPieceActivity(input('searxng'), { steps, place, gpuReports: NO_SETUP.gpuReports, lines: recordedLines(store) }).then(() => undefined, (err: unknown) => err);
 

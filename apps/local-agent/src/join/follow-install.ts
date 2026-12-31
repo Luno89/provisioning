@@ -65,7 +65,7 @@ export async function followInstall(follow: InstallFollow): Promise<FollowEnd> {
       said.section = true;
     }
     if (install.state === 'ready') {
-      follow.say(followed.url ? `Koala is ready at ${followed.url}` : 'Koala is ready; My Machines shows where it answers');
+      follow.say(followed.url ? `Koala is ready at ${followed.url}` : 'Koala is ready; Machines shows where it answers');
       return 'ready';
     }
     if (install.state === 'failed') {

@@ -238,7 +238,7 @@ describe('an agent Koala names a newer bundle to', () => {
     expect(h.steps).toEqual([]);
     expect(h.reports).toEqual([{ state: 'not-a-service', bundle: B }, { state: 'not-a-service', bundle: B }]);
     expect(h.lines).toHaveLength(1);
-    expect(h.lines[0]).toContain('run the command from My Machines again');
+    expect(h.lines[0]).toContain('run the command from Machines again');
   });
 
   it('does not update an agent that cannot say which bundle it is', async () => {

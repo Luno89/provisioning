@@ -9,6 +9,7 @@ import {
   type PlacedNode,
   type Procedure,
 } from './schema.js';
+import { RUN_LIMITS } from './number-ranges.js';
 import { settingsProblems } from './settings-schema.js';
 import { socketAccepts } from './sockets.js';
 import { branchesOf, TOGETHER_KIND } from './nodes/together.js';
@@ -425,6 +426,11 @@ export function checkProcedure(procedure: Procedure, options: CheckOptions): Pro
   }
   if (!procedure.id?.trim()) error('the procedure has no id');
   if (!procedure.version?.trim()) error('the procedure has no version');
+  for (const [name, range] of Object.entries(RUN_LIMITS)) {
+    const held = procedure.budget?.[name as keyof RunBudget];
+    if (held === undefined) continue;
+    for (const message of settingsProblems(range, held, `the limit on ${range.title.toLowerCase()}`)) error(message);
+  }
 
   const seenGroups = new Set<string>();
   for (const group of procedure.groups) {

@@ -1,5 +1,5 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { CRDS, crdsEstablished, informer, untilFound, type ClusterWatch, KUBE_TOOLS } from '@koala/provision';
 import { until } from '@koala/engine-core/until';
@@ -10,6 +10,7 @@ import { startedMachine, type ServiceAccount } from '../lib/cluster-places.js';
 import { ClusterAccess } from '../services/ClusterAccess.js';
 import { endedBy, untilListed, untilMadeAndRolledOut, untilRolledOut, type Ending } from './rolled-out.js';
 import { k3sEnding } from './k3s-ending.js';
+import { CHARTS_KEPT } from './kept-charts.js';
 import { testNamespaces, wipedOn, type SharedK3sOf } from './test-namespaces.js';
 
 export interface PrivateCluster {
@@ -25,8 +26,6 @@ export interface PrivateCluster {
 }
 
 export type MadePrivateCluster = Omit<PrivateCluster, 'stop' | 'kubectl' | 'cluster' | 'ending'>;
-
-export const TEST_CHARTS = join(homedir(), '.cache', 'koala', 'charts');
 
 const RELEASE = 'cluster';
 const K3S_OWN = ['runtimeclass/nvidia', 'crd/helmcharts.helm.cattle.io', 'crd/helmchartconfigs.helm.cattle.io'];
@@ -133,7 +132,7 @@ export async function makePrivateCluster(name: string, shared: SharedK3sOf & { a
   try {
     await access.kubectl(host, ['create', 'namespace', namespace]);
     const nodeAddress = (await access.kubectl(host, ['get', 'nodes', '-o', 'jsonpath={.items[0].status.addresses[?(@.type=="InternalIP")].address}'])).trim();
-    await installVcluster(access, host, TEST_CHARTS, { name: RELEASE, namespace, values: privateClusterValues(nodeAddress, name) }, (ms) => new Promise((done) => { setTimeout(done, ms); }));
+    await installVcluster(access, host, CHARTS_KEPT, { name: RELEASE, namespace, values: privateClusterValues(nodeAddress, name) }, (ms) => new Promise((done) => { setTimeout(done, ms); }));
     const nodePort = (await access.kubectl(host, ['get', 'service', RELEASE, '-n', namespace, '-o', 'jsonpath={.spec.ports[?(@.name=="https")].nodePort}'])).trim();
     const signIn = Buffer.from(await access.kubectl(host, ['get', 'secret', vclusterSecret(RELEASE), '-n', namespace, '-o', 'jsonpath={.data.config}']), 'base64').toString('utf8');
     const admin = signIn.replace(/server: \S+/, `server: https://${nodeAddress}:${nodePort}`);

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,14 +7,10 @@ import * as groveApi from '../../api/grove.js';
 import type { TreeType } from '../../types/grove.js';
 
 const params = vi.hoisted(() => ({ typeId: undefined as string | undefined, part: undefined as string | undefined }));
+const went = vi.hoisted(() => vi.fn());
 const seen = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => params,
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params: linked }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}));
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router.js')).explorerRouter(params, went));
 
 vi.mock('./TreeTypeEditor.js', () => ({ TreeTypeEditor: (props: Record<string, unknown>) => { seen.props = props; return <div data-testid="editor" />; } }));
 
@@ -27,7 +23,7 @@ const show = () => {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TreeTypes /></QueryClientProvider>);
 };
 
-const tree = () => within(screen.getByRole('complementary', { name: 'Tree Types' }));
+const tree = () => within(screen.getByRole('complementary', { name: 'Project types' }));
 
 beforeEach(() => {
   seen.props = {};
@@ -41,8 +37,8 @@ describe('the tree types explorer when the Koala cannot read them', () => {
     vi.mocked(groveApi.listTreeTypes).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue([treeType({})]);
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TreeTypes /></QueryClientProvider>);
     const notice = await screen.findByRole('alert');
-    expect(notice).toHaveTextContent('Koala could not read its tree types: Request failed with status code 500');
-    expect(screen.queryByText(/There is no tree type called/)).toBeNull();
+    expect(notice).toHaveTextContent('Koala could not read its project types: Request failed with status code 500');
+    expect(screen.queryByText(/There is no project type called/)).toBeNull();
     await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('editor')).toBeInTheDocument();
   });
@@ -53,7 +49,7 @@ describe('the tree types explorer', () => {
     show();
     expect(await tree().findByText('Build something that runs')).toBeInTheDocument();
     expect(tree().getByText('Produce a document or artefact')).toBeInTheDocument();
-    expect(tree().getByText('Research paper').closest('a')).toHaveAttribute('href', '/studio/tree-types/research-paper');
+    expect(tree().getByText('Research paper').closest('a')).toHaveAttribute('href', '/agents/project-types/research-paper');
   });
 
   it('opens a type on its overview, and each part on its own', async () => {
@@ -69,14 +65,17 @@ describe('the tree types explorer', () => {
     show();
     await screen.findByTestId('editor');
     expect(seen.props).toMatchObject({ only: 'scaffold' });
-    expect(screen.getByRole('navigation', { name: 'Path' })).toHaveTextContent('Tree TypesMCP serverScaffold');
+    expect(screen.getByRole('navigation', { name: 'Path' })).toHaveTextContent('Project typesMCP serverScaffold');
   });
 
-  it('starts a new tree type from a name', async () => {
+  it('starts a new project type from a name', async () => {
     show();
     await tree().findByText('MCP server');
-    await userEvent.click(screen.getByRole('button', { name: 'New tree type' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new tree type' }), 'Game Server{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'New project type' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new project type' }), 'Game Server{Enter}');
     expect(seen.props).toMatchObject({ type: undefined, initialLabel: 'Game Server' });
+    act(() => { (seen.props.onSaved as (saved: TreeType) => void)(treeType({ id: 'game-server' })); });
+    expect(went).toHaveBeenCalledWith({ to: '/agents/project-types/$typeId', params: { typeId: 'game-server' } });
+    expect(screen.queryByTestId('editor')).toBeNull();
   });
 });

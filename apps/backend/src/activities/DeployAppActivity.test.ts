@@ -126,12 +126,6 @@ describe('deploying an app on the cluster it was handed', () => {
     expect(infra.deploy.mock.calls.map(([stack]) => stack)).toEqual(['app-desk-d1']);
   });
 
-  it('refuses Odoo modules to bake into an image before it touches any cluster, since no cluster pulls from this computer\'s Docker', async () => {
-    await expect(DeployAppActivity(deploy({ appType: 'odoo', modules: ['sale'] }), steps())).rejects.toThrow('release the modules through the project\'s repository instead');
-    expect(access.kubectl).not.toHaveBeenCalled();
-    expect(infra.deploy).not.toHaveBeenCalled();
-  });
-
   it('fails with why when the cluster cannot be reached, and applies nothing', async () => {
     access.kubeconfigOf.mockRejectedValue(new ClusterUnreachable('machine-desk', 'no-account', 'this process is not running inside Koala\'s cluster'));
     await expect(DeployAppActivity(deploy(), steps())).rejects.toThrow('not running inside Koala\'s cluster');

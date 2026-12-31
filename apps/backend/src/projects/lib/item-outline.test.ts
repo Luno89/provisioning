@@ -33,6 +33,18 @@ describe('what Koala is told about a story', () => {
   });
 });
 
+describe('what Koala is told of points', () => {
+  it('says a story\'s points, or that it has none yet, only when its project uses points', () => {
+    const place = { tree, branch };
+    expect(storyOutline(leaf({ points: 3 }), place, [], [], true)).toContain('\nPoints: 3.');
+    expect(storyOutline(leaf({}), place, [], [], true)).toContain('\nPoints: none yet.');
+    expect(storyOutline(leaf({ points: 3 }), place, [], [])).not.toContain('Points');
+    const stories = [leaf({ points: 3 }), leaf({ id: 'l2', title: 'View' })];
+    expect(featureOutline(branch, tree, stories, true)).toContain('  - Module installs (l1) [pending, 3 points]\n  - View (l2) [pending, no points yet]');
+    expect(featureOutline(branch, tree, stories)).not.toContain('point');
+  });
+});
+
 describe('what Koala is told about a feature', () => {
   it('lists its stories and their states', () => {
     expect(featureOutline(branch, tree, [leaf({ status: 'succeeded', verified: true }), leaf({ id: 'l2', title: 'Gone', status: 'cancelled' }), leaf({ id: 'l3', branchId: 'b9' })]))

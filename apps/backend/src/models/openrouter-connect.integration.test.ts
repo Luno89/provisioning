@@ -74,7 +74,7 @@ describe('Connect OpenRouter on an instance signed in through root', () => {
       const answer = await fetch(`${instanceUrl}/api/credentials/llm/openrouter/callback?${query}`, { redirect: 'manual', headers: { Cookie: both } });
       expect(answer.status, await answer.clone().text()).toBe(302);
       const where = new URL(answer.headers.get('location')!);
-      expect(where.hash).toBe('#/studio/models');
+      expect(where.hash).toBe('#/settings/connections');
       return where.searchParams;
     };
 

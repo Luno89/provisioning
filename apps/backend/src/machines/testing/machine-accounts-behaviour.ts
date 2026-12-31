@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Database } from '../../platform/lib/db-interface.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MACHINE_CODE_TTL_SECONDS } from '../lib/machines.js';
 import { anyOf, containing } from '../../platform/lib/test-matchers.js';
 import { MachineAccounts, type AccountMachine, type MachineAccountsDeps, type MachineFollowers } from '../services/MachineAccounts.js';
@@ -31,6 +32,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     toMachines: { removed: (deviceId) => { told.push([deviceId, 'machine:removed', undefined]); return true; }, koala: (deviceId, koala) => { told.push([deviceId, 'machine:koala', koala]); return true; } },
     toOwner: { machinesChanged: (ownerId) => { browsersTold.push(ownerId); } },
     mesh,
+    security: new SecurityEvents({ db }),
     clients: { ...machineClientsAt(db), machineRegistrationCode: async (machine) => { registrations.push(machine); return `registration-${registrations.length}`; } },
     now: () => clock,
     ...over,
@@ -94,12 +96,12 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       expect(Object.keys(saved).sort()).toEqual(['createdAt', 'id', 'joinedAt', 'name', 'os', 'ownerId', 'rootDir']);
       expect(saved.joinedAt).toBe(clock.toISOString());
       expect(followers.joined).toHaveBeenCalledWith({ id: deviceId, ownerId: 'bo', name: 'laptop', rootDir: '/home/me/koala', os: 'Linux x86_64', createdAt: clock.toISOString() });
-      expect(await machines.join(code, { hostname: 'other', rootDir: '/x' })).toEqual({ ok: false, status: 401, error: 'that command has expired or was already used: make a new one on My Machines' });
+      expect(await machines.join(code, { hostname: 'other', rootDir: '/x' })).toEqual({ ok: false, status: 401, error: 'that command has expired or was already used: make a new one on Machines' });
     });
 
     it('refuses a code it never gave, one that has run out, and a request without a code or a full path', async () => {
       const machines = accounts();
-      expect(await machines.join(undefined, { rootDir: '/x' })).toEqual({ ok: false, status: 400, error: 'send the code from My Machines as "code"' });
+      expect(await machines.join(undefined, { rootDir: '/x' })).toEqual({ ok: false, status: 400, error: 'send the code from Machines as "code"' });
       expect(await machines.join('made-up', { rootDir: '/x' })).toMatchObject({ ok: false, status: 401 });
       const { code } = await machines.createJoinCode('bo');
       expect(await machines.join(code, { rootDir: 'koala' })).toEqual({ ok: false, status: 400, error: 'send the folder Koala may work in as "rootDir", a full path' });
@@ -114,6 +116,55 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       const long = await joined(machines, 'bo', { hostname: ` ${'h'.repeat(200)} `, rootDir: '/', os: '  ' });
       expect((await stored(long.deviceId))?.name).toHaveLength(80);
       expect((await stored(long.deviceId))?.os).toBeUndefined();
+    });
+
+    it('tells the person of a machine that joined and of one they removed, with where each was done from, and nothing of one that only joined again', async () => {
+      const machines = accounts();
+      const from = { address: '203.0.113.4' };
+      const events = async () => (await db.accounts.securityEventsOf('bo', { limit: 10 })).map(({ id: _id, at: _at, ...event }) => event);
+      const { code } = await machines.createJoinCode('bo');
+      const first = await machines.join(code, { hostname: 'desk', rootDir: '/home/me/koala', os: 'Linux x86_64' }, from);
+      if (!first.ok) throw new Error(first.error);
+      const joinedEvent = { ownerId: 'bo', kind: 'machine-joined', machine: 'desk', address: '203.0.113.4', device: 'Linux x86_64' };
+      expect(await events()).toEqual([joinedEvent]);
+      await joined(machines, 'bo', { hostname: 'desk', rootDir: '/home/me/koala', replaces: await keyProof(first.value.deviceId) });
+      expect(await events()).toEqual([joinedEvent]);
+      expect(await machines.remove('eve', first.value.deviceId, from)).toBe(false);
+      expect(await db.accounts.securityEventsOf('eve', { limit: 10 })).toEqual([]);
+      expect(await events()).toEqual([joinedEvent]);
+      clock = new Date(clock.getTime() + 1000);
+      expect(await machines.remove('bo', first.value.deviceId, { address: '198.51.100.7', device: 'Firefox on Linux' })).toBe(true);
+      expect((await events())).toEqual(expect.arrayContaining([joinedEvent, { ownerId: 'bo', kind: 'machine-removed', machine: 'desk', address: '198.51.100.7', device: 'Firefox on Linux' }]));
+      expect(await events()).toHaveLength(2);
+    });
+
+    it('adds and removes no machine it could not write down: a refused join leaves none on the account, and a refused removal leaves it on it, told nothing, to be removed again', async () => {
+      const machines = accounts();
+      const refuseOnce = () => vi.spyOn(db.accounts, 'addSecurityEvent').mockRejectedValueOnce(new Error('the store refused the write'));
+      const kinds = async () => (await db.accounts.securityEventsOf('bo', { limit: 10 })).map((event) => event.kind).sort();
+      let refused = refuseOnce();
+      await expect(joined(machines)).rejects.toThrow('the store refused the write');
+      expect(await db.machines.getLocalAgentDevices()).toEqual([]);
+      await expect(joined(machines)).resolves.toBeDefined();
+      refused.mockRestore();
+      const [machine] = await machines.list('bo');
+      refused = refuseOnce();
+      await expect(machines.remove('bo', machine!.id)).rejects.toThrow('the store refused the write');
+      expect(await stored(machine!.id)).toBeDefined();
+      expect(told).toEqual([]);
+      expect(followers.removed).not.toHaveBeenCalled();
+      expect(await kinds()).toEqual(['machine-joined']);
+      expect(await machines.remove('bo', machine!.id)).toBe(true);
+      refused.mockRestore();
+      expect(await stored(machine!.id)).toBeUndefined();
+      expect(await kinds()).toEqual(['machine-joined', 'machine-removed']);
+    });
+
+    it('tells the person of a machine their Koala brought to their account, once', async () => {
+      const machine = { id: 'old', name: 'attic', rootDir: '/home/me', createdAt: '2026-01-01T00:00:00.000Z' };
+      await accounts().adoptFrom('bo', [machine]);
+      await accounts().adoptFrom('bo', [machine]);
+      expect((await db.accounts.securityEventsOf('bo', { limit: 10 })).map((event) => [event.kind, event.machine])).toEqual([['machine-joined', 'attic']]);
     });
 
     it('still joins when its Koala cannot be told, saying so', async () => {
@@ -250,7 +301,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       expect(await machines.reportJoinProgress(code, { ...started, state: 'skipped' })).toMatchObject({ ok: false, status: 400, error: containing('"state"') });
       expect(await machines.reportJoinProgress(code, { stage: 'k3s', title: 'Installing k3s', state: 'failed' })).toMatchObject({ ok: false, status: 400 });
       minutes(61);
-      expect(await machines.reportJoinProgress(code, started)).toEqual({ ok: false, status: 401, error: 'that command has expired, or its join has finished or was dismissed: make a new one on My Machines' });
+      expect(await machines.reportJoinProgress(code, started)).toEqual({ ok: false, status: 401, error: 'that command has expired, or its join has finished or was dismissed: make a new one on Machines' });
       expect(await machines.joins('bo')).toEqual([]);
       expect(browsersTold).toEqual([]);
     });
@@ -491,8 +542,50 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     });
   });
 
+  describe('a machine that took Koala off itself because its account is being removed', () => {
+    const removing = async () => {
+      const removals: [string, { id: string; problem?: string | undefined }][] = [];
+      const installs = { start: vi.fn(), unregisteredOn: vi.fn(), machineRemoved: vi.fn(async () => undefined) };
+      const over = { installs, removals: { uninstalled: async (ownerId: string, word: { id: string; problem?: string | undefined }) => { removals.push([ownerId, word]); } } };
+      const machines = accounts(over as Partial<MachineAccountsDeps>);
+      const { deviceId } = await joined(machines);
+      return { machines, deviceId, removals, installs, leaving: () => db.machines.updateLocalAgentDevice(deviceId, { set: { meshIp: '100.64.0.9', removal: { startedAt: 'then' } } }) };
+    };
+
+    it('is told to the account\'s removal, with what it could not take off, and is gone from the account, the mesh and its Koala', async () => {
+      const { machines, deviceId, removals, installs, leaving } = await removing();
+      await leaving();
+      mesh.removeNode.mockResolvedValue(undefined);
+      await machines.uninstalled(deviceId, 'k3s is still there');
+      expect(removals).toEqual([['bo', { id: deviceId, problem: 'k3s is still there' }]]);
+      expect(installs.machineRemoved).toHaveBeenCalledWith(deviceId);
+      expect(await stored(deviceId)).toBeUndefined();
+      expect(mesh.removeNode).toHaveBeenCalledWith('bo', '100.64.0.9');
+      expect(followers.removed).toHaveBeenCalledWith(expect.objectContaining({ id: deviceId, ownerId: 'bo' }));
+      expect(browsersTold.at(-1)).toBe('bo');
+    });
+
+    it('stays on the account when its removal could not be told, so the machine says it again', async () => {
+      const { deviceId, leaving } = await removing();
+      await leaving();
+      const machines = accounts({ removals: { uninstalled: async () => { throw new Error('Temporal is away'); } } });
+      await expect(machines.uninstalled(deviceId)).rejects.toThrow('Temporal is away');
+      expect(await stored(deviceId)).toBeDefined();
+      await expect(accounts().uninstalled(deviceId)).rejects.toThrow('this server removes no accounts, so a machine has no removal to tell');
+      expect(await stored(deviceId)).toBeDefined();
+    });
+
+    it('is heard only from a machine whose account is being removed', async () => {
+      const { machines, deviceId, removals } = await removing();
+      await machines.uninstalled(deviceId);
+      await machines.uninstalled('gone');
+      expect(removals).toEqual([]);
+      expect(await stored(deviceId)).toBeDefined();
+    });
+  });
+
   describe('what a machine tells root', () => {
-    it('tells the owner\'s pages each time what My Machines shows of a machine changes: it joins, connects, goes off, is given its mesh address, or is removed', async () => {
+    it('tells the owner\'s pages each time what Machines shows of a machine changes: it joins, connects, goes off, is given its mesh address, or is removed', async () => {
       const machines = accounts();
       const { deviceId } = await joined(machines);
       expect(browsersTold).toEqual(['bo']);

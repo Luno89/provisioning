@@ -3,6 +3,7 @@ import {
   type MailService,
 } from '../../platform/index.js';
 import type { AlertEpisode } from '../lib/monitoring-records.js';
+import { ROOT_SECURITY_EVENT } from '../lib/root-alerts.js';
 import type { MonitoringStore } from '../store.js';
 import { alertPush, rootAlertPush } from '../lib/web-push.js';
 import type { PushService } from './PushService.js';
@@ -39,13 +40,15 @@ export class NotificationService {
   }
 
   async alert(episode: AlertEpisode, change: 'fired' | 'resolved'): Promise<boolean> {
+    const mailedByRoot = episode.name === ROOT_SECURITY_EVENT;
+    if (mailedByRoot && change === 'resolved') return false;
     const wanted = emailWanted(await this.choiceOf(episode.ownerId), episode);
     if (wanted && this.deps.push) {
       await this.deps.push.toPerson(episode.ownerId, this.deps.atRoot ? rootAlertPush(episode, change) : alertPush(episode, change))
         .catch((err: Error) => this.deps.log?.(`[alerts] could not push to ${episode.ownerId}: ${err.message}`));
     }
     if (!this.deps.mail.available().ok) return false;
-    if (!wanted) return false;
+    if (!wanted || mailedByRoot) return false;
     await this.deps.mail.toOwner(episode.ownerId, (this.deps.atRoot ? rootAlertMail : alertMail)(episode, change, this.deps.publicUrl));
     return true;
   }

@@ -1,5 +1,5 @@
 import { checkProcedure, readProcedure, type EngineExtension, type GroupDefinition, type NodeCatalogue, type Procedure } from '@koala/agent-engine/procedure';
-import type { Database } from '../../platform/index.js';
+import type { Database, Tx } from '../../platform/index.js';
 import { INSTALLED_EXTENSIONS, platformCatalogue, platformGroups } from '../../extensions/installed.js';
 import type { ProcedureSource } from '../lib/procedure-source.js';
 import { ALWAYS_ON, enabledExtensions, hiddenBy, switchProblem, withSwitch, type HiddenVocabulary } from '../lib/extension-settings.js';
@@ -15,6 +15,7 @@ import {
   type AuthoredExtension,
 } from '../lib/authored-extensions.js';
 import type { EngineStore } from '../store.js';
+import { procedureSavesFor, type ProcedureSaves } from './ProcedureSaves.js';
 
 export type ExtensionOutcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409; error: string };
 
@@ -50,7 +51,8 @@ function asExtension(authored: AuthoredExtension): EngineExtension {
 
 export class ExtensionService {
   constructor(private readonly deps: {
-    store: Pick<EngineStore, 'getAuthoredExtensions' | 'getExtensionSettings' | 'saveExtensionSettings' | 'saveAuthoredExtension' | 'getProcedures' | 'saveProcedure' | 'deleteAuthoredExtension'>;
+    store: Pick<EngineStore, 'getAuthoredExtensions' | 'getExtensionSettings' | 'saveExtensionSettings' | 'saveAuthoredExtension' | 'getProcedures' | 'deleteAuthoredExtension'>;
+    saves: Pick<ProcedureSaves, 'transaction' | 'moveOn'>;
     installed: readonly EngineExtension[];
     catalogue?: (() => NodeCatalogue) | undefined;
     sharedGroups?: (() => GroupDefinition[]) | undefined;
@@ -139,8 +141,13 @@ export class ExtensionService {
     return { ok: true, value: await this.list(ownerId) };
   }
 
-  async publish(ownerId: string, id: string, name: string, group: GroupDefinition): Promise<ExtensionOutcome<{ id: string; version: number; moved: string[] }>> {
-    const found = await this.authored(ownerId, id);
+  publish(ownerId: string, id: string, name: string, group: GroupDefinition): Promise<ExtensionOutcome<{ id: string; version: number; moved: string[] }>> {
+    return this.deps.saves.transaction((tx) => this.publishIn(tx, ownerId, id, name, group));
+  }
+
+  private async publishIn(tx: Tx, ownerId: string, id: string, name: string, group: GroupDefinition): Promise<ExtensionOutcome<{ id: string; version: number; moved: string[] }>> {
+    const authored = await this.deps.store.getAuthoredExtensions(ownerId, tx);
+    const found = authored.find((extension) => extension.id === id);
     if (!found) return { ok: false, status: 404, error: `you have no extension called "${id}"` };
     if (!NAME.test(name)) return { ok: false, status: 400, error: 'an operation\'s name is lower-case words joined by dashes' };
 
@@ -148,7 +155,7 @@ export class ExtensionService {
     const version = existing ? latestOf(existing).version + 1 : 1;
     const published: GroupDefinition = { ...group, id: publishedId(id, name, version) };
 
-    const groups = [...(this.deps.sharedGroups?.() ?? []), ...await this.groups(ownerId), published];
+    const groups = [...(this.deps.sharedGroups?.() ?? []), ...authored.flatMap(authoredGroups), published];
     const catalogue = this.deps.catalogue?.();
     if (catalogue) {
       const problems = groupProblems(published, { catalogue, groups });
@@ -156,15 +163,15 @@ export class ExtensionService {
     }
 
     const now = this.now();
-    const moved: { source: ProcedureSource; procedure: Procedure }[] = [];
+    const moved: { source: ProcedureSource & { ownerId: string }; procedure: Procedure }[] = [];
     const broken: string[] = [];
-    for (const source of await this.deps.store.getProcedures(ownerId)) {
+    for (const source of await this.deps.store.getProcedures(ownerId, tx)) {
       if (source.ownerId !== ownerId) continue;
       const read = readProcedure(source.source);
       if (!read.ok || !usesOperation(read.procedure, id, name)) continue;
       const bumped = onVersion(read.procedure, id, name, version);
       if (catalogue && checkProcedure(bumped, { catalogue, groups }).some((problem) => problem.severity === 'error')) broken.push(read.procedure.id);
-      else moved.push({ source, procedure: bumped });
+      else moved.push({ source: { ...source, ownerId }, procedure: bumped });
     }
     if (broken.length > 0) {
       return { ok: false, status: 409, error: `this version would break ${broken.join(', ')}, which ${broken.length === 1 ? 'uses' : 'use'} the operation — keep the sockets and exits they wire, or change them first` };
@@ -173,10 +180,8 @@ export class ExtensionService {
     const operations = existing
       ? found.operations.map((operation) => (operation.name === name ? { ...operation, versions: [...operation.versions, { version, group: published, savedAt: now }] } : operation))
       : [...found.operations, { name, versions: [{ version, group: published, savedAt: now }] }];
-    await this.deps.store.saveAuthoredExtension({ ...found, operations, updatedAt: now });
-    for (const { source, procedure } of moved) {
-      await this.deps.store.saveProcedure({ ...source, source: JSON.stringify(procedure, null, 2), updatedAt: now });
-    }
+    await this.deps.store.saveAuthoredExtension({ ...found, operations, updatedAt: now }, tx);
+    for (const { source, procedure } of moved) await this.deps.saves.moveOn(tx, source, procedure, published.id);
     return { ok: true, value: { id: published.id, version, moved: moved.map(({ procedure }) => procedure.id) } };
   }
 
@@ -217,6 +222,7 @@ export class ExtensionService {
 export function extensionServiceFor(db: Database): ExtensionService {
   return new ExtensionService({
     store: db.engine,
+    saves: procedureSavesFor(db),
     installed: INSTALLED_EXTENSIONS,
     catalogue: platformCatalogue,
     sharedGroups: platformGroups,

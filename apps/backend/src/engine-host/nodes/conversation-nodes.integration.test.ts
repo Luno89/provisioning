@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { NO_MEMORY_INDEX } from '../testing/host-fixtures.js';
 import { builtInCatalogue, NOT_RUN_CALL, REFUSED_CALL } from '@koala/agent-engine/procedure';
-import { asChatMessages, asStoredToolCalls, asStoredToolCallsMany, createConversationNodes, loadedMessages, storedCompaction } from './conversation-nodes.js';
+import { asChatMessages, asStoredToolCalls, asStoredToolCallsMany, createConversationNodes, inMemoryConversations, loadedMessages, storedCompaction } from './conversation-nodes.js';
 import { COMPACTION_PREFIX } from '@koala/agent-engine/procedure';
 import type { ConversationStore } from './conversation-nodes.js';
 import { storesFromDatabase } from '../host.js';
@@ -27,14 +27,7 @@ const reply = (over: Partial<Parameters<typeof asStoredToolCalls>[0]> = {}) => (
 
 function store(seed: Conversation[] = []) {
   const rows = [...seed];
-  const kept: ConversationStore = {
-    get: async (ownerId, id) => rows.find((one) => one.id === id && one.ownerId === ownerId),
-    save: async (conversation) => {
-      const at = rows.findIndex((one) => one.id === conversation.id);
-      if (at === -1) rows.push(conversation); else rows[at] = conversation;
-    },
-  };
-  return { rows, kept };
+  return { rows, kept: inMemoryConversations(rows) };
 }
 
 const run = (over: Record<string, unknown> = {}) => ({
@@ -507,6 +500,112 @@ describe('the store a run reads conversations from', () => {
     expect(await stores.conversations.get('someone-else', 'c-1')).toBeUndefined();
     expect(await stores.conversations.get('user-1', 'nope')).toBeUndefined();
     expect(listed).not.toHaveBeenCalled();
+  });
+
+  it('gives a turn the room\'s build notices only when the one who asked may see the project\'s builds, by the grant their run started with', async () => {
+    const db = await testDatabase();
+    const room = { id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1', title: 'Shop', createdAt: 'x', updatedAt: 'x', messages: [
+      said({ role: 'user', author: { kind: 'person', id: 'ann' }, content: 'shipping today' }),
+      said({ role: 'notice', author: { kind: 'platform' }, content: 'abcdef12 is live.', notice: { key: 'k', kind: 'release-live', text: 'abcdef12 is live.', refs: { projectId: 'p1' }, actions: [] } }),
+    ] } as Conversation;
+    await db.engine.saveConversation(room);
+    await db.projects.saveProjectInfo({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'local', createdAt: 'x', roles: [{ id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true }, { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] }] });
+    const granted = (runId: string, id: string, share?: { as: string }) => db.engine.saveRunGrant({
+      id: `grant-${runId}`, ownerId: 'ann', personId: id, runId, scope: { conversationId: room.id }, startedBy: 'person', state: 'live', issuedAt: 'x',
+      principal: { kind: 'person', id, claims: [{ role: 'person' }, ...(id === 'ann' ? [] : [{ role: 'collaborator' as const, project: 'p1', ...share }])] },
+    });
+    await granted('by-owner', 'ann');
+    await granted('by-collaborator', 'bo');
+    await granted('by-reviewer', 'cy', { as: 'reviewer' });
+
+    const { load } = nodes(storesFromDatabase(db, noMemoryIndex).conversations);
+    const heardBy = async (runId: string): Promise<string[]> => {
+      const outcome = await load.run(request('load-conversation', { values: { conversationId: room.id } }, { id: '{{values.conversationId}}' }, { identity: { ...run().identity, runId }, launch: { ownerId: 'ann' } })) as { outputs: { messages: { content: string }[] } };
+      return outcome.outputs.messages.map((one) => one.content);
+    };
+
+    const all = ['Someone posted, not to you: shipping today', `${NOTICE_PREFIX}abcdef12 is live.`];
+    expect(await heardBy('by-owner')).toEqual(all);
+    expect(await heardBy('by-collaborator')).toEqual(all);
+    expect(await heardBy('by-reviewer')).toEqual(['Someone posted, not to you: shipping today']);
+    expect(await heardBy('a-run-with-no-grant')).toEqual(['Someone posted, not to you: shipping today']);
+    expect(await Promise.all(['by-owner', 'by-collaborator', 'by-reviewer'].map((runId) => db.engine.turnAboutBuilds(runId))), 'a turn that was told of builds is about them').toEqual([true, true, false]);
+  });
+
+  it('says of a summary that covers build notices whether it was made without them, and marks the answer of a turn that heard them', async () => {
+    const db = await testDatabase();
+    const live = said({ role: 'notice', author: { kind: 'platform' }, content: 'abcdef12 is live.', notice: { key: 'k', kind: 'release-live', text: 'abcdef12 is live.', refs: { projectId: 'p1' }, actions: [] } });
+    const kept = storesFromDatabase(db, noMemoryIndex).conversations;
+    const savedAs = async (runId: string, heard: boolean): Promise<Conversation> => {
+      const id = `channel-${runId}`;
+      await db.engine.saveConversation({ id, ownerId: 'user-1', kind: 'channel', projectId: 'p1', title: 'Shop', createdAt: 'x', updatedAt: 'x', messages: [said({ role: 'user', author: { kind: 'person', id: 'ann' }, content: 'shipping today' }), live] });
+      await db.engine.saveRunGrant({ id: `grant-${runId}`, ownerId: 'user-1', personId: 'user-1', runId, principal: { kind: 'person', id: 'user-1', claims: [] }, scope: { conversationId: id }, startedBy: 'person', state: 'live', issuedAt: 'x', ...(heard ? { aboutBuilds: true } : {}) });
+      await nodes(kept).save.run(request('save-conversation', { values: { conversationId: id }, reply: reply({ content: 'done' }), compaction: { summary: 's', through: 1 }, history: { base: 0, ends: [1, 1] } }, { id: '{{values.conversationId}}' }, { identity: { ...run().identity, runId }, launch: { ownerId: 'user-1' } }));
+      return (await db.engine.getConversation('user-1', id))!;
+    };
+    const without = await savedAs('unheard', false);
+    expect(without.compaction).toEqual({ summary: 's', through: 2, withoutBuilds: true });
+    expect(without.messages.at(-1)).not.toHaveProperty('aboutBuilds');
+    const withThem = await savedAs('heard', true);
+    expect(withThem.compaction).toEqual({ summary: 's', through: 2 });
+    expect(withThem.messages.at(-1)).toMatchObject({ content: 'done', aboutBuilds: true });
+  });
+});
+
+describe('a room that people change while Koala\'s answer is being saved', () => {
+  const person = (id: string, by: string, content: string, over: Partial<ConversationMessage> = {}) => said({ id, role: 'user', author: { kind: 'person', id: by }, content, ...over });
+
+  const savingWhile = async (room: Partial<Conversation>, meanwhile: (db: Awaited<ReturnType<typeof testDatabase>>) => Promise<unknown>, inputs: Record<string, unknown> = {}) => {
+    const db = await testDatabase();
+    await db.engine.saveConversation({ id: 'channel-p1', ownerId: 'user-1', kind: 'channel', projectId: 'p1', title: 'Shop', createdAt: 'x', updatedAt: 'x', messages: [], ...room });
+    const kept = storesFromDatabase(db, noMemoryIndex).conversations;
+    const read: ConversationStore['get'] = async (ownerId, id) => {
+      const found = await kept.get(ownerId, id);
+      await meanwhile(db);
+      return found;
+    };
+    const outcome = await nodes({ ...kept, get: read }).save.run(request('save-conversation', { values: { conversationId: 'channel-p1' }, asked: 'and now?', reply: reply(), ...inputs }, { id: '{{values.conversationId}}' }));
+    expect(outcome).toMatchObject({ exit: 'saved' });
+    return (await db.engine.getConversation('user-1', 'channel-p1'))!;
+  };
+
+  const underWay: Partial<Conversation> = {
+    messages: [person('m1', 'ann', 'first'), person('m2', 'bo', 'typo hree'), person('m3', 'bo', 'said too much'), person('m4', 'user-1', 'and now?', { runId: 'r' })],
+    liveTurn: { runId: 'r', startedAt: 'x' },
+  };
+
+  it('keeps a reaction, a post, an edit and a deletion that landed between the save\'s read and its write', async () => {
+    const after = await savingWhile(underWay, async (db) => {
+      expect(await db.engine.changeMessage('user-1', 'channel-p1', 'm1', { kind: 'react', emoji: '👍', by: 'bo' })).toBe(true);
+      expect(await db.engine.appendMessage('user-1', 'channel-p1', person('m5', 'ann', 'one more thing'))).toBe(true);
+      expect(await db.engine.changeMessage('user-1', 'channel-p1', 'm2', { kind: 'edit', by: 'bo', content: 'typo three', at: 'later' })).toBe(true);
+      expect(await db.engine.changeMessage('user-1', 'channel-p1', 'm3', { kind: 'delete', by: 'bo', at: 'later' })).toBe(true);
+    });
+
+    expect(after.messages.map((one) => [one.role, one.content])).toEqual([
+      ['user', 'first'], ['user', 'typo three'], ['user', ''], ['user', 'and now?'], ['user', 'one more thing'], ['assistant', 'three of them'],
+    ]);
+    expect(after.messages[0]!.reactions).toEqual([{ emoji: '👍', by: 'bo' }]);
+    expect(after.messages[1]!.editedAt).toBe('later');
+    expect(after.messages[2]!.deletedAt).toBe('later');
+    expect(after.liveTurn).toBeUndefined();
+  });
+
+  it('keeps a tool allowed, auto mode turned on, a server switched on and another turn begun in that moment, and its own summary and session', async () => {
+    const later = { runId: 'r-later', startedAt: 'later' };
+    const after = await savingWhile({ ...underWay, liveTurn: later, machineSessions: { 'd1.local:gemini': 'old' } }, async (db) => {
+      await db.engine.allowToolInConversation('user-1', 'channel-p1', 'run_command');
+      await db.engine.setConversationAutoMode('user-1', 'channel-p1', true);
+    }, { session: { key: 'd1.local:codex', id: 's-7' }, compaction: { summary: 'the first two', through: 2 }, history: { base: 0, ends: [1, 2, 3, 4] } });
+
+    expect(after).toMatchObject({ allowedTools: ['run_command'], autoMode: true, liveTurn: later, compaction: { summary: 'the first two', through: 2 } });
+    expect(after.machineSessions).toEqual({ 'd1.local:gemini': 'old', 'd1.local:codex': 's-7' });
+  });
+
+  it('writes what was asked and answered word for word, whatever signs they hold', async () => {
+    const after = await savingWhile({ messages: [] }, async () => undefined, { asked: '$messages costs $5', reply: reply({ content: '$title', thinking: '$$ROOT' }) });
+
+    expect(after.messages.map((one) => [one.content, one.reasoning])).toEqual([['$messages costs $5', undefined], ['$title', '$$ROOT']]);
   });
 });
 

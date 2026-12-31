@@ -44,10 +44,39 @@ export function getSocket(): Socket {
 export function reconnectSocket(): void {
   const socket = getSocket()
   if (!socket.connected) socket.connect()
+  for (const log of followedLogs) log.takeUp()
 }
+
+export function sayNow(event: string, payload: unknown): void {
+  const socket = getSocket()
+  if (socket.connected) socket.emit(event, payload)
+}
+
+export interface ConnectionFollower {
+  connected: () => void
+  dropped?: (() => void) | undefined
+}
+
+export function followConnection({ connected, dropped }: ConnectionFollower): () => void {
+  const socket = getSocket()
+  socket.on('connect', connected)
+  if (dropped) socket.on('disconnect', dropped)
+  return () => {
+    socket.off('connect', connected)
+    if (dropped) socket.off('disconnect', dropped)
+  }
+}
+
+interface FollowedLog {
+  letGo: () => void
+  takeUp: () => void
+}
+
+const followedLogs = new Set<FollowedLog>()
 
 export function pauseShared(): void {
   shared?.disconnect()
+  for (const log of followedLogs) log.letGo()
 }
 
 export function disconnectShared(): void {
@@ -103,7 +132,23 @@ export function useLogSocket(opts: {
     socket.connect()
     enter()
 
+    let gone = false
+    const followed: FollowedLog = {
+      letGo: () => {
+        gone = true
+        socket.disconnect()
+      },
+      takeUp: () => {
+        if (!gone) return
+        gone = false
+        socket.connect()
+        reconnected()
+      },
+    }
+    followedLogs.add(followed)
+
     return () => {
+      followedLogs.delete(followed)
       socket.emit(isKube ? 'leave-kube-room' : 'leave-room', room)
       socket.io.off('reconnect', reconnected)
       socket.disconnect()

@@ -286,7 +286,7 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
     const gone = new KoalaInstalls({ devices: async () => devices, callers, places: () => places, workflows, toMachines: { placeKoala: async () => true, stopKoala: () => true }, toOwner: { installChanged: () => undefined }, whereKoala: { tell: async () => undefined } });
     places.installOf.mockResolvedValue(installOf('installing'));
     const stage = { stage: 'koala', title: 'Koala', state: 'started' };
-    expect(await gone.report('install-1', TOKEN, stage)).toEqual({ ok: false, status: 401, error: 'this machine is not one of Koala\'s: run the command from My Machines again' });
+    expect(await gone.report('install-1', TOKEN, stage)).toEqual({ ok: false, status: 401, error: 'this machine is not one of Koala\'s: run the command from Machines again' });
     devices.push(desk);
     expect(await gone.report('install-1', TOKEN, stage)).toEqual({ ok: true, value: { recorded: true } });
   });

@@ -67,6 +67,7 @@ export default function ScenarioTrace({ result }: { result: ScenarioResult }) {
           <div className="min-h-0 flex-1">
           <ReactFlowProvider>
             <ProcedureCanvas
+              context={context.data}
               procedure={loaded.data.procedure}
               path={path}
               problems={[]}

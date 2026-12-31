@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessRequest } from '@koala/harness-types';
 import { asPerson, principalOf } from '../../platform/index.js';
 import type { Database } from '../../platform/lib/db-interface.js';
@@ -47,10 +47,18 @@ export function accessBehaviour(make: () => Promise<Database>): void {
     });
 
     it('adds to the namespaces a conversation already has without repeating one', async () => {
-      const conversation = await db.engine.getConversation(OWNER, 'c1');
-      await db.engine.saveConversation({ ...conversation!, platformNamespaces: ['monitoring', 'traefik'] });
+      await db.engine.addToConversation(OWNER, 'c1', { platformNamespaces: ['monitoring', 'traefik'] }, 'x');
       await access.grant(operator, 'q1');
       expect((await db.engine.getConversation(OWNER, 'c1'))?.platformNamespaces).toEqual(['monitoring', 'traefik']);
+    });
+
+    it('opens them without undoing what was said in the conversation at that moment', async () => {
+      const stale = (await db.engine.getConversation(OWNER, 'c1'))!;
+      await db.engine.appendMessage(OWNER, 'c1', { id: 'm1', role: 'user', content: 'meanwhile', at: 'x' });
+      vi.spyOn(db.engine, 'getConversation').mockResolvedValueOnce(stale);
+      expect(await access.grant(operator, 'q1')).toMatchObject({ ok: true });
+      vi.restoreAllMocks();
+      expect(await db.engine.getConversation(OWNER, 'c1')).toMatchObject({ platformNamespaces: ['monitoring'], messages: [{ content: 'meanwhile' }] });
     });
 
     it('never opens the vault, even if a request for it was stored', async () => {

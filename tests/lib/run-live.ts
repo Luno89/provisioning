@@ -7,14 +7,15 @@ import { DISK_TESTS, vmFolderOf } from '@koala/environments';
 import { fileURLToPath } from 'node:url';
 import { FAILURES_FILE, ledgerCheckout, withFailure, type Failures } from './audits.js';
 import { changedNow, git, pushedGates } from './gate-runs.js';
-import { lowerFailures, suiteMeasuring, vmSuiteRefusal } from './gates.js';
+import { FROM_CANDIDATE, memoryForSuite, startedByGate, suiteMeasuring, suiteStart } from './gates.js';
+import { roomInMemory } from '../tiers/room.js';
 import { startWorld } from '@koala/environments/testing';
 import { afterMeasuredSuite, beforeMeasuredSuite } from '../coupling/live.js';
 import { holdLiveRun } from '../tiers/live-hold.js';
 import { failedRunEntries, stepFailuresIn } from './live-steps.js';
-
-type Record = { passed?: string; failed?: string };
-type Ledger = { [script: string]: Record };
+import { firstCauseIn } from './run-summary.js';
+import { urlsHidden } from './shown-url.js';
+import { recorded, tableOf, type Ledger } from './last-passed.js';
 
 const LEDGER_HOME = ledgerCheckout(fileURLToPath(new URL('../..', import.meta.url)));
 const LEDGER = path.join(LEDGER_HOME, 'tests', 'last-passed.json');
@@ -28,29 +29,8 @@ const readLedger = (): Ledger => {
   }
 };
 
-const day = (at: string | undefined): string => (at ? at.slice(0, 16).replace('T', ' ') : '—');
-
-export function tableOf(ledger: Ledger): string {
-  const rows = Object.entries(ledger).sort(([a], [b]) => a.localeCompare(b));
-  return [
-    '# When each live and integration script last passed',
-    '',
-    'Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:*-integration` script goes through. Times are UTC.',
-    '',
-    '| Script | Last passed | Last failed |',
-    '|---|---|---|',
-    ...rows.map(([script, record]) => `| \`${script}\` | ${day(record.passed)} | ${day(record.failed)} |`),
-    '',
-  ].join('\n');
-}
-
-export function recorded(ledger: Ledger, script: string, passed: boolean, at: string): Ledger {
-  const current = ledger[script] ?? {};
-  return { ...ledger, [script]: passed ? { ...current, passed: at } : { ...current, failed: at } };
-}
-
-function record(script: string, passed: boolean): void {
-  const ledger = recorded(readLedger(), script, passed, new Date().toISOString());
+function record(script: string, passed: boolean, alone: boolean): void {
+  const ledger = recorded(readLedger(), script, passed, new Date().toISOString(), alone);
   writeFileSync(LEDGER, `${JSON.stringify(ledger, null, 2)}\n`);
   writeFileSync(TABLE, tableOf(ledger));
 }
@@ -59,7 +39,7 @@ const FAILURES = path.join(LEDGER_HOME, FAILURES_FILE);
 
 function recordFailure(name: string, why: string): void {
   const failures = existsSync(FAILURES) ? JSON.parse(readFileSync(FAILURES, 'utf8')) as Failures : {};
-  writeFileSync(FAILURES, `${JSON.stringify(withFailure(failures, name, { at: new Date().toISOString(), why }), null, 1)}\n`);
+  writeFileSync(FAILURES, `${JSON.stringify(withFailure(failures, name, { at: new Date().toISOString(), why: urlsHidden(why) }), null, 1)}\n`);
 }
 
 const script = process.argv[2];
@@ -68,20 +48,33 @@ async function main(script: string): Promise<void> {
   const repo = fileURLToPath(new URL('../..', import.meta.url));
   const commit = git(repo, ['rev-parse', 'HEAD']);
   const gates = pushedGates(repo, commit);
-  const refused = vmSuiteRefusal(`test:${script}`, commit, gates, changedNow(repo));
-  if (refused) {
-    console.error(refused);
+  const bin = path.join(repo, 'bin');
+  const start = suiteStart(`test:${script}`, commit, gates, changedNow(repo), { byGate: startedByGate(process.env), binaries: existsSync(bin) ? readdirSync(bin) : [] });
+  if ('refused' in start) {
+    console.error(start.refused);
     process.exit(1);
   }
-  const lowerFailed = lowerFailures(`test:${script}`, commit, gates);
-  if (lowerFailed) console.log(lowerFailed);
+  const alone = 'alone' in start ? start.alone : undefined;
+  if (alone) console.log(alone);
+  if ('said' in start && start.said) console.log(start.said);
   const letMainMove = await holdLiveRun(process.env);
   const kept = process.argv.includes('--keep');
   const measuring = suiteMeasuring(`test:${script}`, process.env);
   const measured = 'devStack' in measuring;
   if ('unmeasured' in measuring) console.log(measuring.unmeasured);
   if (measured) await beforeMeasuredSuite();
-  const removeWorld = await startWorld({ containers: true, sweep: !process.argv.includes('--from-candidate') });
+  const removeWorld = await startWorld({ containers: true, sweep: !process.argv.includes(FROM_CANDIDATE) });
+  const needsMB = memoryForSuite(script, process.env, process.argv);
+  if (needsMB > 0) {
+    try {
+      await roomInMemory(script, needsMB);
+    } catch (err) {
+      console.error(String(err));
+      await removeWorld();
+      await letMainMove();
+      process.exit(1);
+    }
+  }
   const file = fileURLToPath(new URL(`../${script}.ts`, import.meta.url));
   const folder = path.join(repo, 'tests', '.vm-logs', `${script}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   mkdirSync(folder, { recursive: true });
@@ -91,16 +84,17 @@ async function main(script: string): Promise<void> {
   const ended = await runKept({ command: process.execPath, args: [TSX, file, ...process.argv.slice(3)], log: path.join(folder, 'run.log'), env: suiteEnv, wrapper: process, secrets: secretsOf(process.env) });
   const outcome = outcomeOf(ended, ended.lastLines);
   const passed = outcome.outcome === 'passed';
-  record(script, passed);
+  record(script, passed, alone !== undefined);
   if (measured) console.log(await afterMeasuredSuite(`tests/${script}.ts`, passed));
   writeFileSync(path.join(folder, 'outcome.txt'), outcomeText(outcome));
   if (passed) {
     for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) rmSync(path.join(folder, entry.name), { recursive: true, force: true });
   } else {
     await keepRunningVms(vmFolderOf(process.env, DISK_TESTS), folder, undefined, secretsOf(process.env)).catch((err: unknown) => { console.error(`what the VMs still running said could not all be kept: ${err instanceof Error ? err.message : String(err)}`); });
-    for (const entry of failedRunEntries(script, folder, outcome, stepFailuresIn(folder))) recordFailure(entry.name, entry.why);
+    for (const entry of failedRunEntries(script, folder, outcome, stepFailuresIn(folder), firstCauseIn(readFileSync(path.join(folder, 'run.log'), 'utf8')))) recordFailure(entry.name, entry.why);
     console.error(`this run is ${outcome.outcome}; what it said and each VM's serial log, journal and pod events are kept in ${folder}`);
   }
+  if (alone) console.log(`${outcome.outcome}, run alone: ${alone}`);
   const exitCode = exitCodeOf(outcome, ended.code);
   try {
     if (!kept) await removeWorld();

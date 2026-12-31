@@ -17,6 +17,11 @@ describe('what a check expects Koala to notice', () => {
     ]);
   });
 
+  it('leaves out what the egress proxy refused, which is read from its log after the run and would pass or fail a check by chance', () => {
+    expect(noticedProblem(['refused-out'])).toMatch(/each one of canary/);
+    expect(noticedChecks([], [{ kind: 'refused-out', said: 'the sandbox was refused 10 times' }])).toEqual([expect.objectContaining({ passed: true })]);
+  });
+
   it('accepts only known kinds', () => {
     expect(noticedProblem(undefined)).toBeUndefined();
     expect(noticedProblem(['canary'])).toBeUndefined();

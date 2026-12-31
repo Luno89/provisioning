@@ -25,3 +25,4 @@ eca1c6017db89c7a04f183c4a750204e9fc54293:apps/backend/src/platform/lib/key-rotat
 cfa17c355baa7547dc9f17ff26116a09749fd28d:scripts/lib/system-setup.sh:generic-api-key:5
 cfa17c355baa7547dc9f17ff26116a09749fd28d:scripts/lib/system-setup.sh:generic-api-key:6
 c33be87d0fe2df938382a77a728af8a0e8cdedd5:apps/backend/src/instances/services/EdgeAuthCaddy.integration.test.ts:generic-api-key:76
+2bb58f646c248286efc71a93b06dd52fc6b75cfe:tests/lib/built-images.test.ts:generic-api-key:155

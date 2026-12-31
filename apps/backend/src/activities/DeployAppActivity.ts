@@ -54,7 +54,6 @@ export interface DeployAppArgs extends AppSettings, AppStackArgs {
   clusterName: string;
   strategy: string;
   appType: string;
-  modules?: string[] | undefined;
   odooRepo: string;
   odooTag: string;
   dbRepo: string;
@@ -72,9 +71,6 @@ const SANITIZE = sanitiseNamespaceName;
 
 export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps, signal?: AbortSignal): Promise<DeployAppResult> {
   const { access } = steps;
-  if (args.modules && args.modules.length > 0) {
-    throw ApplicationFailure.nonRetryable(`${args.name} names Odoo modules to build into its image, and that image would be built in this computer's Docker, where no cluster Koala reaches pulls from; release the modules through the project's repository instead`, 'ModulesImageUnreachable');
-  }
   const reach = handedReach(args);
   const kubectl = (argv: string[]) => access.kubectl(reach, argv);
   const logFile = args.logFile;

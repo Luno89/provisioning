@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { CircleAlert, Crosshair, FlaskConical, Loader2, Play } from 'lucide-react'
 import type { NodeTrace, Procedure } from '@koala/agent-engine/procedure'
-import { primaryInput, startRun, type EngineEvent } from '../../api/engine'
+import { primaryInput, startRun, type EngineEvent, type UsedByRun, type UsedVersion } from '../../api/engine'
 import { reduceEngineEvents } from '../../lib/engine-run-state'
 import { ModelSelector } from '../../../models'
 import RunCard from '../EngineRun/RunCard'
@@ -26,6 +26,9 @@ export interface RunPanelProps {
   onStarted: (runId: string) => void
   onPickRun: (runId: string) => void
   onReplay: (trace: NodeTrace | undefined) => void
+  used: UsedByRun | undefined
+  onOpenProcedure: (contentName: string) => void
+  onOpenAgent: (slug: string, contentName: string) => void
   onCheckProposed: () => void
 }
 
@@ -36,7 +39,25 @@ function Json({ value }: { value: unknown }) {
   return <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--bark-950,#0d0f0d)] p-2 font-mono text-[10px] text-slate-300">{JSON.stringify(value, null, 2)}</pre>
 }
 
-export default function RunPanel({ procedure, blockedBecause, runs, activeRunId, traces, replayAt, onStarted, onPickRun, onReplay, onCheckProposed }: RunPanelProps) {
+function UsedVersionLink({ says, version, onOpen }: { says: string; version: UsedVersion; onOpen: () => void }) {
+  return <button type="button" onClick={onOpen} className="text-sky-300 hover:underline">{says} {version.number === undefined ? '(never saved under a number)' : `v${version.number}`}</button>
+}
+
+function WhatItUsed({ used, onOpenProcedure, onOpenAgent }: { used: UsedByRun } & Pick<RunPanelProps, 'onOpenProcedure' | 'onOpenAgent'>) {
+  const { procedure, agent, agents } = used
+  return (
+    <p aria-label="What this run used" className="text-[11px] text-slate-400">
+      This run used {procedure && <UsedVersionLink says="procedure" version={procedure} onOpen={() => onOpenProcedure(procedure.name)} />}
+      {procedure && agent && ', '}
+      {agent && <UsedVersionLink says={`agent ${agent.id}`} version={agent} onOpen={() => onOpenAgent(agent.id, agent.name)} />}.
+      {agents.length > 0 && <> It could hand work to {agents.map((one, index) => (
+        <Fragment key={one.id}>{index > 0 && ', '}<UsedVersionLink says={one.id} version={one} onOpen={() => onOpenAgent(one.id, one.name)} /></Fragment>
+      ))}.</>}
+    </p>
+  )
+}
+
+export default function RunPanel({ procedure, blockedBecause, runs, activeRunId, traces, replayAt, onStarted, onPickRun, onReplay, used, onOpenProcedure, onOpenAgent, onCheckProposed }: RunPanelProps) {
   const agentsRead = useEngineAgents()
   const agents = agentsRead.data ?? []
   const agentsUnread = unreadOf({ 'agents that can run': agentsRead })
@@ -130,6 +151,7 @@ export default function RunPanel({ procedure, blockedBecause, runs, activeRunId,
           </select>
         )}
         {state && <RunCard run={state} />}
+        {used && <WhatItUsed used={used} onOpenProcedure={onOpenProcedure} onOpenAgent={onOpenAgent} />}
         {!state && <p className="text-[11px] text-slate-500">Runs the saved version of this procedure. Nodes light up on the canvas as they run; afterwards, click a step on the right to see what went in and came out.</p>}
       </div>
 

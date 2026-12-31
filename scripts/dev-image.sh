@@ -4,10 +4,10 @@ DEV_IMAGE_CONTEXT='Dockerfile .dockerignore apps packages scripts charts k8s doc
 DEV_IMAGE_PRUNES='-path */node_modules -prune -o -path */.git -prune -o -path apps/backend/data -prune -o -path apps/frontend/dist -prune -o -name .env -prune -o -name .env.* -prune -o -name *.log -prune -o -name *.tfstate -prune -o -name *.tfstate.* -prune -o -path */terraform.tfstate.d -prune -o -path */.terraform -prune -o -path */cdktf.out -prune -o -path */test-results -prune -o -type f'
 
 dev_image_inputs() {
-  local root="$1" head file
-  if head="$(git -C "$root" rev-parse HEAD 2>/dev/null)"; then
+  local root="$1" file
+  if git -C "$root" rev-parse HEAD >/dev/null 2>&1; then
     {
-      printf 'head %s\n' "$head"
+      git -C "$root" ls-tree -r HEAD -- $DEV_IMAGE_CONTEXT
       git -C "$root" diff HEAD --binary -- $DEV_IMAGE_CONTEXT
       git -C "$root" ls-files --others --exclude-standard -- $DEV_IMAGE_CONTEXT | LC_ALL=C sort |
         { grep -v -E '(^|/)node_modules/|(^|/)\.git/|^apps/backend/data/|^apps/frontend/dist/|(^|/)\.env(\.|$)|\.log$|\.tfstate(\.|$)|(^|/)terraform\.tfstate\.d/|(^|/)\.terraform/|(^|/)cdktf\.out/|(^|/)test-results/' || true; } |
@@ -78,7 +78,7 @@ ensure_dev_image() {
     fi
   fi
   say "Building the image Koala's pods start from (its tools; they run this checkout)"
-  if quietly docker build --label "${DEV_IMAGE_LABEL}=${inputs}" -t "${image}" "${root}" && quietly docker push "${image}"; then
+  if quietly npx tsx "${root}/tests/lib/dev-image.ts" "${root}" "${image}" "${inputs}"; then
     echo "  built and pushed to root's registry"
     printf '%s\n' "${inputs}" > "${dev_data}/image.sha"
     return 0

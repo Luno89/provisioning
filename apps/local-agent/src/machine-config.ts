@@ -18,7 +18,7 @@ export interface MachineConfig {
   key: string;
 }
 
-const KEYLESS = 'this machine joined before machines held a key of their own: run the command from My Machines again';
+const KEYLESS = 'this machine joined before machines held a key of their own: run the command from Machines again';
 
 export const configFile = (env: NodeJS.ProcessEnv = process.env): string =>
   env.KOALA_MACHINE_CONFIG ?? path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'koala', 'machine.json');
@@ -29,7 +29,7 @@ const text = (value: unknown): string | undefined => (typeof value === 'string' 
 
 export function machineConfigFrom(env: NodeJS.ProcessEnv, saved: Record<string, unknown>, cwd: string): MachineConfig {
   const rootUrl = text(env.KOALA_ROOT_URL) ?? text(saved.rootUrl);
-  if (!rootUrl) throw new Error(text(saved.backendUrl) ? 'this machine was added before machines joined through root: run the command from My Machines again' : 'this machine has no root to connect to: run the command from My Machines, or set KOALA_ROOT_URL');
+  if (!rootUrl) throw new Error(text(saved.backendUrl) ? 'this machine was added before machines joined through root: run the command from Machines again' : 'this machine has no root to connect to: run the command from Machines, or set KOALA_ROOT_URL');
   const deviceId = text(env.KOALA_DEVICE_ID) ?? text(saved.deviceId);
   const key = text(saved.key);
   if (!deviceId || !key) throw new Error(KEYLESS);

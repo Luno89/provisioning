@@ -46,7 +46,8 @@ The first `npm run dev` asks for your password once, for the join: k3s and, with
 sign in at http://koala.localhost:5175; your Koala is at http://dev.localhost:5173.
 
 The dev stack is disposable: `npm run dev:reset` removes this computer as a machine and everything dev made, and the next
-`npm run dev` starts it fresh. Everything hot-reloads, and a reload stops whatever that process was running.
+`npm run dev` starts it fresh. It keeps what would have to be downloaded again, the image caches k3s pulls through and the
+downloaded models, and says so before it wipes. Everything hot-reloads, and a reload stops whatever that process was running.
 
 ## Tests and shipping
 
@@ -55,7 +56,12 @@ npm run test:unit          # typecheck and every unit test, nothing outside the 
 npm run test:integration   # the real dependencies on this computer: Mongo, Temporal, k3s in Docker
 npm run test:v1-live       # v1 end to end in a browser, on this computer's GPUs
 npm run ship               # a fresh dev stack, every gate, then push main
+npm run images:sweep       # remove what builds and tests left that Koala no longer uses (ship does this at its end)
 npm run release            # the release gates on a shipped commit, then a signed tag
 ```
+
+Each long run first reruns, alone, the test files that failed last time on this branch, and stops there if one still fails. It
+says a failure, or a file or layer much slower than usual, the moment it happens, with the command that runs that file alone.
+`-- --stop-at-first-failure` ends it at the first failure, which it also does by itself when it started with failures on record.
 
 How the work is done here (the rules, the decisions and the structure) is in `CLAUDE.md`.

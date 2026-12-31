@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post', 'patch', 'put', 'delete'))
-import { getAppSchema } from './app-schemas'
+import { getAppSchema } from '../../apps/api/app-schemas'
 import { dismissAccess, grantAccess } from './cluster-access'
 import { clusterDashboardUrl, getGpuStatus } from './clusters'
 import { deleteCredentials, deleteLlmCredentials, getCredentials, saveCredentials, validateCredentials } from './credentials'
 import {
   askAgain, createAppOAuthClient, destroyResource, exposeDeployment, getAppOAuthClients, getAppSignIn, getDeploymentPods, getDiagnostics,
-  getHelmStatus, getInitialLogs, getResourcePlan, patchDeploymentConfig, revokeAppOAuthClient, setDeploymentModules, setExposurePath,
+  getHelmStatus, getInitialLogs, getResourcePlan, patchDeploymentConfig, revokeAppOAuthClient, setExposurePath,
   setPublicAccess, setSignInUpAgain, unexposeDeployment, withdrawAsk,
-} from './deployments'
+} from '../../apps/api/deployments'
 import { allowEgress, dismissEgress, revokeEgress } from './egress'
 import { getClusterContents } from './infrastructure'
 import { cancelRunning } from './running'
@@ -48,7 +48,6 @@ describe('a deployment, asked about by an id whatever it carries', () => {
     await askAgain(AWKWARD_ID)
     await exposeDeployment(AWKWARD_ID, 'public')
     await unexposeDeployment(AWKWARD_ID, 'local')
-    await setDeploymentModules(AWKWARD_ID, ['m'])
     await patchDeploymentConfig(AWKWARD_ID, { a: 1 })
     await setExposurePath(AWKWARD_ID, '/x')
     await setPublicAccess(AWKWARD_ID, 'public')
@@ -61,7 +60,6 @@ describe('a deployment, asked about by an id whatever it carries', () => {
     expect(post).toHaveBeenCalledWith(`${AT}/ask`)
     expect(post).toHaveBeenCalledWith(`${AT}/expose`, { mode: 'public' })
     expect(post).toHaveBeenCalledWith(`${AT}/unexpose`, { mode: 'local' })
-    expect(patch).toHaveBeenCalledWith(`${AT}/modules`, { modules: ['m'] })
     expect(patch).toHaveBeenCalledWith(`${AT}/config`, { a: 1 })
     expect(patch).toHaveBeenCalledWith(`${AT}/exposure-path`, { path: '/x' })
     expect(put).toHaveBeenCalledWith(`${AT}/public-access`, { access: 'public' })

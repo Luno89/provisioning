@@ -1,11 +1,12 @@
 import { sessionOf, type Tx } from '../platform/lib/transaction.js';
 import type { ActionProposal, ActionStatus, McpRequest, McpRequestStatus } from '@koala/harness-types';
 import { type AreaStore, type Identified, fieldChanges, fromDoc } from '../platform/lib/collection.js';
-import { watchNudges, type Watching } from '../platform/lib/change-streams.js';
+import { keepWrittenDocuments, watchNudges, watchWrites, type Watching } from '../platform/lib/change-streams.js';
 import type { AuthoredExtension } from './lib/authored-extensions.js';
+import type { DefinitionHead, DefinitionKind, DefinitionVersion, KeptContents, NewDefinitionVersion } from './lib/definition-versions.js';
 import type { AutoModeSettings } from './lib/auto-mode.js';
 import type { Collection, Db } from 'mongodb';
-import type { Conversation, ConversationMessage } from './lib/conversations.js';
+import { type Conversation, type ConversationAdditions, type ConversationMessage, type ConversationPicks, type MessageChange, NoNoteToAskError, openTurn, repliedWith, type TurnClosing, type TurnOpening } from './lib/conversations.js';
 import type { PersonaRecord as EnginePersona, ToolDefinition as EngineTool, GrantKind, ToolGrant, WorkspaceDependency } from '@koala/agent-engine';
 import type { ExtensionSettings } from './lib/extension-settings.js';
 import { MARK_MESSAGE_CHARS, type RunMark, TURN_LOG_RETENTION_SECONDS, type TurnLogEntry, type TurnPlace } from './lib/turn-log.js';
@@ -14,7 +15,9 @@ import { type McpToolHint, hintKey } from './lib/mcp-tool-hints.js';
 import { type ProcedureSource, procedureKey } from './lib/procedure-source.js';
 import type { PublishedWorkspace } from './lib/published-workspace.js';
 import type { RunEffort } from '@koala/agent-engine/procedure';
+import { type RoomMark, type RoomRead, roomReadId } from './lib/room-reads.js';
 import { type StoredNodeTrace, runTraceKey } from './lib/run-traces.js';
+import type { CopyOfRun } from './lib/run-copy.js';
 import type { Handover, HeldRunToken, RunEnded, RunGrant } from './lib/run-grants.js';
 import { PRINTS_KEPT, READS_KEPT_DAYS, type PoisoningSignal, type ReadsPart, type RunReads, type SignalState } from './lib/poisoning.js';
 import type { WorkspaceImageSpec } from './lib/workspace-image-seeds.js';
@@ -31,11 +34,20 @@ export interface EngineStore extends AreaStore {
   bindConversation(ownerId: string, conversationId: string, binding: { treeId: string; projectId?: string | undefined }, tx?: Tx): Promise<boolean>;
   appendNotice(ownerId: string, conversationId: string, message: ConversationMessage): Promise<boolean>;
   appendMessage(ownerId: string, conversationId: string, message: ConversationMessage): Promise<boolean>;
+  changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean>;
   whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined>;
   turnPlace(turnId: string): Promise<TurnPlace | undefined>;
+  markTurnAboutBuilds(turnId: string): Promise<void>;
+  turnAboutBuilds(turnId: string): Promise<boolean>;
   runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined>;
-  saveConversation(conversation: Conversation): Promise<void>;
+  saveConversation(conversation: Conversation): Promise<boolean>;
+  openTurn(turn: TurnOpening): Promise<Conversation>;
+  closeTurn(turn: TurnClosing): Promise<Conversation | undefined>;
+  changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined>;
+  addToConversation(ownerId: string, id: string, added: ConversationAdditions, at: string): Promise<Conversation | undefined>;
   deleteConversation(id: string): Promise<void>;
+  markRoomRead(mark: RoomMark): Promise<RoomRead | undefined>;
+  getRoomReads(personId: string): Promise<RoomRead[]>;
   dropUnkeptAttachments(): Promise<number>;
   getMcpRequests(ownerId: string, conversationId?: string): Promise<McpRequest[]>;
   getMcpRequest(ownerId: string, id: string): Promise<McpRequest | undefined>;
@@ -49,16 +61,26 @@ export interface EngineStore extends AreaStore {
   getActionProposalsInStatus(status: ActionStatus): Promise<ActionProposal[]>;
   moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean>;
   getExtensionSettings(ownerId: string): Promise<ExtensionSettings | undefined>;
-  getAuthoredExtensions(ownerId: string): Promise<AuthoredExtension[]>;
-  saveAuthoredExtension(extension: AuthoredExtension): Promise<void>;
+  addDefinitionVersion(version: NewDefinitionVersion, replaces: number, tx?: Tx): Promise<DefinitionVersion>;
+  getDefinitionVersions(ownerId: string, kind: DefinitionKind, id: string, tx?: Tx): Promise<DefinitionVersion[]>;
+  getDefinitionHeads(ownerId: string, kind: DefinitionKind, tx?: Tx): Promise<DefinitionHead[]>;
+  keepDefinitionContents(contents: KeptContents, tx?: Tx): Promise<void>;
+  getDefinitionContents(ownerId: string, name: string): Promise<KeptContents | undefined>;
+  keepAllDefinitionContents(contents: readonly KeptContents[]): Promise<void>;
+  getDefinitionContentsNamed(ownerId: string, names: readonly string[]): Promise<KeptContents[]>;
+  watchDefinitionVersions(on: (version: DefinitionVersion) => void): Watching;
+  getAuthoredExtensions(ownerId: string, tx?: Tx): Promise<AuthoredExtension[]>;
+  saveAuthoredExtension(extension: AuthoredExtension, tx?: Tx): Promise<void>;
   deleteAuthoredExtension(ownerId: string, id: string): Promise<void>;
   saveExtensionSettings(settings: ExtensionSettings): Promise<void>;
   getAutoModeSettings(ownerId: string): Promise<AutoModeSettings | undefined>;
   saveAutoModeSettings(settings: AutoModeSettings): Promise<void>;
-  getProcedure(ownerId: string, id: string): Promise<ProcedureSource | undefined>;
-  getProcedures(ownerId?: string): Promise<ProcedureSource[]>;
-  saveProcedure(source: ProcedureSource): Promise<void>;
-  deleteProcedure(ownerId: string | undefined, id: string): Promise<void>;
+  getProcedure(ownerId: string, id: string, tx?: Tx): Promise<ProcedureSource | undefined>;
+  getProcedures(ownerId?: string, tx?: Tx): Promise<ProcedureSource[]>;
+  saveProcedure(source: ProcedureSource, tx?: Tx): Promise<void>;
+  deleteProcedure(ownerId: string | undefined, id: string, tx?: Tx): Promise<void>;
+  saveCopyOfRun(copy: CopyOfRun): Promise<void>;
+  getCopyOfRun(ownerId: string, runId: string): Promise<CopyOfRun | undefined>;
   saveRunTraces(traces: StoredNodeTrace[]): Promise<void>;
   getRunTraces(ownerId: string, runId: string): Promise<StoredNodeTrace[]>;
   appendTurnLog(entry: TurnLogEntry): Promise<void>;
@@ -68,9 +90,9 @@ export interface EngineStore extends AreaStore {
   recentTurns(ownerId: string, since: string, limit: number): Promise<TurnLogEntry[]>;
   saveRunEffort(effort: RunEffort): Promise<void>;
   getRunEffort(ownerId: string, procedureId: string, modelKey?: string): Promise<RunEffort[]>;
-  getEnginePersonas(ownerId?: string): Promise<EnginePersona[]>;
-  saveEnginePersona(persona: EnginePersona): Promise<void>;
-  deleteEnginePersona(ownerId: string | undefined, slug: string): Promise<void>;
+  getEnginePersonas(ownerId?: string, tx?: Tx): Promise<EnginePersona[]>;
+  saveEnginePersona(persona: EnginePersona, tx?: Tx): Promise<void>;
+  deleteEnginePersona(ownerId: string | undefined, slug: string, tx?: Tx): Promise<void>;
   getPublishedWorkspace(ownerId: string, treeId: string): Promise<PublishedWorkspace | undefined>;
   getPublishedWorkspaces(ownerId: string): Promise<PublishedWorkspace[]>;
   savePublishedWorkspace(workspace: PublishedWorkspace): Promise<void>;
@@ -81,10 +103,10 @@ export interface EngineStore extends AreaStore {
   getWorkspaceDependencies(ownerId: string): Promise<WorkspaceDependency[]>;
   saveWorkspaceDependency(dependency: WorkspaceDependency & { ownerId: string }): Promise<void>;
   deleteWorkspaceDependency(ownerId: string, name: string): Promise<void>;
-  getToolGrants(ownerId: string): Promise<ToolGrant[]>;
-  saveToolGrant(grant: ToolGrant & { ownerId: string }): Promise<void>;
-  deleteToolGrant(ownerId: string, agent: string, tool: string, kind?: GrantKind | undefined): Promise<void>;
-  deleteToolGrantsFor(ownerId: string | undefined, of: { agent?: string; tool?: string; kind?: GrantKind | undefined }): Promise<number>;
+  getToolGrants(ownerId: string, tx?: Tx): Promise<ToolGrant[]>;
+  saveToolGrant(grant: ToolGrant & { ownerId: string }, tx?: Tx): Promise<void>;
+  deleteToolGrant(ownerId: string, agent: string, tool: string, kind?: GrantKind | undefined, tx?: Tx): Promise<void>;
+  deleteToolGrantsFor(ownerId: string | undefined, of: { agent?: string; tool?: string; kind?: GrantKind | undefined }, tx?: Tx): Promise<number>;
   getEngineTools(ownerId?: string): Promise<EngineTool[]>;
   saveEngineTool(tool: EngineTool): Promise<void>;
   deleteEngineTool(ownerId: string | undefined, name: string): Promise<void>;
@@ -160,6 +182,18 @@ export class MongoEngineStore implements EngineStore {
     return this.db().collection<Keyed>('enginePersonas');
   }
 
+  private get definitionContents(): Collection<Keyed> {
+    return this.db().collection<Keyed>('definitionContents');
+  }
+
+  private get definitionHeads(): Collection<Keyed> {
+    return this.db().collection<Keyed>('definitionHeads');
+  }
+
+  private get definitionVersions(): Collection<Keyed> {
+    return this.db().collection<Keyed>('definitionVersions');
+  }
+
   private get engineTools(): Collection<Keyed> {
     return this.db().collection<Keyed>('engineTools');
   }
@@ -188,8 +222,16 @@ export class MongoEngineStore implements EngineStore {
     return this.db().collection<Keyed>('publishedWorkspaces');
   }
 
+  private get roomReads(): Collection<Keyed> {
+    return this.db().collection<Keyed>('roomReads');
+  }
+
   private get runEffort(): Collection<Keyed> {
     return this.db().collection<Keyed>('engineRunEffort');
+  }
+
+  private get runCopies(): Collection<Keyed> {
+    return this.db().collection<Keyed>('engineRunCopies');
   }
 
   private get runGrants(): Collection<Keyed> {
@@ -229,6 +271,8 @@ export class MongoEngineStore implements EngineStore {
   }
 
   async ensureIndexes(): Promise<void> {
+    await this.roomReads.createIndex({ ownerId: 1 });
+    await this.roomReads.createIndex({ conversationId: 1 });
     await this.runReads.createIndex({ runs: 1 });
     await this.runReads.createIndex({ lastReadAt: 1 }, { expireAfterSeconds: READS_KEPT_DAYS * 24 * 60 * 60 });
     await this.poisoningSignals.createIndex({ ownerId: 1, state: 1, at: -1 });
@@ -243,11 +287,76 @@ export class MongoEngineStore implements EngineStore {
     await this.runGrants.createIndex({ personId: 1, state: 1 });
     await this.runGrants.createIndex({ runId: 1 });
     await this.runEndings.createIndex({ ownerId: 1, runId: 1 });
+    await keepWrittenDocuments(this.db(), ['definitionVersions']);
+    await this.definitionVersions.createIndex({ ownerId: 1, kind: 1, id: 1, number: -1 });
+    await this.definitionHeads.createIndex({ ownerId: 1, kind: 1 });
+    await this.definitionContents.createIndex({ ownerId: 1 });
+  }
+
+  async addDefinitionVersion(version: NewDefinitionVersion, replaces: number, tx?: Tx): Promise<DefinitionVersion> {
+    const key = `${version.ownerId}:${version.kind}:${version.id}`;
+    const head = await this.definitionHeads.findOneAndUpdate(
+      { _id: key },
+      [{ $set: {
+        ownerId: { $literal: version.ownerId }, kind: { $literal: version.kind }, id: { $literal: version.id }, name: { $literal: version.name }, at: { $literal: version.at },
+        last: { $add: [{ $max: ['$last', { $literal: replaces }] }, 1] },
+      } }],
+      { upsert: true, returnDocument: 'after', ...sessionOf(tx) },
+    ) as unknown as { last: number };
+    const added: DefinitionVersion = { ...version, number: head.last };
+    await this.definitionVersions.insertOne({ _id: `${key}:${added.number}`, ...added } as never, sessionOf(tx));
+    return added;
+  }
+
+  async getDefinitionVersions(ownerId: string, kind: DefinitionKind, id: string, tx?: Tx): Promise<DefinitionVersion[]> {
+    const docs = await this.definitionVersions.find({ ownerId, kind, id }, sessionOf(tx)).sort({ number: -1 }).toArray();
+    return docs.map(({ _id, ...rest }) => rest as unknown as DefinitionVersion);
+  }
+
+  async getDefinitionHeads(ownerId: string, kind: DefinitionKind, tx?: Tx): Promise<DefinitionHead[]> {
+    const docs = await this.definitionHeads.find({ ownerId, kind }, sessionOf(tx)).toArray();
+    return docs.map(({ _id, ...rest }) => rest as unknown as DefinitionHead);
+  }
+
+  async keepDefinitionContents(contents: KeptContents, tx?: Tx): Promise<void> {
+    await this.definitionContents.updateOne({ _id: `${contents.ownerId}:${contents.name}` }, { $setOnInsert: { ...contents } }, { upsert: true, ...sessionOf(tx) });
+  }
+
+  async getDefinitionContents(ownerId: string, name: string): Promise<KeptContents | undefined> {
+    const doc = await this.definitionContents.findOne({ _id: `${ownerId}:${name}` });
+    if (!doc) return undefined;
+    const { _id, ...rest } = doc;
+    return rest as unknown as KeptContents;
+  }
+
+  async keepAllDefinitionContents(contents: readonly KeptContents[]): Promise<void> {
+    if (contents.length === 0) return;
+    await this.definitionContents.bulkWrite(contents.map((one) => ({
+      updateOne: { filter: { _id: `${one.ownerId}:${one.name}` }, update: { $setOnInsert: { ...one } }, upsert: true },
+    })), { ordered: false });
+  }
+
+  async getDefinitionContentsNamed(ownerId: string, names: readonly string[]): Promise<KeptContents[]> {
+    if (names.length === 0) return [];
+    const docs = await this.definitionContents.find({ _id: { $in: names.map((name) => `${ownerId}:${name}`) } }).toArray();
+    return docs.map(({ _id, ...rest }) => rest as unknown as KeptContents);
+  }
+
+  watchDefinitionVersions(on: (version: DefinitionVersion) => void): Watching {
+    return watchWrites(() => this.definitionVersions, {}, ({ _id, ...rest }) => on(rest as unknown as DefinitionVersion));
   }
 
   async saveRunGrant(grant: RunGrant): Promise<void> {
     const { _id, rest } = keyedDoc(grant);
-    await this.runGrants.updateOne({ _id }, [{ $replaceWith: { $mergeObjects: [{ _id: '$_id' }, { $literal: rest }, { tokens: '$tokens' }] } }], { upsert: true });
+    await this.runGrants.updateOne({ _id }, [{ $replaceWith: { $mergeObjects: [{ _id: '$_id' }, { $literal: rest }, { tokens: '$tokens' }, { $cond: [{ $eq: ['$aboutBuilds', true] }, { aboutBuilds: true }, {}] }] } }], { upsert: true });
+  }
+
+  async markTurnAboutBuilds(turnId: string): Promise<void> {
+    await this.runGrants.updateOne({ runId: turnId }, { $set: { aboutBuilds: true } });
+  }
+
+  async turnAboutBuilds(turnId: string): Promise<boolean> {
+    return (await this.runGrants.countDocuments({ runId: turnId, aboutBuilds: true }, { limit: 1 })) > 0;
   }
 
   async getRunGrant(id: string): Promise<RunGrant | undefined> {
@@ -415,6 +524,22 @@ export class MongoEngineStore implements EngineStore {
     return result.modifiedCount > 0;
   }
 
+  async changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean> {
+    const live = { 'message.id': messageId, 'message.deletedAt': { $exists: false } };
+    const own = { ...live, 'message.role': 'user', 'message.author.kind': 'person', 'message.author.id': change.by };
+    const at = (field: string): string => `messages.$[message].${field}`;
+    const reaction = change.kind === 'react' || change.kind === 'unreact' ? { emoji: change.emoji, by: change.by } : undefined;
+    const [which, update] = change.kind === 'react'
+      ? [{ ...live, 'message.role': { $ne: 'notice' } }, { $addToSet: { [at('reactions')]: reaction } }]
+      : change.kind === 'unreact'
+        ? [live, { $pull: { [at('reactions')]: reaction } }]
+        : change.kind === 'edit'
+          ? [own, { $set: { [at('content')]: change.content, [at('editedAt')]: change.at } }]
+          : [own, { $set: { [at('content')]: '', [at('deletedAt')]: change.at }, $unset: { [at('attachments')]: '', [at('reactions')]: '', [at('editedAt')]: '' } }];
+    const result = await this.conversations.updateOne({ _id: conversationId, ownerId }, update as never, { arrayFilters: [which] });
+    return result.modifiedCount > 0;
+  }
+
   async turnPlace(turnId: string): Promise<TurnPlace | undefined> {
     const grant = await this.runGrants.findOne({ runId: turnId }, { projection: { ownerId: 1, scope: 1 } }) as { ownerId?: string; scope?: { conversationId?: string } } | null;
     if (!grant?.ownerId) return undefined;
@@ -445,18 +570,98 @@ export class MongoEngineStore implements EngineStore {
     return { turnId: found.turnId, ...(agentId ? { agentId } : {}) };
   }
 
-  async saveConversation(conversation: Conversation): Promise<void> {
-    const { _id: id, rest } = keyedDoc(conversation);
+  private async upsertOwnConversation<T>(ownerId: string, id: string, write: () => Promise<T>): Promise<T> {
     try {
-      await this.conversations.replaceOne({ _id: id, ownerId: conversation.ownerId }, rest, { upsert: true });
+      return await write();
     } catch (err) {
-      if ((err as { code?: number }).code === 11000) throw new Error('You have no conversation with that id.');
-      throw err;
+      if ((err as { code?: number }).code !== 11000) throw err;
+      if (!(await this.getConversation(ownerId, id))) throw new Error('You have no conversation with that id.', { cause: err });
+      return this.upsertOwnConversation(ownerId, id, write);
     }
+  }
+
+  async saveConversation(conversation: Conversation): Promise<boolean> {
+    const { _id: id, rest } = keyedDoc(conversation);
+    const { ownerId, ...held } = rest;
+    const result = await this.upsertOwnConversation(ownerId, id, () => this.conversations.updateOne({ _id: id, ownerId }, { $setOnInsert: held }, { upsert: true }));
+    return result.upsertedCount > 0;
+  }
+
+  async openTurn(turn: TurnOpening): Promise<Conversation> {
+    if (turn.asks) return this.openTurnOnNote(turn, turn.asks);
+    const { ownerId, conversationId, runId } = turn;
+    const fresh = openTurn(undefined, turn);
+    const opened = { $in: [runId, { $ifNull: ['$messages.runId', []] }] };
+    const doc = await this.upsertOwnConversation(ownerId, conversationId, () => this.conversations.findOneAndUpdate({ _id: conversationId, ownerId }, [{
+      $set: {
+        title: { $ifNull: ['$title', { $literal: fresh.title }] },
+        createdAt: { $ifNull: ['$createdAt', fresh.createdAt] },
+        messages: { $cond: [opened, '$messages', { $concatArrays: [{ $ifNull: ['$messages', []] }, { $literal: fresh.messages }] }] },
+        liveTurn: { $cond: [opened, '$liveTurn', { $literal: fresh.liveTurn }] },
+        updatedAt: { $cond: [opened, '$updatedAt', fresh.updatedAt] },
+      },
+    }], { upsert: true, returnDocument: 'after' }));
+    return fromDoc<Conversation>(doc);
+  }
+
+  private async openTurnOnNote(turn: TurnOpening, asks: string): Promise<Conversation> {
+    const { ownerId, conversationId, runId, message, askedBy, now } = turn;
+    const note = { role: 'user', runId: { $exists: false }, at: asks, content: message, ...(askedBy === undefined ? {} : { 'author.kind': 'person', 'author.id': askedBy }) };
+    const doc = await this.conversations.findOneAndUpdate(
+      { _id: conversationId, ownerId, $and: [{ 'messages.runId': { $ne: runId } }, { messages: { $elemMatch: note } }] },
+      { $set: { 'messages.$[note].runId': runId, liveTurn: { runId, startedAt: now }, updatedAt: now } },
+      { arrayFilters: [Object.fromEntries(Object.entries(note).map(([field, value]) => [`note.${field}`, value]))], returnDocument: 'after' },
+    );
+    if (doc) return fromDoc<Conversation>(doc);
+    const held = await this.getConversation(ownerId, conversationId);
+    if (held?.messages.some((one) => one.runId === runId)) return held;
+    throw new NoNoteToAskError(asks);
+  }
+
+  async closeTurn(turn: TurnClosing): Promise<Conversation | undefined> {
+    const { ownerId, conversationId, runId, now, compaction, session } = turn;
+    const reply = { ...turn.reply, ...((await this.turnAboutBuilds(runId)) ? { aboutBuilds: true as const } : {}) };
+    const answered = { $anyElementTrue: { $map: { input: '$messages', as: 'message', in: { $and: [{ $eq: ['$$message.role', 'assistant'] }, { $eq: ['$$message.runId', runId] }] } } } };
+    const doc = await this.conversations.findOneAndUpdate({ _id: conversationId, ownerId }, [{
+      $set: {
+        messages: { $cond: [answered, '$messages', { $concatArrays: ['$messages', [{ $literal: repliedWith(runId, reply) }]] }] },
+        updatedAt: { $cond: [answered, '$updatedAt', now] },
+        liveTurn: { $cond: [{ $eq: ['$liveTurn.runId', runId] }, '$$REMOVE', '$liveTurn'] },
+        ...(compaction ? { compaction: { $cond: [{ $gt: [compaction.through, { $ifNull: ['$compaction.through', 0] }] }, { $literal: compaction }, '$compaction'] } } : {}),
+        ...(session ? { machineSessions: { $mergeObjects: ['$machineSessions', { $literal: { [session.key]: session.id } }] } } : {}),
+      },
+    }], { returnDocument: 'after' });
+    return doc ? fromDoc<Conversation>(doc) : undefined;
+  }
+
+  async changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined> {
+    const doc = await this.conversations.findOneAndUpdate({ _id: id, ownerId }, fieldChanges(picks), { returnDocument: 'after' });
+    return doc ? fromDoc<Conversation>(doc) : undefined;
+  }
+
+  async addToConversation(ownerId: string, id: string, added: ConversationAdditions, at: string): Promise<Conversation | undefined> {
+    const each = Object.fromEntries(Object.entries(added).map(([field, values]) => [field, { $each: values }]));
+    const doc = await this.conversations.findOneAndUpdate({ _id: id, ownerId }, { $addToSet: each, $set: { updatedAt: at } } as never, { returnDocument: 'after' });
+    return doc ? fromDoc<Conversation>(doc) : undefined;
   }
 
   async deleteConversation(id: string): Promise<void> {
     await this.conversations.deleteOne({ _id: id });
+    await this.roomReads.deleteMany({ conversationId: id });
+  }
+
+  async markRoomRead(mark: RoomMark): Promise<RoomRead | undefined> {
+    const { personId, conversationId, through, at } = mark;
+    const before = await this.roomReads.findOneAndUpdate(
+      { _id: roomReadId(mark) },
+      { $max: { through }, $set: { seenAt: at }, $setOnInsert: { ownerId: personId, conversationId, firstAt: at } },
+      { upsert: true, returnDocument: 'before' },
+    );
+    return before ? fromDoc<RoomRead>(before) : undefined;
+  }
+
+  async getRoomReads(personId: string): Promise<RoomRead[]> {
+    return (await this.roomReads.find({ ownerId: personId }).toArray()).map((doc) => fromDoc<RoomRead>(doc));
   }
 
   async dropUnkeptAttachments(): Promise<number> {
@@ -515,6 +720,7 @@ export class MongoEngineStore implements EngineStore {
     const turns = runIds ? { turnId: { $in: [...runIds] } } : {};
     const moved = await Promise.all([
       this.db().collection('engineRunTraces').updateMany({ ownerId: from, ...runs }, { $set: { ownerId: to } }),
+      this.runCopies.updateMany({ ownerId: from, ...runs }, { $set: { ownerId: to } }),
       this.turnLogs.updateMany({ ownerId: from, ...turns }, { $set: { ownerId: to } }),
       this.runEffort.updateMany({ ownerId: from, ...runs }, { $set: { ownerId: to } }),
       this.runEndings.updateMany({ ownerId: from, ...runs }, { $set: { ownerId: to } }),
@@ -580,16 +786,16 @@ export class MongoEngineStore implements EngineStore {
     return { ...(rest as Omit<ExtensionSettings, 'ownerId'>), ownerId: String(_id) };
   }
 
-  async getAuthoredExtensions(ownerId: string): Promise<AuthoredExtension[]> {
-    const docs = await this.authoredExtensions.find({ ownerId }).toArray();
+  async getAuthoredExtensions(ownerId: string, tx?: Tx): Promise<AuthoredExtension[]> {
+    const docs = await this.authoredExtensions.find({ ownerId }, sessionOf(tx)).toArray();
     return docs.map((doc) => {
       const { _id, ...rest } = doc as Record<string, unknown>;
       return rest as unknown as AuthoredExtension;
     });
   }
 
-  async saveAuthoredExtension(extension: AuthoredExtension): Promise<void> {
-    await this.authoredExtensions.replaceOne({ _id: `${extension.ownerId}:${extension.id}` as never }, extension, { upsert: true });
+  async saveAuthoredExtension(extension: AuthoredExtension, tx?: Tx): Promise<void> {
+    await this.authoredExtensions.replaceOne({ _id: `${extension.ownerId}:${extension.id}` as never }, extension, { upsert: true, ...sessionOf(tx) });
   }
 
   async deleteAuthoredExtension(ownerId: string, id: string): Promise<void> {
@@ -624,28 +830,39 @@ export class MongoEngineStore implements EngineStore {
     return moved.matchedCount === 1;
   }
 
-  async getProcedure(ownerId: string, id: string): Promise<ProcedureSource | undefined> {
-    const doc = await this.procedures.findOne({ _id: procedureKey(ownerId, id) });
+  async getProcedure(ownerId: string, id: string, tx?: Tx): Promise<ProcedureSource | undefined> {
+    const doc = await this.procedures.findOne({ _id: procedureKey(ownerId, id) }, sessionOf(tx));
     if (!doc) return undefined;
     const { _id, ...rest } = doc;
     return rest as unknown as ProcedureSource;
   }
 
-  async getProcedures(ownerId?: string): Promise<ProcedureSource[]> {
+  async getProcedures(ownerId?: string, tx?: Tx): Promise<ProcedureSource[]> {
     const filter = ownerId === undefined ? {} : { $or: [{ ownerId }, { ownerId: { $exists: false } }] };
-    const docs = await this.procedures.find(filter).toArray();
+    const docs = await this.procedures.find(filter, sessionOf(tx)).toArray();
     return docs.map((doc) => {
       const { _id, ...rest } = doc;
       return rest as unknown as ProcedureSource;
     });
   }
 
-  async saveProcedure(source: ProcedureSource): Promise<void> {
+  async saveProcedure(source: ProcedureSource, tx?: Tx): Promise<void> {
     await this.procedures.replaceOne(
       { _id: procedureKey(source.ownerId, source.id) },
       { ...source },
-      { upsert: true },
+      { upsert: true, ...sessionOf(tx) },
     );
+  }
+
+  async saveCopyOfRun(copy: CopyOfRun): Promise<void> {
+    await this.runCopies.replaceOne({ _id: copy.runId }, { ...copy }, { upsert: true });
+  }
+
+  async getCopyOfRun(ownerId: string, runId: string): Promise<CopyOfRun | undefined> {
+    const doc = await this.runCopies.findOne({ _id: runId, ownerId });
+    if (!doc) return undefined;
+    const { _id, ...rest } = doc;
+    return rest as unknown as CopyOfRun;
   }
 
   async saveRunTraces(traces: StoredNodeTrace[]): Promise<void> {
@@ -717,13 +934,13 @@ export class MongoEngineStore implements EngineStore {
     return docs.map(({ _id, ...rest }) => rest as unknown as StoredNodeTrace);
   }
 
-  async deleteProcedure(ownerId: string | undefined, id: string): Promise<void> {
-    await this.procedures.deleteOne({ _id: procedureKey(ownerId, id) });
+  async deleteProcedure(ownerId: string | undefined, id: string, tx?: Tx): Promise<void> {
+    await this.procedures.deleteOne({ _id: procedureKey(ownerId, id) }, sessionOf(tx));
   }
 
-  async getEnginePersonas(ownerId?: string): Promise<EnginePersona[]> {
+  async getEnginePersonas(ownerId?: string, tx?: Tx): Promise<EnginePersona[]> {
     const filter = ownerId === undefined ? {} : { $or: [{ ownerId }, { ownerId: { $exists: false } }] };
-    const docs = await this.enginePersonas.find(filter).toArray();
+    const docs = await this.enginePersonas.find(filter, sessionOf(tx)).toArray();
     return docs.map((doc) => {
       const { _id, ...rest } = doc;
       return rest as unknown as EnginePersona;
@@ -751,16 +968,16 @@ export class MongoEngineStore implements EngineStore {
     await this.engineTools.deleteOne({ _id: `${ownerId ?? 'builtin'}:${name}` });
   }
 
-  async saveEnginePersona(persona: EnginePersona): Promise<void> {
+  async saveEnginePersona(persona: EnginePersona, tx?: Tx): Promise<void> {
     await this.enginePersonas.replaceOne(
       { _id: `${persona.ownerId ?? 'builtin'}:${persona.slug}` },
       { ...persona },
-      { upsert: true },
+      { upsert: true, ...sessionOf(tx) },
     );
   }
 
-  async deleteEnginePersona(ownerId: string | undefined, slug: string): Promise<void> {
-    await this.enginePersonas.deleteOne({ _id: `${ownerId ?? 'builtin'}:${slug}` });
+  async deleteEnginePersona(ownerId: string | undefined, slug: string, tx?: Tx): Promise<void> {
+    await this.enginePersonas.deleteOne({ _id: `${ownerId ?? 'builtin'}:${slug}` }, sessionOf(tx));
   }
 
   async getPublishedWorkspace(ownerId: string, treeId: string): Promise<PublishedWorkspace | undefined> {
@@ -809,21 +1026,21 @@ export class MongoEngineStore implements EngineStore {
     await this.workspaceDependencies.deleteOne({ _id: `${ownerId}:${name}` });
   }
 
-  async getToolGrants(ownerId: string): Promise<ToolGrant[]> {
-    const docs = await this.toolGrants.find({ ownerId }).sort({ grantedAt: 1, _id: 1 }).toArray();
+  async getToolGrants(ownerId: string, tx?: Tx): Promise<ToolGrant[]> {
+    const docs = await this.toolGrants.find({ ownerId }, sessionOf(tx)).sort({ grantedAt: 1, _id: 1 }).toArray();
     return docs.map(({ _id, ...rest }) => rest as unknown as ToolGrant);
   }
 
-  async saveToolGrant(grant: ToolGrant & { ownerId: string }): Promise<void> {
-    await this.toolGrants.replaceOne({ _id: toolGrantKey(grant.ownerId, grant.agent, grant.tool, grant.kind) }, { ...grant }, { upsert: true });
+  async saveToolGrant(grant: ToolGrant & { ownerId: string }, tx?: Tx): Promise<void> {
+    await this.toolGrants.replaceOne({ _id: toolGrantKey(grant.ownerId, grant.agent, grant.tool, grant.kind) }, { ...grant }, { upsert: true, ...sessionOf(tx) });
   }
 
-  async deleteToolGrant(ownerId: string, agent: string, tool: string, kind?: GrantKind | undefined): Promise<void> {
-    await this.toolGrants.deleteOne({ _id: toolGrantKey(ownerId, agent, tool, kind) });
+  async deleteToolGrant(ownerId: string, agent: string, tool: string, kind?: GrantKind | undefined, tx?: Tx): Promise<void> {
+    await this.toolGrants.deleteOne({ _id: toolGrantKey(ownerId, agent, tool, kind) }, sessionOf(tx));
   }
 
-  async deleteToolGrantsFor(ownerId: string | undefined, of: { agent?: string; tool?: string; kind?: GrantKind | undefined }): Promise<number> {
+  async deleteToolGrantsFor(ownerId: string | undefined, of: { agent?: string; tool?: string; kind?: GrantKind | undefined }, tx?: Tx): Promise<number> {
     const filter = { ...(ownerId === undefined ? {} : { ownerId }), ...(of.agent ? { agent: of.agent } : {}), ...(of.tool ? { tool: of.tool } : {}), ...kindFilter(of.kind) };
-    return (await this.toolGrants.deleteMany(filter)).deletedCount;
+    return (await this.toolGrants.deleteMany(filter, sessionOf(tx))).deletedCount;
   }
 }

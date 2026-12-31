@@ -106,7 +106,3 @@ export function onVersion<T extends Pick<Procedure, 'nodes' | 'groups'>>(procedu
     groups: procedure.groups.map((group) => ({ ...group, nodes: group.nodes.map(bump) })),
   };
 }
-
-export function referencedPublished(procedure: Pick<Procedure, 'nodes' | 'groups'>): string[] {
-  return [...new Set(nodesOf(procedure).filter((node) => node.kind === 'group' && node.group && parsePublishedId(node.group)).map((node) => node.group!))];
-}

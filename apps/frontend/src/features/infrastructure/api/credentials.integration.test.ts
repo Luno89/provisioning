@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Router } from 'express'
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type LlmProviderStatus, deleteCredentials, deleteLlmCredentials, getCredentials, listDnsProviders, listLlmProviders, listProviders, runBackup, saveCredentials, saveLlmCredentials, validateCredentials } from './credentials'
+import { api } from '../../../api/client'
+import { type LlmProviderStatus, deleteCredentials, deleteLlmCredentials, driveConnectUrl, getCredentials, getDriveStatus, listDnsProviders, listLlmProviders, listProviders, runBackup, saveCredentials, saveLlmCredentials, validateCredentials } from './credentials'
 import type { DnsProviderInfo, ProviderStatus } from '../types/credentials'
 import { startBackend } from '../../../test/backend/site'
 import { DATA_KEY } from '../../../test/backend/machines'
@@ -34,7 +35,7 @@ await backend.signIn()
 expectTypeOf<Wire<BackendProviderStatus>>().toExtend<ProviderStatus>()
 expectTypeOf<Wire<ReturnType<typeof describeProvider>>>().toExtend<DnsProviderInfo>()
 
-describe('Cloud providers, as its page asks for them', () => {
+describe('the cloud keys under Settings › Connections, as the page asks for them', () => {
   it('lists every provider with whether it is set up, and no cloud a cluster was once made on', async () => {
     const providers = await listProviders()
     expect(providers).toEqual(arrayWith([
@@ -58,6 +59,20 @@ describe('Cloud providers, as its page asks for them', () => {
     expect(await getCredentials('huggingface')).toBeNull()
   })
 
+  it('says whose Google Drive the backups go to once one is connected, and nobody\'s before', async () => {
+    expect(await getDriveStatus()).toEqual({})
+    await saveCredentials('googledrive', { refreshToken: 'a-refresh-token', email: 'bo@example.com' })
+    expect(await getDriveStatus()).toMatchObject({ email: 'bo@example.com' })
+    await deleteCredentials('googledrive')
+    expect(await getDriveStatus()).toEqual({})
+  })
+
+  it('sends a person who connects Google Drive back to their files settings, saying why, where the server has no Google sign-in', async () => {
+    const answered = await api.get<unknown>(new URL(driveConnectUrl(), backend.origin).href, { validateStatus: () => true })
+    const landed = new URL((answered.request as XMLHttpRequest).responseURL)
+    expect(landed.href).toBe(`${backend.origin}/?driveError=missing_client_id#/settings/files`)
+  })
+
   it('refuses a provider Koala does not know, saying which', async () => {
     await expect(getCredentials('nowhere')).rejects.toMatchObject({ response: { status: 400, data: { error: 'Invalid provider: nowhere' } } })
     await expect(validateCredentials('nowhere')).rejects.toMatchObject({ response: { status: 400, data: { error: 'Invalid provider: nowhere' } } })
@@ -70,7 +85,7 @@ describe('Cloud providers, as its page asks for them', () => {
   })
 })
 
-describe('model gateways, as Studio → Models asks for them', () => {
+describe('model gateways, as Settings → Connections asks for them', () => {
   it('lists each gateway with how many of the person\'s models it serves', async () => {
     const gateways = await listLlmProviders()
     expect(gateways).toEqual(arrayWith([objectWith({ provider: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelCount: 0, hasKey: false })]))

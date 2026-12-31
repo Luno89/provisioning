@@ -14,11 +14,12 @@ import { StoredFilePreview } from '../../../files'
 import { panel, resizeHandle } from '../Workspace/shared.js'
 import { useResizableWidth } from '../Workspace/useResizableWidth.js'
 import { useProjectWork } from '../../hooks/useProjectWork'
-import { useRouteSync } from '../../hooks/useRouteSync'
+import { holdsFiles } from '../../shared'
+import { canOn } from '../../../platform'
+import { MockupsMade } from '../Designs/MockupsMade'
 
 export default function ProjectFiles({ treeId, projectId }: { treeId?: string | undefined; projectId?: string | undefined }) {
   const { project, reading, unread } = useProjectWork({ treeId, projectId })
-  useRouteSync(treeId ? { kind: 'tree', treeId, page: 'files' } : projectId ? { kind: 'project', projectId, page: 'files' } : undefined)
   const {
     openFiles, activePath, setActivePath, active,
     loadingPath, savingPath, conflictPath,
@@ -48,12 +49,17 @@ export default function ProjectFiles({ treeId, projectId }: { treeId?: string | 
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-2 min-h-0 space-y-3">
-              <RepositoryFiles projectId={project.id}>
-                {(onDropFiles) => <FileTree projectId={project.id} activePath={activePath} onOpen={(path) => { setStoredOpen(undefined); void openFile(path) }} onDropFiles={onDropFiles} />}
-              </RepositoryFiles>
+              {holdsFiles(project) ? (
+                <RepositoryFiles projectId={project.id}>
+                  {(onDropFiles) => <FileTree projectId={project.id} activePath={activePath} onOpen={(path) => { setStoredOpen(undefined); void openFile(path) }} onDropFiles={onDropFiles} />}
+                </RepositoryFiles>
+              ) : (
+                <p className="px-1 text-[12px] text-slate-400" data-testid="no-repository">This project has no repository. The files people add to it are listed below.</p>
+              )}
               <div className="border-t border-[var(--bark-700)] pt-2">
                 <ProjectStoredFiles projectId={project.id} onOpen={setStoredOpen} />
               </div>
+              <MockupsMade projectId={project.id} approves={canOn(project, 'approve-designs')} edits={canOn(project, 'message')} />
             </div>
           </div>
           <div role="separator" aria-orientation="vertical" aria-label="Resize file panel" onMouseDown={explorer.startResize(1)} onDoubleClick={explorer.toggleCollapse} title="Drag to resize, double-click to collapse" className={resizeHandle} />

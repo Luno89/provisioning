@@ -100,6 +100,38 @@ describe('making a tree', () => {
     expect(await db.projects.getTrees()).toEqual([]);
     expect(changed).toEqual([]);
   });
+
+  it('starts it as a project when asked to, and only then', async () => {
+    const { home, routes } = await setUp();
+    await routes.post('/', { name: 'Survey', type: 'research-paper', asProject: true });
+    await routes.post('/', { name: 'Alone', type: 'research-paper' });
+    expect(plain(await routes.post('/', { name: 'Wrong', type: 'research-paper', asProject: 'yes' }))).toEqual({ status: 400, body: { error: 'asProject is true, false or left out' } });
+    expect(home.home.mock.calls.map(([made, options]) => [made.name, options])).toEqual([['Survey', { project: true }], ['Alone', undefined]]);
+  });
+});
+
+describe('making a plan that has no project into one', () => {
+  it('gives the caller\'s plan its project, answers the plan with it and tells the owner\'s browsers', async () => {
+    const { db, home, changed, routes } = await setUp();
+    await db.projects.saveTree(tree({ id: 'paper', name: 'Survey', type: 'research-paper' }));
+    home.home.mockImplementation(async (made) => ({ ...made, projectIds: ['project-paper'] }));
+    expect(plain(await routes.post('/paper/project', {}))).toMatchObject({ status: 200, body: { id: 'paper', projectIds: ['project-paper'] } });
+    expect(home.home).toHaveBeenCalledWith(matches<Tree>((made) => made.id === 'paper'), { project: true });
+    expect(changed).toEqual([TEST_USER.id]);
+  });
+
+  it('refuses a plan that is not the caller\'s, one that is a project already, and says why when the project could not be made', async () => {
+    const { db, home, changed, routes } = await setUp();
+    await db.projects.saveTree(tree({ id: 'theirs', ownerId: 'someone-else', type: 'research-paper' }));
+    await db.projects.saveTree(tree({ id: 'shop', name: 'Shop', projectIds: ['p1'] }));
+    await db.projects.saveTree(tree({ id: 'paper', name: 'Survey', type: 'research-paper' }));
+    expect(plain(await routes.post('/theirs/project', {}))).toEqual({ status: 404, body: { error: 'Tree not found' } });
+    expect(plain(await routes.post('/shop/project', {}))).toEqual({ status: 409, body: { error: 'Shop is already a project.' } });
+    expect(home.home).not.toHaveBeenCalled();
+    home.home.mockRejectedValue(new Error('You already have 50 projects (limit 50).'));
+    expect(plain(await routes.post('/paper/project', {}))).toEqual({ status: 502, body: { error: 'Survey could not be made a project: You already have 50 projects (limit 50).' } });
+    expect(changed).toEqual([]);
+  });
 });
 
 describe('running a tree', () => {
@@ -158,6 +190,16 @@ describe('ordering a tree\'s features', () => {
     order.orderFeatures.mockResolvedValueOnce({ ok: false, status: 400, error: 'bx is not among the features here' });
     expect(plain(await routes.put('/t1/order', { branchIds: ['bx'] }))).toEqual({ status: 400, body: { error: 'bx is not among the features here' } });
   });
+
+  it('tells every open page of a new order, and of a refused one nothing', async () => {
+    const { order, changed, routes } = await setUp();
+    order.orderFeatures.mockResolvedValueOnce({ ok: false, status: 400, error: 'no' });
+    await routes.put('/t1/order', { branchIds: ['bx'] });
+    expect(changed).toEqual([]);
+    order.orderFeatures.mockResolvedValueOnce({ ok: true, value: { ordered: 2 } });
+    await routes.put('/t1/order', { branchIds: ['b2', 'b1'] });
+    expect(changed).toEqual([TEST_USER.id]);
+  });
 });
 
 describe('a tree\'s workspace', () => {
@@ -191,14 +233,14 @@ describe('a tree\'s workspace file', () => {
     expect(plain(await routes.get('/t9/workspace-file'))).toEqual({ status: 404, body: { error: 'Tree not found' } });
   });
 
-  it('is saved with the words said, or edited in the Studio when none were', async () => {
+  it('is saved with the words said, or edited in the project\'s Settings when none were', async () => {
     const { workspaceFile, routes } = await setUp();
     workspaceFile.save.mockResolvedValue({ ok: true, view, committed: true, build: { started: true, runId: 'workspace-build-t1-abc' } });
     const answer = await routes.put('/t1/workspace-file', { file: { packages: { pip: ['cowsay'] } }, said: '  added cowsay ' });
     expect(plain(answer)).toEqual({ status: 200, body: { ...view, committed: true, build: { started: true, runId: 'workspace-build-t1-abc' } } });
     expect(workspaceFile.save).toHaveBeenLastCalledWith(TEST_USER.id, 't1', { packages: { pip: ['cowsay'] } }, 'added cowsay');
     await routes.put('/t1/workspace-file', { file: {}, said: 5 });
-    expect(workspaceFile.save).toHaveBeenLastCalledWith(TEST_USER.id, 't1', {}, 'edited in the Studio');
+    expect(workspaceFile.save).toHaveBeenLastCalledWith(TEST_USER.id, 't1', {}, 'edited in the project\'s Settings');
   });
 
   it('leaves the build out of the answer when none started, and passes a refusal on with its words', async () => {

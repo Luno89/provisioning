@@ -89,12 +89,12 @@ export default function CloudAccounts() {
 
   return (
     <section>
-      <header className="mb-10">
-        <h2 className="text-3xl font-bold flex items-center gap-3">
-          <Key className="text-blue-500" size={28} />
-          Cloud providers
-        </h2>
-        <p className="text-slate-400 mt-2">
+      <header className="mb-4">
+        <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <Key size={12} />
+          Downloads, servers and domains
+        </h3>
+        <p className="mt-1 text-xs text-slate-400">
           The keys Koala uses for the services it works with: model downloads, buying root's server and your domains' DNS.
         </p>
       </header>

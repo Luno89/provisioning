@@ -91,9 +91,9 @@ describe('the pins file', () => {
     expect(installed).toEqual([`node_modules/mongodb@${pinned?.version}`]);
   });
 
-  it('runs Odoo and Odoo projects only on images pinned by digest, Odoo\'s own named once, in its construct', () => {
+  it('runs Odoo and Odoo projects only on images pinned by digest, Odoo\'s own named once, for its construct and its sign-in', () => {
     const imageRefs = (file: string): string[] => [...read(file).matchAll(/\b(?:docker\.io\/)?(?:library\/)?(?:odoo|postgres):[0-9{][^\s"'`)]*/g)].map((match) => match[0]);
-    const odooFiles = ['packages/cdktf-infra/constructs/odoo-native.ts', 'apps/backend/src/releases/lib/odoo-chart-template.ts', 'apps/backend/src/projects/lib/project-templates.ts'];
+    const odooFiles = ['packages/cdktf-infra/constructs/odoo-native.ts', 'packages/cdktf-infra/lib/odoo-database.ts','apps/backend/src/releases/lib/odoo-chart-template.ts', 'apps/backend/src/projects/lib/project-templates.ts'];
     for (const file of odooFiles) {
       const refs = imageRefs(file);
       expect(refs.length, file).toBeGreaterThan(0);
@@ -101,7 +101,7 @@ describe('the pins file', () => {
     }
     expect(read('apps/backend/src/infrastructure/lib/app-spec.ts')).not.toMatch(/library\/odoo|bitnamilegacy\/odoo/);
     expect(read('apps/backend/src/activities/DeployAppActivity.ts')).not.toMatch(/odoo: \{ repo:/);
-    expect(read('apps/frontend/src/features/infrastructure/lib/wizard-defaults.ts')).not.toMatch(/library\/odoo/);
+    expect(read('apps/frontend/src/features/apps/lib/wizard-defaults.ts')).not.toMatch(/library\/odoo/);
     expect(pins.unpinned.map((entry) => entry.name)).not.toContain('library/odoo');
   });
 

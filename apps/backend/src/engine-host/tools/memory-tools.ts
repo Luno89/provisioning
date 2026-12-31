@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
-import { refuse, textArgument, type ToolHandler, type ToolOutcome } from '@koala/engine-core';
-import { createMemoryWriter, currentMemory, recalledInOrder, sameMemoryText, type MemoryWriterStore } from '../../memory/index.js';
+import { refuse, textArgument, type ToolCallerContext, type ToolHandler, type ToolOutcome } from '@koala/engine-core';
+import { createMemoryWriter, currentMemory, keptFrom, recalledInOrder, sameMemoryText, type GrantKeeping, type KeptFrom, type MemoryWriterStore, type TalkHeard } from '../../memory/index.js';
 import type { MemoryItem, MemorySources } from '../drivers/memory-store.js';
 import { unqualify } from '../../engine/lib/mcp-tools.js';
 import { noteSubject } from '../../engine/lib/tool-notes.js';
@@ -13,6 +13,8 @@ export interface KnownTools {
 export type MemoryToolStore = MemoryWriterStore & {
   search(ownerId: string, query: string, limit: number): Promise<string[]>;
   markedProjects(ownerId: string): Promise<readonly string[]>;
+  grant(id: string): Promise<GrantKeeping | undefined>;
+  conversation(ownerId: string, id: string): Promise<TalkHeard | undefined>;
 };
 
 const text = textArgument;
@@ -53,6 +55,15 @@ export function createMemoryTools(options: { store: MemoryToolStore; agents?: ((
   const newId = options.newId ?? uuidv4;
   const { store } = options;
   const writer = createMemoryWriter({ store, now, newId });
+
+  const cameFrom = async (caller: ToolCallerContext, given: unknown): Promise<KeptFrom> => {
+    const grant = caller.grantId ? await store.grant(caller.grantId) : undefined;
+    const conversation = grant?.remembers ? await store.conversation(grant.ownerId, grant.remembers.conversationId) : undefined;
+    if (given === undefined) return keptFrom(grant, conversation, undefined, now());
+    const messages = Array.isArray(given) ? given.map(Number) : [];
+    if (!messages.length || !messages.every(Number.isInteger)) return { refused: 'messages is a list of message numbers, like [3, 5]; nothing was saved' };
+    return keptFrom(grant, conversation, messages, now());
+  };
 
   const onTrial = async (runId: string | undefined, fields: Pick<MemoryItem, 'ownerId' | 'category' | 'title' | 'text'> & Partial<Pick<MemoryItem, 'agent' | 'model' | 'tool' | 'server' | 'why'>>): Promise<MemoryItem> => {
     const at = now();
@@ -96,7 +107,10 @@ export function createMemoryTools(options: { store: MemoryToolStore; agents?: ((
       if (!body) return refuse('give the text to remember');
       const forModel = await modelOf(ownerId, parsed);
       if ('refused' in forModel) return refuse(forModel.refused);
-      const provenance = await provenanceOf(caller.runId);
+      const from = await cameFrom(caller, parsed.messages);
+      if ('refused' in from) return refuse(from.refused);
+      const ran = await provenanceOf(caller.runId);
+      const provenance = from.talk ? { ...ran, talk: from.talk } : ran;
       const outcome = await writer.save({
         ownerId,
         projectId: caller.projectId,

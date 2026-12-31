@@ -1,4 +1,5 @@
-import { grantable, GRANTABLE_PROJECT_ACTIONS, narrows, projectResource, sharedActions, type ProjectRole, type ProjectShare } from '../../platform/lib/permissions.js';
+import type { ProjectVisit } from './visits.js';
+import { grantable,GRANTABLE_PROJECT_ACTIONS, narrows, projectResource, sharedActions, type ProjectRole, type ProjectShare } from '../../platform/lib/permissions.js';
 
 export interface RoleHolder {
   email: string;
@@ -74,6 +75,44 @@ export function movedBy(projectId: string, before: readonly ProjectRole[], after
     if (narrows(had, has) || narrows(has, had)) changed.push(person.personId);
   }
   return { narrowed, changed };
+}
+
+export interface PersonPresence {
+  here?: true | undefined;
+  lastHereAt?: string | undefined;
+}
+
+export interface ProjectMembers {
+  owner: { personId: string; email: string } & PersonPresence;
+  members: ({ personId: string; email: string; joinedAt: string; role?: string | undefined } & PersonPresence)[];
+}
+
+export interface Attendance {
+  here: ReadonlySet<string>;
+  visits: readonly Pick<ProjectVisit, 'ownerId' | 'lastAt'>[];
+}
+
+export function membersView(owner: { personId: string; email: string }, roles: readonly ProjectRole[], people: readonly (Holder & { joinedAt: string })[], { here, visits }: Attendance): ProjectMembers {
+  const presenceOf = (personId: string): PersonPresence => {
+    if (here.has(personId)) return { here: true };
+    const visit = visits.find((held) => held.ownerId === personId);
+    return visit ? { lastHereAt: visit.lastAt } : {};
+  };
+  return {
+    owner: { ...owner, ...presenceOf(owner.personId) },
+    members: people.map((person) => {
+      const role = person.as === undefined ? roles.find((held) => held.default) : roles.find((held) => held.id === person.as);
+      return { personId: person.personId, email: person.email, joinedAt: person.joinedAt, ...(role ? { role: role.name } : {}), ...presenceOf(person.personId) };
+    }),
+  };
+}
+
+export function invitedRoleProblem(before: readonly ProjectRole[], after: readonly ProjectRole[], invites: readonly RoleHolder[]): string | undefined {
+  for (const role of removedRoles(before, after)) {
+    const invited = invites.filter((invite) => invite.as === role.id).map((invite) => invite.email);
+    if (invited.length) return `${listed(invited)} ${invited.length === 1 ? 'is' : 'are'} invited as ${role.name}; withdraw the invite before removing it.`;
+  }
+  return undefined;
 }
 
 export function heldRoleProblem(before: readonly ProjectRole[], after: readonly ProjectRole[], people: readonly RoleHolder[]): string | undefined {

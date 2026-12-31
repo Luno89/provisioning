@@ -71,6 +71,19 @@ describe('People, in a project\'s settings', () => {
     expect(await screen.findByText('dee@example.com')).toBeDefined()
   })
 
+  it('invites with the role the owner picks, and shows the role a waiting invite carries', async () => {
+    answering(people({ invites: [{ id: 'i1', email: 'cy@example.com', createdAt: 't', expiresAt: '2026-12-25T11:00:00.000Z', as: 'builder' }] }))
+    vi.mocked(api.post).mockResolvedValue({ data: { invite: { id: 'i3', email: 'eve@example.com', createdAt: 't', expiresAt: '2026-12-25T11:00:00.000Z', as: 'builder' }, link: 'l', emailed: true } })
+    renderPeople()
+    expect((await screen.findByText('cy@example.com')).closest('li')?.textContent).toMatch(/as Builder/)
+    const role = await screen.findByLabelText('Role to invite with')
+    expect((role as HTMLSelectElement).value).toBe('collaborator')
+    fireEvent.change(screen.getByLabelText('Email address to invite'), { target: { value: 'eve@example.com' } })
+    fireEvent.change(role, { target: { value: 'builder' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    await waitFor(() => expect(vi.mocked(api.post)).toHaveBeenCalledWith('/projects/p1/people', { email: 'eve@example.com', as: 'builder' }))
+  })
+
   it('says what root refused, and that root cannot be reached, in root\'s own words', async () => {
     answering(people())
     vi.mocked(api.post).mockRejectedValueOnce(refusing(429, 'You have invited as many people as you may for now'))

@@ -152,7 +152,7 @@ describe('the machine agent\'s own program, on a throwaway home and machine', ()
     });
     koala.io.of('/agent').on('connection', (socket) => {
       heard.koalaToken = (socket.handshake.auth as { token?: string }).token;
-      socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {} }));
+      socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {}, hiddenFolders: [] }));
       socket.on('agents:found', (found: unknown) => { heard.agents = found; });
       socket.on('machine:cluster', (cluster: unknown) => { heard.cluster = cluster; });
       socket.on('machine:payloads', (_payload: unknown, ack: (answer: unknown) => void) => {
@@ -221,7 +221,7 @@ describe('Koala placed on this machine by root, as the agent\'s own program take
     while (!reports.some((report) => report.progress.state === 'failed') && child.exitCode === null) await new Promise((done) => setTimeout(done, 100));
     expect(reports, here.said.join('')).toEqual([
       { progress: { stage: 'cluster', title: 'Starting this machine\'s cluster', state: 'started' }, auth: 'Bearer token-for-program-desk' },
-      { progress: { stage: 'cluster', title: 'Starting this machine\'s cluster', state: 'failed', why: 'k3s is not installed on this machine; run the command from My Machines again to install it' }, auth: 'Bearer token-for-program-desk' },
+      { progress: { stage: 'cluster', title: 'Starting this machine\'s cluster', state: 'failed', why: 'k3s is not installed on this machine; run the command from Machines again to install it' }, auth: 'Bearer token-for-program-desk' },
     ]);
     const ended = exited(child);
     toRoot[0]!.emit('machine:removed');

@@ -61,5 +61,6 @@ async function synced(given: SyncConfigArgs) {
       }
       return result;
     },
+    { signInOnly: args.signInOnly },
   );
 }

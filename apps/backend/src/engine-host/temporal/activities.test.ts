@@ -2,13 +2,16 @@ import { anyOf, matching, objectWith } from '../../platform/lib/test-matchers.js
 import { describe, it, expect, vi } from 'vitest';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { attemptOver } from '@koala/engine-core';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
+import { HANDOVER_TOOL } from '../../engine/lib/run-grants.js';
 import { stepImplementation } from '@koala/agent-engine/procedure';
 import { CANCEL_POLL_MS, createEngineActivities, createNodeRunner, createStreamActivities, NODE_HEARTBEAT_MS, type EngineServices } from './activities.js';
 import type { Task } from '../tools/tasks.js';
 import { createEventBus, type EngineEvent } from '@koala/agent-engine';
 import { createAgentRegistry } from '../registries/registry.js';
 import type { RunTicket, ToolCallArgs, ToolCallOutcome } from './contracts.js';
-import { grantHeld, grantsHeldInMemory } from '../../engine/testing/run-grants.js';
+import { copiesIn, grantHeld, grantsHeldInMemory } from '../../engine/testing/run-grants.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 
 const runsUntilStopped = (saw: (signal: AbortSignal) => void) => vi.fn(async (_args: unknown, _attempt: unknown, signal?: AbortSignal) => {
@@ -82,6 +85,7 @@ function services(over: Partial<EngineServices> = {}): { services: EngineService
       tools: { run: vi.fn(async () => ({ ok: true, digest: 'tool digest', content: 'tool content' })), check: vi.fn(async () => undefined), shown: vi.fn(async (_args: ToolCallArgs, outcome: ToolCallOutcome) => outcome) },
       merges: { run: vi.fn(async () => ({ merged: 2 })) },
       grants: grantsHeldInMemory(),
+      copies: copiesIn(memoryDatabase().engine),
       bus,
       ...over,
     },
@@ -300,6 +304,17 @@ describe('the remaining engine activities', () => {
     expect(changes).toEqual([change]);
     await expect(createStreamActivities(svc).AccountDeletionChangedActivity(change)).rejects.toMatchObject({ nonRetryable: true });
   });
+
+  it('asks the bench of the person whose idle countdown ran out and answers what it did, and answers that nothing was done where there is no bench', async () => {
+    const { services: svc } = services();
+    const asked: string[] = [];
+    const withBench = createStreamActivities({ ...svc, benchIdle: async (ownerId) => { asked.push(ownerId); return asked.length === 1 ? 'busy' : 'started'; } });
+
+    expect(await withBench.EngineBenchIdleActivity({ ownerId: 'user-1' })).toBe('busy');
+    expect(await withBench.EngineBenchIdleActivity({ ownerId: 'user-2' })).toBe('started');
+    expect(asked).toEqual(['user-1', 'user-2']);
+    expect(await createStreamActivities(svc).EngineBenchIdleActivity({ ownerId: 'user-1' })).toBe('nothing');
+  });
 });
 
 const nodeHandedBack = async (reason: 'WORKER_SHUTDOWN' | 'NOT_FOUND'): Promise<void> => {
@@ -404,12 +419,15 @@ describe('the run a tree is grown by', () => {
   }).services;
 
   it('starts the agent the tree\'s type names, on that agent\'s procedure, keyed to the tree', async () => {
-    const activities = createEngineActivities(grove([{ id: 'research-paper', label: 'Paper', summary: 's', agent: 'grove-paper' }]));
+    const copies = copiesIn(memoryDatabase().engine);
+    const activities = createEngineActivities(grove([{ id: 'research-paper', label: 'Paper', summary: 's', agent: 'grove-paper' }], { grantFor, neverStarted, copies }));
 
     const input = await activities.GroveRunInputActivity({ treeId: 'tree-1', ownerId: 'user-1' });
+    expect(await copies.procedureOfRun('user-1', input.ticket.runId)).toEqual(input.procedure);
 
     expect(input.ticket).toMatchObject({ runId: matching(/^grove-run-tree-1~[0-9a-z]+$/), agentSlug: 'grove-paper', ownerId: 'user-1' });
     expect(input.procedure.id).toBe('grove-paper-run');
+    expect(input.contentNames).toEqual({ procedure: matching(/^[0-9a-f]{64}$/), agent: matching(/^[0-9a-f]{64}$/) });
     expect(input.inputs).toMatchObject({ treeId: 'tree-1' });
     expect(await grants.grant(input.ticket.grantId)).toMatchObject({ runId: input.ticket.runId, personId: 'user-1', startedBy: 'person', state: 'live' });
   });
@@ -480,6 +498,51 @@ describe('publishing a run\'s events', () => {
     await createEngineActivities(svc).EnginePublishActivity({ ownerId: 'user-1', events: [event] });
 
     expect(events).toEqual([{ ...event, ownerId: 'user-1' }]);
+  });
+});
+
+describe('asking a run whose access was revoked for a handover note', () => {
+  const network = interceptHttp();
+  const answering = (...deltas: object[]) => {
+    const asked: string[] = [];
+    network.use(http.post('https://models.test/v1/chat/completions', async ({ request }) => {
+      asked.push(await request.text());
+      return new HttpResponse([...deltas.map((delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n`), 'data: [DONE]\n'].join('\n'), { headers: { 'content-type': 'text/event-stream' } });
+    }));
+    return asked;
+  };
+  const leaving = (note: string) => ({ tool_calls: [{ index: 0, id: 'c1', function: { name: HANDOVER_TOOL, arguments: JSON.stringify({ note }) } }] });
+  const handover = async (over: Partial<EngineServices> = {}, run: Partial<RunTicket> = {}) => {
+    const { services: svc } = services(over);
+    const left = await createEngineActivities(svc).EngineHandoverActivity({ ticket: ticket(run), ask: 'Fix the form', because: 'project-removed', steps: [{ name: 'read_file', ok: true, digest: 'form.xml' }] } as never);
+    return { left, svc };
+  };
+
+  it('keeps the note the model leaves, as the agent the run was, with its own model and copy', async () => {
+    const asked = answering(leaving('  The form is half done.  '));
+    const run = vi.fn(async () => ({ ok: true, digest: 'kept', content: 'kept', artifacts: [{ kind: 'file' as const, path: '/work/handover.md' }] }));
+    const { left, svc } = await handover({ tools: { run, check: vi.fn(async () => undefined), shown: vi.fn() } as never }, { copy: 'c'.repeat(64), modelId: 'models/one' });
+    expect(left).toEqual({ note: 'The form is half done.', path: '/work/handover.md' });
+    expect(asked[0]).toContain('Fix the form');
+    expect(asked[0]).toContain('read_file: form.xml');
+    expect(svc.endpoints.forAgent).toHaveBeenCalledWith({ ownerId: 'user-1', agentSlug: 'koala', modelId: 'models/one', copy: 'c'.repeat(64) });
+    expect(run).toHaveBeenCalledWith(objectWith({ name: HANDOVER_TOOL, granted: [HANDOVER_TOOL], arguments: JSON.stringify({ note: 'The form is half done.', because: 'project-removed' }) }));
+  });
+
+  it('takes what the model wrote as the note when it did not use the tool, and says when it wrote nothing', async () => {
+    answering({ content: 'Still to do: the list.' });
+    expect((await handover()).left).toEqual({ note: 'Still to do: the list.' });
+    answering({ content: '   ' });
+    const { left, svc } = await handover();
+    expect(left).toEqual({ failed: 'its model answered without a note' });
+    expect(svc.tools.run).not.toHaveBeenCalled();
+  });
+
+  it('says why there is no note: an agent on a machine, a model that does not answer, a note that could not be kept', async () => {
+    expect((await handover({}, { modelId: 'machine:desk:claude' })).left).toEqual({ failed: 'it ran on an agent on a machine, which cannot be asked for a note once its access is gone' });
+    expect((await handover({ endpoints: { forAgent: vi.fn(async () => { throw new Error('it has no model'); }) } })).left).toEqual({ failed: 'its model did not answer: it has no model' });
+    answering({ content: 'Half done.' });
+    expect((await handover({ tools: { run: vi.fn(async () => ({ ok: false, digest: 'refused', content: 'the folder is gone' })) } as never })).left).toEqual({ note: 'Half done.', failed: 'the folder is gone' });
   });
 });
 

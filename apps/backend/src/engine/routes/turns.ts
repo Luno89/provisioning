@@ -1,5 +1,5 @@
 import { Router, type Request } from 'express';
-import { allowed, asyncRoute, principalFrom, projectResource } from '../../platform/index.js';
+import { allowed, asyncRoute, authorize, principalFrom, PROJECT_ASKS, projectResource } from '../../platform/index.js';
 import type { ConversationProject } from '../lib/conversations.js';
 import { runsUnder, type TurnLogEntry, type TurnPlace } from '../lib/turn-log.js';
 
@@ -13,6 +13,7 @@ export function turnsRouter(deps: {
     read(ownerId: string, turnId: string, after: number): Promise<TurnLogEntry[]>;
     recent(ownerId: string, since: string, limit: number): Promise<TurnLogEntry[]>;
     place(turnId: string): Promise<TurnPlace | undefined>;
+    aboutBuilds(turnId: string): Promise<boolean>;
   };
   projects: () => Promise<readonly ConversationProject[]>;
   now?: (() => Date) | undefined;
@@ -38,11 +39,16 @@ export function turnsRouter(deps: {
     const principal = principalFrom(req);
     const place = await deps.log.place(turnId);
     const project = place?.projectId ? (await deps.projects()).find((held) => held.id === place.projectId && held.ownerId === place.ownerId) : undefined;
-    const ownerId = place && project && allowed(principal, 'see', projectResource(project)) ? place.ownerId : principal.id;
+    const resource = project && projectResource(project);
+    const ownerId = place && resource && allowed(principal, 'see', resource) ? place.ownerId : principal.id;
+    if (resource && ownerId !== principal.id) {
+      const builds = authorize(principal, PROJECT_ASKS.readBuilds, resource);
+      if (!builds.allowed && (await deps.log.aboutBuilds(turnId))) return res.status(builds.status).json({ error: builds.error });
+    }
     const read = await deps.log.read(ownerId, turnId, after);
     const entries = read.map(({ ownerId: _ownerId, ...entry }) => entry);
     if (!under) return res.json({ entries });
-    return res.json(runsUnder(entries, under));
+    return res.json(runsUnder(entries, under, req.query.alone === 'true'));
   }));
 
   return router;

@@ -1,6 +1,7 @@
 import { Plus, X } from 'lucide-react'
 import type { GroupSetting, SettingSchema } from '@koala/agent-engine/procedure'
 import { defaultFor } from '../../lib/procedure-drafts'
+import { NumberField } from './NumberField'
 
 const field = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)] disabled:opacity-60'
 
@@ -16,34 +17,36 @@ interface ValueEditorProps {
 
 function ValueEditor({ name, schema, value, disabled, onChange }: ValueEditorProps) {
   switch (schema.type) {
-    case 'string':
+    case 'string': {
+      const written = {
+        'aria-label': titleOf(name, schema),
+        value: typeof value === 'string' ? value : '',
+        disabled,
+        onChange: (event: { target: { value: string } }) => onChange(event.target.value),
+      }
       if (schema.enum) {
         return (
-          <select aria-label={titleOf(name, schema)} className={field} value={typeof value === 'string' ? value : ''} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+          <select {...written} className={field}>
             {!schema.enum.includes(String(value ?? '')) && <option value={String(value ?? '')}>{String(value ?? '(not set)')}</option>}
             {schema.enum.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         )
       }
-      return schema.multiline ? (
-        <textarea aria-label={titleOf(name, schema)} className={`${field} min-h-24 font-mono`} value={typeof value === 'string' ? value : ''} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
-      ) : (
-        <input aria-label={titleOf(name, schema)} className={field} value={typeof value === 'string' ? value : ''} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
-      )
+      return schema.multiline
+        ? <textarea {...written} className={`${field} min-h-24 font-mono`} />
+        : <input {...written} className={field} />
+    }
 
     case 'number':
     case 'integer':
       return (
-        <input
-          aria-label={titleOf(name, schema)}
-          type="number"
-          className={field}
-          step={schema.type === 'integer' ? 1 : 'any'}
-          min={schema.minimum}
-          max={schema.maximum}
-          value={typeof value === 'number' ? value : ''}
+        <NumberField
+          name={titleOf(name, schema)}
+          range={schema}
+          value={typeof value === 'number' ? value : undefined}
+          onChange={onChange}
           disabled={disabled}
-          onChange={(event) => onChange(event.target.value === '' ? undefined : Number(event.target.value))}
+          className={field}
         />
       )
 

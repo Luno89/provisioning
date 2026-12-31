@@ -35,6 +35,7 @@ export function createMachineBackend(calls: LocalAgentCalls = defaultCalls): Mac
         input.command,
         input.timeoutMs,
         input.cwd,
+        input.workspace,
       );
 
       return {

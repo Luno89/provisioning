@@ -39,29 +39,29 @@ export function TreeTypes() {
       label: one.label,
       mine: Boolean(one.ownerId),
       icon: GitBranch,
-      link: { to: '/studio/tree-types/$typeId', params: { typeId: one.id } },
-      files: FILES.map((file) => ({ id: file.id, title: file.title, icon: file.icon, link: { to: '/studio/tree-types/$typeId/$part', params: { typeId: one.id, part: file.id } } })),
+      link: { to: '/agents/project-types/$typeId', params: { typeId: one.id } },
+      files: FILES.map((file) => ({ id: file.id, title: file.title, icon: file.icon, link: { to: '/agents/project-types/$typeId/$part', params: { typeId: one.id, part: file.id } } })),
     })),
   }));
 
   const path = [
-    { label: 'Tree Types', link: { to: '/studio/tree-types' } },
-    ...(creating !== undefined ? [{ label: 'New tree type' }] : []),
-    ...(creating === undefined && type ? [{ label: type.label, link: { to: '/studio/tree-types/$typeId', params: { typeId: type.id } } }] : []),
+    { label: 'Project types', link: { to: '/agents/project-types' } },
+    ...(creating !== undefined ? [{ label: 'New project type' }] : []),
+    ...(creating === undefined && type ? [{ label: type.label, link: { to: '/agents/project-types/$typeId', params: { typeId: type.id } } }] : []),
     ...(creating === undefined && type && section && section !== 'overview' ? [{ label: FILES.find((file) => file.id === section)?.title ?? section }] : []),
   ];
   const file = FILES.find((one) => one.id === section);
 
   return (
     <Explorer
-      title="Tree Types"
+      title="Project types"
       groups={groups}
       selected={typeId ? { item: typeId, file: section === 'overview' ? undefined : section } : undefined}
       path={path}
       onNew={(label) => setCreating(label)}
-      newPlaceholder="New tree type's name, then Enter"
+      newPlaceholder="New project type's name, then Enter"
       loading={typesRead.isLoading}
-      unread={unreadOf({ 'tree types': typesRead })}
+      unread={unreadOf({ 'project types': typesRead })}
     >
       {creating !== undefined ? (
         <TreeTypeEditor
@@ -69,15 +69,15 @@ export function TreeTypes() {
           type={undefined}
           initialLabel={creating}
           types={types}
-          onSaved={(saved) => { setCreating(undefined); void navigate({ to: '/studio/tree-types/$typeId', params: { typeId: saved.id } }); }}
+          onSaved={(saved) => { setCreating(undefined); void navigate({ to: '/agents/project-types/$typeId', params: { typeId: saved.id } }); }}
         />
       ) : !typeId ? (
         <div className="max-w-xl space-y-2 pt-10 text-sm text-slate-400">
-          <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><GitBranch size={20} className="text-[var(--leaf)]" /> Tree Types</h1>
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><GitBranch size={20} className="text-[var(--leaf)]" /> Project types</h2>
           <p>What a project of a given type starts from: its language, what done means, starter files and the services it binds to. The ones on the left are grouped by what they make — something that runs, or a document or artefact.</p>
         </div>
       ) : !typesRead.data ? null : !type ? (
-        <p className="text-sm text-slate-400">There is no tree type called “{typeId}”.</p>
+        <p className="text-sm text-slate-400">There is no project type called “{typeId}”.</p>
       ) : !section ? (
         <p className="text-sm text-slate-400">{type.label} has no part called “{part}”.</p>
       ) : (

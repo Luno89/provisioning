@@ -50,6 +50,23 @@ describe('inviting someone to a project', () => {
     expect(changes).toEqual([{ instanceId: 'inst-ann', projectId: 'p1', people: [] }]);
   });
 
+  it('keeps the role the owner chose with the invite, lists it on the waiting invite, and gives it to whoever joins', async () => {
+    const { people, sent } = await setUp();
+    expect(await people.invite({ ...shop, email: 'cy@example.com', as: 'reviewer' })).toMatchObject({ ok: true, value: { invite: { email: 'cy@example.com', as: 'reviewer' } } });
+    expect((await people.peopleOf('inst-ann', 'p1')).invites).toMatchObject([{ email: 'cy@example.com', as: 'reviewer' }]);
+    expect(await people.join(linkIn(sent[0]!.message.text), { id: 'cy', email: 'cy@example.com' })).toMatchObject({ ok: true });
+    expect((await people.peopleOf('inst-ann', 'p1')).members).toEqual([{ personId: 'cy', email: 'cy@example.com', joinedAt: now.toISOString(), as: 'reviewer' }]);
+  });
+
+  it('refuses a role that is not named by its id, and gives the standard role when none is chosen', async () => {
+    const { people, sent } = await setUp();
+    expect(await people.invite({ ...shop, email: 'cy@example.com', as: 7 })).toEqual({ ok: false, status: 400, error: 'Send the role by its id.' });
+    expect(await people.invite({ ...shop, email: 'cy@example.com', as: ' ' })).toEqual({ ok: false, status: 400, error: 'Send the role by its id.' });
+    expect(sent).toHaveLength(0);
+    await people.invite({ ...shop, email: 'bo@example.com' });
+    expect((await people.peopleOf('inst-ann', 'p1')).invites[0]).not.toHaveProperty('as');
+  });
+
   it('still makes the invite when root sends no email, giving the link to pass on and why', async () => {
     const { people } = await setUp('none');
     const outcome = await people.invite({ ...shop, email: 'cy@example.com' });

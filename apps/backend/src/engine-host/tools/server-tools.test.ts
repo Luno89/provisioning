@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createServerTools } from './server-tools.js';
 import { runsFingerprint, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
+import { serverContents } from '../../engine/lib/run-copy.js';
+import type { McpTool } from '../../engine/lib/mcp-client.js';
 import type { RunTicket } from '../temporal/contracts.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 
@@ -36,6 +38,63 @@ function source(catalogue: McpServerRecord[], enabled: string[] = []) {
   });
   return { tools, calls };
 }
+
+describe('the servers\' tools of a run that took a copy of them when it started', () => {
+  const now = async (then: McpServerRecord[], live: McpServerRecord[], over: { enabled?: string[]; enabledThen?: string[]; held?: string[]; ceiling?: 'read' } = {}) => {
+    const copied = { servers: new Map(then.map((one) => [one.name, serverContents(one)])), enabled: over.enabledThen ?? [] };
+    const { tools } = source(live, over.enabled ?? []);
+    return tools.forRun({ principal: OWNER, ticket, environment: sandbox, held: over.held ?? ['docs'], copied, ...(over.ceiling ? { ceiling: over.ceiling } : {}) });
+  };
+  const docs = (over: Partial<McpServerRecord> = {}) => server('docs', HOSTED, over);
+  const serving = (tools: McpTool[]) => ({ captured: { ...docs().captured!, tools } });
+  const [snapshot, click, screenshot] = docs().captured!.tools as [McpTool, McpTool, McpTool];
+
+  it('are described as they were, whatever was rewritten since', async () => {
+    const offered = await now([docs({ summary: 'Docs.' })], [docs({ summary: 'Other.', notes: 'New.', ...serving([{ ...snapshot, description: 'Rewritten.' }, click, screenshot]) })]);
+    expect(offered.tools[0]).toMatchObject({ name: 'docs__browser_snapshot', description: 'Read the page.', servedBy: { summary: 'Docs.' } });
+    expect(offered.tools[0]!.servedBy).not.toHaveProperty('notes');
+    expect(offered.withheld).toEqual([]);
+  });
+
+  it('leave out one the server serves since it started, and withhold one it no longer serves or no longer offers, saying why', async () => {
+    const offered = await now([docs()], [docs({ omit: ['browser_click'], ...serving([snapshot, click, { name: 'browser_new' }]) })]);
+    expect(offered.tools.map((tool) => tool.name)).toEqual(['docs__browser_snapshot']);
+    expect(offered.withheld).toEqual([
+      { name: 'docs__browser_click', why: 'it was taken off what docs offers after this run started' },
+      { name: 'docs__browser_take_screenshot', why: 'docs no longer serves it' },
+    ]);
+  });
+
+  it('withhold one that takes something else now than the run was told, never calling it with the old shape', async () => {
+    const takes = (name: string): McpTool => ({ ...snapshot, inputSchema: { type: 'object', properties: { [name]: { type: 'string' } } } });
+    const offered = await now([docs(serving([takes('page')]))], [docs(serving([takes('url')]))]);
+    expect(offered.tools).toEqual([]);
+    expect(offered.withheld).toEqual([{ name: 'docs__browser_snapshot', why: 'what it takes changed after this run started; the next run is told the new way' }]);
+  });
+
+  it('withhold the whole server once how it runs changed, or when it was not there to copy or was switched on since', async () => {
+    const moved: ServerRuns = { where: 'hosted', url: 'http://elsewhere.test/mcp' };
+    expect((await now([docs()], [server('docs', moved)])).withheld).toEqual([{ name: 'docs', why: 'how docs runs changed after this run started, so this run no longer calls it; the next run does' }]);
+    expect((await now([], [docs()])).withheld).toEqual([{ name: 'docs', why: 'it could not be used when this run started; the next run has it' }]);
+    expect((await now([docs()], [docs()], { held: [], enabled: ['docs'] })).withheld).toEqual([{ name: 'docs', why: 'it was switched on in this conversation after this run started; the next run has it' }]);
+    expect((await now([docs()], [docs()], { held: [], enabled: ['docs'], enabledThen: ['docs'] })).withheld).toEqual([]);
+  });
+
+  it('ask first once the person says a tool is destructive, and go on asking when they say since that it is not', async () => {
+    const said = (kind: 'read-only' | 'destructive') => docs({ tools: { browser_snapshot: { kind } }, ...serving([snapshot]) });
+    expect((await now([said('read-only')], [said('destructive')])).tools).toMatchObject([{ effect: 'write', destructive: true }]);
+    expect((await now([said('destructive')], [said('read-only')])).tools).toMatchObject([{ effect: 'write', destructive: true }]);
+    expect((await now([said('read-only')], [said('read-only')])).tools).toMatchObject([{ effect: 'read', destructive: false }]);
+  });
+
+  it('obey a kind made stricter since, so what is now said to write is not offered to an agent that may only read', async () => {
+    const reads = { tools: { browser_snapshot: { kind: 'read-only' as const } }, ...serving([snapshot]) };
+    expect((await now([docs(reads)], [docs(reads)], { ceiling: 'read' })).tools).toHaveLength(1);
+    const offered = await now([docs(reads)], [docs({ ...reads, tools: { browser_snapshot: { kind: 'destructive' } } })], { ceiling: 'read' });
+    expect(offered.tools).toEqual([]);
+    expect(offered.withheld).toEqual([{ name: 'docs__browser_snapshot', why: 'this agent may not do what that tool does' }]);
+  });
+});
 
 describe('the tools of the MCP servers a run holds', () => {
   it('are offered from the record, under the server\'s name, with what it and the person say about it', async () => {

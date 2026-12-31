@@ -4,6 +4,7 @@ import { confirmHere, proofFrom } from '../lib/second-factor.js';
 import { browserIdOf, newBrowserSecret, REMEMBERED_SECONDS, rememberedUntil, stillRemembered } from '../lib/remembered-browsers.js';
 import type { AuthService, Refusal, SignedInDevice } from '../services/AuthService.js';
 import type { AccountsStore } from '../store.js';
+import { signedFrom } from './signed-from.js';
 
 export const DEVICE_COOKIE = 'device';
 
@@ -64,7 +65,7 @@ export function devicesFor(deps: DevicesDeps): Devices {
     confirmed: async (req) => {
       const user = signedInUser(req);
       if (confirmHere(user, deps.place) === 'root-sign-in') return deps.authService.rootSignInProblem(user, await takenConfirmation(req));
-      return deps.authService.confirmProblem(user, proofFrom(req.body), await known(req), req.ip);
+      return deps.authService.confirmProblem(user, proofFrom(req.body), await known(req), signedFrom(req));
     },
   };
 }

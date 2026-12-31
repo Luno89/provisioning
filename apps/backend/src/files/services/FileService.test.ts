@@ -205,10 +205,11 @@ describe('the file service', () => {
     expect(clock.now).toBe(AT);
   });
 
-  it('removes everything kept in a project', async () => {
+  it('removes everything kept in a project, the pages of its designs included', async () => {
     const { files, folder, service } = setUp();
-    folder.removeAll.mockResolvedValue(3);
-    expect(await service.removeProjectFiles('u1', 'p1')).toBe(3);
+    folder.removeAll.mockResolvedValueOnce(3).mockResolvedValueOnce(2);
+    expect(await service.removeProjectFiles('u1', 'p1')).toBe(5);
     expect(files.at).toHaveBeenCalledWith('u1', { kind: 'project', id: 'p1' });
+    expect(files.at).toHaveBeenCalledWith('u1', { kind: 'design', id: 'p1' });
   });
 });

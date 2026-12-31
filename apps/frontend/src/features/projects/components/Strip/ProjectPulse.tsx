@@ -32,7 +32,7 @@ function Work({ treeId, previewWaiting }: { treeId: string; previewWaiting: bool
   const branches = useQuery<Branch[]>({ queryKey: groveKeys.branches(), queryFn: listBranches })
   const leaves = useQuery<Leaf[]>({ queryKey: groveKeys.leaves(), queryFn: listLeaves })
   const cards = useTreeCards(treeId)
-  const unread = unreadOf({ 'tree run': run, features: branches, stories: leaves })
+  const unread = unreadOf({ 'tree run': run, epics: branches, stories: leaves })
   const status = run.data
   const own = new Set((branches.data ?? []).filter((branch) => branch.treeId === treeId).map((branch) => branch.id))
   const mine = (leaves.data ?? []).filter((leaf) => own.has(leaf.branchId))

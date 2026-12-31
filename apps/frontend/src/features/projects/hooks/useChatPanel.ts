@@ -25,5 +25,3 @@ export function useRemembered(key: string, scope: string | undefined): { open: b
   }
   return { open, toggle }
 }
-
-export const useChatPanel = (scope: string | undefined) => useRemembered('project-chat-closed', scope)

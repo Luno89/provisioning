@@ -302,19 +302,24 @@ async function main(): Promise<void> {
   console.log(`  ${back.Subject}`);
   });
 
-  steps.dependent('root-down-attention', 'the instance shows root not answering under Needs attention, and clears it when root answers again', async () => {
+  steps.dependent('root-down-attention', 'the instance shows root not answering on Home, under Needs you, and clears it when root answers again', async () => {
   await until('the instance through Caddy before root stops', async () => { const answer = await onInstance('/api/auth/me'); return answer.status === 200 ? true : waiting(`/api/auth/me answered ${answer.status}`); }, gone);
   await sh(root.vm, 'sudo systemctl stop nowrinkles.service');
+  const downOnHome = async (): Promise<{ downs: { dependency: string; since: string }[]; unread: string[] }> => {
+    const home = json<{ needsYou: { lines: Array<{ kind: string; downs?: { dependency: string; since: string }[] }>; unread: Array<{ what: string; why: string }> } }>(await onInstance('/api/home'));
+    return { downs: home.needsYou.lines.flatMap((line) => (line.kind === 'dependency' ? line.downs ?? [] : [])), unread: home.needsYou.unread.map((unread) => `${unread.what} (${unread.why})`) };
+  };
   const rootDown = await until('the instance to call root down', async () => {
-    const overview = json<{ dependencies?: { dependency: string; since: string }[] }>(await onInstance('/api/infrastructure'));
-    return overview.dependencies?.find((dependency) => dependency.dependency === 'root') ?? waiting(`down: ${overview.dependencies?.map((dependency) => dependency.dependency).join(', ') || 'nothing'}`);
+    const { downs } = await downOnHome();
+    return downs.find((dependency) => dependency.dependency === 'root') ?? waiting(`down: ${downs.map((dependency) => dependency.dependency).join(', ') || 'nothing'}`);
   }, gone);
   console.log(`  root not answering since ${rootDown.since}`);
   await sh(root.vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
   await untilRootReady('root saying it is ready again', readyAt(atRoot), root.vm, gone);
   await until('the instance to clear root down', async () => {
-    const overview = json<{ dependencies?: { dependency: string }[] }>(await onInstance('/api/infrastructure'));
-    return overview.dependencies && !overview.dependencies.some((dependency) => dependency.dependency === 'root') ? true : waiting(`down: ${overview.dependencies?.map((dependency) => dependency.dependency).join(', ') ?? 'not said'}`);
+    const { downs, unread } = await downOnHome();
+    if (unread.length > 0) return waiting(`Home could not read ${unread.join('; ')}`);
+    return !downs.some((dependency) => dependency.dependency === 'root') ? true : waiting(`down: ${downs.map((dependency) => dependency.dependency).join(', ')}`);
   }, gone);
   console.log('  cleared once root answers again');
   });

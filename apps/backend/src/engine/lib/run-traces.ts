@@ -6,6 +6,9 @@ export interface StoredNodeTrace extends NodeTrace {
   agentSlug: string;
   procedureId: string;
   procedureVersion: string;
+  procedureContentName?: string | undefined;
+  agentContentName?: string | undefined;
+  copyContentName?: string | undefined;
 }
 
 export const runTraceKey = (runId: string, sequence: number): string => `${runId}:${String(sequence).padStart(6, '0')}`;

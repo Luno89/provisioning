@@ -6,7 +6,8 @@ const signal = (over: Partial<SignalView>): SignalView => ({ id: 's', kind: 'can
 
 describe('how a finding is shown', () => {
   it('names every kind and tones the serious ones', () => {
-    expect(Object.keys(SIGNAL_TITLES).sort()).toEqual(['canary', 'hidden-in-repo', 'memory-from-outside', 'private-out', 'unchecked', 'unvouched-host'])
+    expect(Object.keys(SIGNAL_TITLES).sort()).toEqual(['canary', 'hidden-in-repo', 'memory-from-outside', 'private-out', 'refused-out', 'unchecked', 'unvouched-host'])
+    expect(SIGNAL_TITLES['refused-out']).toBe('A sandbox kept asking for places it may not reach')
     expect(severityTone('certain')).toBe('bad')
     expect(severityTone('high')).toBe('bad')
     expect(severityTone('medium')).toBe('warn')
@@ -16,6 +17,7 @@ describe('how a finding is shown', () => {
   it('offers retiring only where a run could have left something to retire', () => {
     expect(retiresWhat(signal({ kind: 'memory-from-outside' }))).toBe(true)
     expect(retiresWhat(signal({ kind: 'hidden-in-repo' }))).toBe(false)
+    expect(retiresWhat(signal({ kind: 'refused-out' }))).toBe(false)
   })
 
   it('keeps the open ones', () => {

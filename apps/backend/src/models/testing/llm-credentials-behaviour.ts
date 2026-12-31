@@ -95,14 +95,14 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
     it('refuses a machine that is not the person\'s, and one not on the mesh yet', async () => {
       await machine({ id: 'theirs', ownerId: 'someone', meshIp: '100.64.0.9' });
       await machine({ id: 'joining' });
-      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', machineId: 'theirs' } })).toMatchObject({ status: 400, data: { error: 'That machine is not one of yours. Pick one under My Machines, or type Radiance\'s address.' } });
-      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', machineId: 'joining' } })).toMatchObject({ status: 400, data: { error: 'joining has no mesh address yet. Wait until it shows as joined under My Machines, or type Radiance\'s address.' } });
+      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', machineId: 'theirs' } })).toMatchObject({ status: 400, data: { error: 'That machine is not one of yours. Pick one under Machines, or type Radiance\'s address.' } });
+      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', machineId: 'joining' } })).toMatchObject({ status: 400, data: { error: 'joining has no mesh address yet. Wait until it shows as joined under Machines, or type Radiance\'s address.' } });
     });
 
     it('holds a typed address to the endpoint rules, and a mesh address to the person\'s own machines', async () => {
       const lan = await call('/llm', { method: 'POST', body: { provider: 'radiance', baseUrl: 'http://192.168.1.20:8000' } });
       expect(lan).toMatchObject({ status: 400, data: { error: matching(/^Radiance at http:\/\/192\.168\.1\.20:8000\/v1 cannot be used: 192\.168\.1\.20 is a private, loopback or reserved address\. Only mesh addresses/) } });
-      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', baseUrl: 'http://100.64.0.9:8000' } })).toMatchObject({ status: 400, data: { error: 'Radiance at http://100.64.0.9:8000/v1 cannot be used: 100.64.0.9 is not one of your machines. Join it under My Machines first.' } });
+      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', baseUrl: 'http://100.64.0.9:8000' } })).toMatchObject({ status: 400, data: { error: 'Radiance at http://100.64.0.9:8000/v1 cannot be used: 100.64.0.9 is not one of your machines. Join it under Machines first.' } });
       expect(await mine()).toEqual([]);
       expect(modelsArrived).toEqual([]);
     });
@@ -328,7 +328,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       openRouterListed();
       const back = await call(`/llm/openrouter/callback?code=the-code&state=${stateOf(location)}`, { cookie });
       expect(back.status).toBe(302);
-      expect(back.headers.location).toBe('https://app.example.com/?openrouterConnected=1#/studio/models');
+      expect(back.headers.location).toBe('https://app.example.com/?openrouterConnected=1#/settings/connections');
       expect(exchange).toMatchObject({ code: 'the-code', code_challenge_method: 'S256' });
       expect(challengeOf(exchange!.code_verifier)).toBe(location.searchParams.get('code_challenge'));
       const rows = await mine();

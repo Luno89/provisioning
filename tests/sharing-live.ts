@@ -5,9 +5,10 @@ import { devKoalaApi, devKoalaEnv, devKoalaPage, devKubectl, devMailpitApi, devO
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, pressed, reached, refusedBy, returning, seen, sessionOver, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { drawn, filled, nothingWentWrong, pressed, reached, refusedBy, returning, seen, sessionOver, watched, watchingEnded, whatPageLeft, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
-import { firstModelPutOff } from './lib/first-model.js';
+import { shownUrl } from './lib/shown-url.js';
+import { firstModelAsked } from './lib/first-model.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
 const NAME = `share-${Date.now().toString(36)}`;
@@ -110,7 +111,7 @@ async function main(): Promise<void> {
     const watching = pages().theirs;
     await watching.page.goto(taking);
     await pressed(watching, 'the invite, to take it', watching.page.getByRole('button', { name: 'Take it' }), settled(watching));
-    const opening = await seen(watching, `the way into ${name}`, watching.page.getByRole('link', { name: `Open ${name}` }), settled(watching));
+    const opening = await drawn(watching, `the way into ${name}`, watching.page.getByRole('link', { name: `Open ${name}` }), settled(watching));
     assert.equal(new URL((await opening.getAttribute('href'))!).origin, at, `root opens ${name} somewhere other than its address`);
     nothingWentWrong(watching, `taking ${name}`);
   };
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
     json<{ people: Array<{ email: string; apps: Array<{ app: string; as: string }> }> }>(await asOwner('/api/koala-people')).people.find((person) => person.email === EMAIL)?.apps.find((app) => app.app === id)?.as;
   const roleGiven = async (id: string, name: string, from: string, as: string): Promise<void> => {
     const owners = pages().owners;
-    await owners.page.goto(`${devKoalaPage}/#/settings`);
+    await owners.page.goto(`${devKoalaPage}/#/settings/people`);
     const role = await seen(owners, `${EMAIL}'s role on ${name}`, owners.page.getByRole('combobox', { name: `Role of ${EMAIL} on ${name}` }), settled(owners));
     assert.equal(await role.inputValue(), from, `People do not list ${from} as their role on ${name}`);
     await role.selectOption(as);
@@ -201,9 +202,7 @@ async function main(): Promise<void> {
       for (const [who, watching] of [['the owner', owners], ['the person', theirs]] as const) {
         if (!watching) continue;
         const shot = `${process.env.SHARING_LIVE_SHOTS ?? '/tmp'}/sharing-live-${who.replace(/\W+/g, '-')}-${Date.now()}.png`;
-        await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-        console.error(`\n── ${who}'s page at ${watching.page.url()} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
-        console.error(`── what it reported ──\n${watching.problems.join('\n')}`);
+        console.error(`\n${await whatPageLeft(watching, `${who}'s page`, shot)}`);
       }
     },
   });
@@ -228,33 +227,33 @@ async function main(): Promise<void> {
       const { page } = pages().owners;
       const { email, password } = devOwnerSignIn();
       await page.goto(devRootPage);
-      await (await seen(pages().owners, 'root\'s sign-in form', page.getByLabel('Email Address'), settled(pages().owners))).fill(email);
+      await filled(pages().owners, 'root\'s sign-in form', page.getByLabel('Email Address'), email, settled(pages().owners));
       await page.getByLabel('Password').fill(password);
       await pressed(pages().owners, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), settled(pages().owners));
       await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, settled(pages().owners));
-      console.log(`  ${await firstModelPutOff(pages().owners, json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId, settled(pages().owners))}`);
-      await page.goto(`${devKoalaPage}/#/settings`);
-      await seen(pages().owners, `the invite to ${EMAIL} on ${NAME} waiting in People`, page.getByText(`invited to ${NAME} as user`), settled(pages().owners));
+      console.log(`  ${await firstModelAsked(pages().owners, json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId, settled(pages().owners))}`);
+      await page.goto(`${devKoalaPage}/#/settings/people`);
+      await drawn(pages().owners, `the invite to ${EMAIL} on ${NAME} waiting in People`, page.getByText(`invited to ${NAME} as user`), settled(pages().owners));
       nothingWentWrong(pages().owners, 'sharing the app');
-      console.log(`  ${EMAIL} invited to ${NAME} as user; the email carries ${link}`);
+      console.log(`  ${EMAIL} invited to ${NAME} as user; the email carries ${shownUrl(link)}`);
     });
 
     steps.dependent('takes-it', 'the person opens the link, makes their account at root and takes the app, which root opens at its address', async () => {
       const watching = pages().theirs;
       const { page } = watching;
       await page.goto(got(link, 'the link'));
-      await seen(watching, 'the invite naming the app', page.getByText(`Open ${NAME}`), settled(watching));
+      await drawn(watching, 'the invite naming the app', page.getByText(`Open ${NAME}`), settled(watching));
       await pressed(watching, 'Sign in or make your account', page.getByRole('button', { name: 'Sign in or make your account' }), settled(watching));
-      const password = await seen(watching, 'root\'s sign-up form, the invite filled in', page.getByLabel('Password'), settled(watching));
+      const password = await drawn(watching, 'root\'s sign-up form, the invite filled in', page.getByLabel('Password'), settled(watching));
       assert.equal(await page.getByLabel('Email Address').inputValue(), EMAIL, 'root\'s sign-up form does not hold the invited address');
       await password.fill(PASSWORD);
       const asked = Date.now();
       await pressed(watching, 'Create Account', page.getByRole('button', { name: 'Create Account' }), settled(watching));
-      const codeBox = await seen(watching, 'root asking for the code it emailed', page.getByLabel('Code from the email'), settled(watching));
+      const codeBox = await drawn(watching, 'root asking for the code it emailed', page.getByLabel('Code from the email'), settled(watching));
       await codeBox.fill(await codeFromMailpit(devMailpitApi, EMAIL, asked, settled(watching)));
       await pressed(watching, 'Verify', page.getByRole('button', { name: 'Verify' }), settled(watching));
       await pressed(watching, 'the invite again, now to take it', page.getByRole('button', { name: 'Take it' }), settled(watching));
-      const opening = await seen(watching, `the way into ${NAME}`, page.getByRole('link', { name: `Open ${NAME}` }), settled(watching));
+      const opening = await drawn(watching, `the way into ${NAME}`, page.getByRole('link', { name: `Open ${NAME}` }), settled(watching));
       assert.equal(new URL((await opening.getAttribute('href'))!).origin, got(appAt, 'the app\'s address'), 'root opens the app somewhere other than its address');
       nothingWentWrong(watching, 'taking the app');
       console.log(`  ${EMAIL} has an account and the app ${NAME}`);
@@ -394,7 +393,7 @@ async function main(): Promise<void> {
 
     steps.dependent('photos-unshared', 'the owner removes them from the Immich; their session there ends and the edge refuses them, and their Immich account is kept for if it is shared again', async () => {
       const { page } = pages().owners;
-      await page.goto(`${devKoalaPage}/#/settings`);
+      await page.goto(`${devKoalaPage}/#/settings/people`);
       await pressed(pages().owners, `Remove ${EMAIL} from ${PHOTOS}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${PHOTOS}` }), settled(pages().owners));
       await until('Immich refusing them', async () => {
         const status = await photosAnswers(pages().theirs);
@@ -433,8 +432,10 @@ async function main(): Promise<void> {
 
     steps.dependent('books-unshared', 'the owner removes them from the Audiobookshelf; their open session there ends at once', async () => {
       const owners = pages().owners;
-      await owners.page.goto(`${devKoalaPage}/#/settings`);
-      await pressed(owners, `Remove ${EMAIL} from ${BOOKS}`, owners.page.getByRole('button', { name: `Remove ${EMAIL} from ${BOOKS}` }), settled(owners));
+      await owners.page.goto(`${devKoalaPage}/#/settings/people`);
+      const removes = owners.page.getByRole('button', { name: `Remove ${EMAIL} from ${BOOKS}` });
+      await seen(owners, `${EMAIL} on ${BOOKS}, which they took while this page was open`, removes, settled(owners));
+      await pressed(owners, `Remove ${EMAIL} from ${BOOKS}`, removes, settled(owners));
       const at = got(booksAt, 'Audiobookshelf\'s address');
       const theirPage = pages().theirs.page;
       await until('Audiobookshelf refusing their session', async () => {
@@ -484,7 +485,7 @@ async function main(): Promise<void> {
 
     steps.dependent('cloud-unshared', 'the owner removes them from the Nextcloud; their session there ends and the edge refuses them, and their Nextcloud account is kept for if it is shared again', async () => {
       const { page } = pages().owners;
-      await page.goto(`${devKoalaPage}/#/settings`);
+      await page.goto(`${devKoalaPage}/#/settings/people`);
       await pressed(pages().owners, `Remove ${EMAIL} from ${CLOUD}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${CLOUD}` }), settled(pages().owners));
       await cloudRefuses(pages().theirs, 'Nextcloud refusing them');
       await sessionOver(pages().theirs, 'their session in Nextcloud');
@@ -535,7 +536,7 @@ async function main(): Promise<void> {
     steps.dependent('music-unshared', 'the owner removes them from the Navidrome; their open session there ends', async () => {
       const { page } = pages().owners;
       const session = await inMusic(pages().theirs);
-      await page.goto(`${devKoalaPage}/#/settings`);
+      await page.goto(`${devKoalaPage}/#/settings/people`);
       await pressed(pages().owners, `Remove ${EMAIL} from ${MUSIC}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${MUSIC}` }), settled(pages().owners));
       await until('Navidrome refusing them', async () => {
         const status = await musicAnswers(pages().theirs, session);

@@ -64,7 +64,7 @@ describe('a secret never reaches the model, a trace, an event or a conversation'
     const tree: Tree = { id: 'tree-1', ownerId: 'user-1', name: 'Billing', type: 'application', goal: 'Take payments.', projectIds: ['project-9'], createdAt: 'now', updatedAt: 'now' };
 
     const conversations = inMemoryConversations();
-    await conversations.save({ id: 'conv-1', ownerId: 'user-1', title: 'Billing', messages: [], treeId: 'tree-1', createdAt: 'now', updatedAt: 'now' });
+    await conversations.create({ id: 'conv-1', ownerId: 'user-1', title: 'Billing', messages: [], treeId: 'tree-1', createdAt: 'now', updatedAt: 'now' });
 
     const backend = vaultBackend();
     const vault = createSecretVault({ backend, minters: { readToken: async () => MINTED } });

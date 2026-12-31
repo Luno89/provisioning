@@ -28,7 +28,7 @@ import { InstanceReporter } from '../../instances/services/InstanceReporter.js';
 import { AccountRemovalService, temporalKoalaRemovals, temporalRemovalWorkflows } from '../../accounts/services/AccountRemovalService.js';
 import { OwnerRemoval } from '../../accounts/services/OwnerRemoval.js';
 import { wireOwnerRemoval } from '../../accounts/wiring/owner-removal.js';
-import { KOALA_REMOVAL_QUERY, OWNER_REMOVING, ROOT_REMOVAL_STEPS, ROOT_REMOVAL_WORKFLOW, removeAccountWorkflowId } from '../../accounts/lib/account-removal.js';
+import { KOALA_REMOVAL_QUERY, ROOT_REMOVAL_STEPS, ROOT_REMOVAL_WORKFLOW, removeAccountWorkflowId } from '../../accounts/lib/account-removal.js';
 import { principalOf } from '../../platform/lib/permissions.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { QUEUES } from '../../platform/lib/work-places.js';
@@ -173,7 +173,7 @@ describe('a root and an instance wired as they run, against each other', () => {
       instances: () => rootDb.instances.getInstances(),
       machines: () => rootDb.machines.getLocalAgentDevices(),
       principalFor,
-      koalas: temporalKoalaRemovals(() => env.client, (id) => tellInstance(id, OWNER_REMOVING)),
+      koalas: temporalKoalaRemovals(() => env.client, tellInstance),
     });
     const seen: string[] = [];
     const rootWorker = await testWorker(env, {

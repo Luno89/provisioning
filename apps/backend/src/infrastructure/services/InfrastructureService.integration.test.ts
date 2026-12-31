@@ -6,9 +6,10 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InfrastructureService, TerraformStopped, type TerraformPlaces } from './InfrastructureService.js';
 import { StateLocks } from './StateLocks.js';
+import { refusingOutsideCalls, type OutsideCalls } from '../testing/outside-calls.js';
 import { providersLockedFrom, terraformCliConfig } from '../lib/terraform-state.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../');
@@ -22,7 +23,6 @@ beforeAll(async () => {
   bin = await mkdtemp(path.join(tmpdir(), 'infra-bin-'));
   savedPath = process.env.PATH;
   process.env.PATH = `${bin}:${savedPath ?? ''}`;
-  process.env.CHECKPOINT_DISABLE = '1';
 });
 
 afterAll(async () => {
@@ -48,7 +48,8 @@ async function standUp(home: 'local' | 'kubernetes'): Promise<Stand> {
   await Promise.all([mkdir(cdktfDir, { recursive: true }), mkdir(runsDir), mkdir(cluster), mkdir(mirrorDir)]);
   await symlink(path.join(REPO, 'node_modules'), path.join(cdktfDir, 'node_modules'));
   const cdktf = createRequire(path.join(REPO, 'packages', 'cdktf-infra', 'package.json')).resolve('cdktf');
-  await writeFile(path.join(cdktfDir, 'cdktf.json'), JSON.stringify({ language: 'typescript', app: `${path.join(REPO, 'node_modules', '.bin', 'tsx')} app.ts`, sendCrashReports: 'false', terraformProviders: [] }));
+  const koalas = JSON.parse(await readFile(path.join(REPO, 'packages', 'cdktf-infra', 'cdktf.json'), 'utf8')) as { sendCrashReports: string };
+  await writeFile(path.join(cdktfDir, 'cdktf.json'), JSON.stringify({ language: 'typescript', app: `${path.join(REPO, 'node_modules', '.bin', 'tsx')} app.ts`, sendCrashReports: koalas.sendCrashReports, terraformProviders: [] }));
   await writeFile(path.join(cdktfDir, 'app.ts'), [
     'import { readFileSync, writeFileSync } from "node:fs";',
     `import { App, LocalBackend, TerraformResource, TerraformStack } from ${JSON.stringify(cdktf)};`,
@@ -214,9 +215,45 @@ describe('moving state kept in the data folder into the backend in the cluster, 
   });
 });
 
+describe('whom real CDKTF and Terraform contact, with every way out of this computer refused and written down', () => {
+  let outside: OutsideCalls;
+  let home: string;
+  beforeAll(async () => {
+    outside = await refusingOutsideCalls();
+    home = await mkdtemp(path.join(tmpdir(), 'infra-home-'));
+    for (const [name, value] of Object.entries({ ...outside.env, HOME: home })) vi.stubEnv(name, value);
+  });
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await outside.stop();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it('contacts nobody to apply a stack, move its state into the cluster, destroy it, or fail', async () => {
+    const local = await standUp('local');
+    const inCluster = await standUp('kubernetes');
+    try {
+      const service = new InfrastructureService(local.places);
+      await service.deploy('desk', { logFile: path.join(local.root, 'desk.log') });
+      await mkdir(inCluster.places.stateDir, { recursive: true });
+      const kept = path.join(inCluster.places.stateDir, 'terraform.desk.tfstate');
+      await writeFile(kept, await readFile(path.join(local.places.stateDir, 'terraform.desk.tfstate'), 'utf8'));
+      await inTheStand(inCluster.places).deploy('desk', { logFile: path.join(inCluster.root, 'desk.log') });
+      expect(existsSync(kept)).toBe(false);
+      await service.destroy('desk', { logFile: path.join(local.root, 'desk.log') });
+      await expect(service.deploy('desk', { logFile: path.join(local.root, 'fail.log'), env: { FAIL_SYNTH: '1' } })).rejects.toThrow();
+      expect([...new Set(outside.asked)]).toEqual([]);
+    } finally {
+      await rm(local.root, { recursive: true, force: true });
+      await rm(inCluster.root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('installing providers from the mirror with real Terraform', () => {
-  it('takes a pinned provider from the mirror with the registry unreachable, linking it rather than copying it, and locks it from the mirror too', async () => {
+  it('takes a pinned provider from the mirror with the registry unreachable, linking it rather than copying it, locks it from the mirror too, and asks nobody anything', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'infra-mirror-'));
+    const outside = await refusingOutsideCalls();
     try {
       const platform = `${process.platform}_${process.arch === 'x64' ? 'amd64' : process.arch}`;
       const place = path.join(root, 'mirror', 'registry.terraform.io', 'hashicorp', 'kubernetes', '2.38.0', platform);
@@ -227,7 +264,7 @@ describe('installing providers from the mirror with real Terraform', () => {
       const work = path.join(root, 'stack');
       await mkdir(work);
       await writeFile(path.join(work, 'main.tf.json'), JSON.stringify({ terraform: { required_providers: { kubernetes: { source: 'hashicorp/kubernetes', version: '~> 2.0' } } } }));
-      const env = { ...process.env, TF_CLI_CONFIG_FILE: path.join(root, 'terraform.rc'), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', TF_IN_AUTOMATION: 'true' };
+      const env = { ...process.env, ...outside.env, HOME: root, TF_CLI_CONFIG_FILE: path.join(root, 'terraform.rc'), TF_IN_AUTOMATION: 'true' };
       const { stdout } = await run(TERRAFORM, ['init', '-input=false', '-no-color'], { cwd: work, env });
       expect(stdout).toContain('Installed hashicorp/kubernetes v2.38.0');
       const installed = path.join(work, '.terraform', 'providers', 'registry.terraform.io', 'hashicorp', 'kubernetes', '2.38.0', platform);
@@ -239,7 +276,9 @@ describe('installing providers from the mirror with real Terraform', () => {
 
       await writeFile(path.join(work, 'main.tf.json'), JSON.stringify({ terraform: { required_providers: { kubernetes: { source: 'hashicorp/kubernetes', version: '2.37.0' } } } }));
       await expect(run(TERRAFORM, ['init', '-input=false', '-no-color', '-upgrade'], { cwd: work, env })).rejects.toThrow(/2\.37\.0/);
+      expect(outside.asked).toEqual([]);
     } finally {
+      await outside.stop();
       await rm(root, { recursive: true, force: true });
     }
   });

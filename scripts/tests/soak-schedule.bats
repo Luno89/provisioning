@@ -25,6 +25,12 @@ commit_on_main() {
   assert_line 'Environment=PATH=/usr/local/bin:/usr/bin'
 }
 
+@test "the nightly service is a memory group the watchdog watches, so a memory shortage ends the soak and nothing beside it" {
+  soak_units "$REPO" "$SOAKING" "$UNITS" "/usr/bin"
+  run sed -n '/^\[Service\]$/,/^$/p' "$UNITS/koala-soak.service"
+  assert_line 'ManagedOOMMemoryPressure=kill'
+}
+
 @test "the soak's checkout is a worktree of its own at the head of main, made when it is missing, leaving main's checkout as it was" {
   echo edit > "$REPO/unsaved"
   run soak_checkout "$REPO" "$SOAKING"

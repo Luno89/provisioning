@@ -106,7 +106,7 @@ export function instanceReachMail(
     const minutes = minutesSince(reach.unreachableSince, now);
     return {
       subject: `Your instance ${who} has not answered for ${minutes} minutes`,
-      text: `${who} on its own machine has not been in touch with root for ${minutes} minutes${reach.lastSeenAt ? `; it was last in touch at ${reach.lastSeenAt}` : ''}. It runs on its owner's own machine: that machine may be off, asleep or offline. Root says so once when it is back. You can switch these emails off in your instance's Settings → Notifications.`,
+      text: `${who} on its own machine has not been in touch with root for ${minutes} minutes${reach.lastSeenAt ? `; it was last in touch at ${reach.lastSeenAt}` : ''}. It runs on its owner's own machine: that machine may be off, asleep or offline. Root says so once when it is back. You can switch these emails off in your instance's Settings › Alerts.`,
     };
   }
   return {

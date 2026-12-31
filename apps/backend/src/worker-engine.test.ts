@@ -12,7 +12,7 @@ import { buildActivities, deployBuiltImage, engineWorkerSetup } from './worker-e
 import { seedTwoProjects } from './projects/testing/project-world.js';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import type { AppToDestroy } from './activities/RemoveProjectActivities.js';
-import type { ToolCallArgs, ToolCallOutcome } from './engine-host/temporal/contracts.js';
+import type { RecordTracesArgs, ToolCallArgs, ToolCallOutcome } from './engine-host/temporal/contracts.js';
 import { seedEngineTools } from './engine/index.js';
 import { grantsOver } from './engine/testing/run-grants.js';
 import { asPerson } from './platform/lib/permissions.js';
@@ -82,6 +82,39 @@ describe('building the engine worker\'s activities', () => {
     const states = dependencyStatesFor(settings);
     made.push(states);
     await expect(buildActivities(settings, states, memoryDatabase())).rejects.toThrow('the engine worker makes Gitea tokens, which carry the pod that made them: this worker runs as a process');
+  });
+});
+
+describe('what a run did, as the engine worker keeps it', () => {
+  const trace = (sequence: number, node: string): RecordTracesArgs['traces'][number] => ({ sequence, step: sequence, node, origin: node, kind: 'call-model', role: 'step', cleanup: false, startedAt: 1, durationMs: 5, inputs: {} });
+
+  it('keeps every step against its run, with exactly which contents of its procedure, agent and copy it ran, for its owner alone', async () => {
+    const settings = onAnInstance();
+    const states = dependencyStatesFor(settings);
+    made.push(states);
+    const db = memoryDatabase();
+    const ranIt = { ownerId: 'owner-1', runId: 'run-1', agentSlug: 'koala', procedureId: 'interactive-chat', procedureVersion: '2', procedureContentName: 'a'.repeat(64), agentContentName: 'b'.repeat(64), copyContentName: 'c'.repeat(64) };
+    const activities = await buildActivities(settings, states, db) as unknown as { EngineRecordTracesActivity(args: RecordTracesArgs): Promise<void> };
+    await new MockActivityEnvironment().run(activities.EngineRecordTracesActivity, { ...ranIt, traces: [trace(0, 'ask'), trace(1, 'answer')] });
+
+    expect(await db.engine.getRunTraces('owner-1', 'run-1')).toMatchObject([{ ...ranIt, node: 'ask' }, { ...ranIt, node: 'answer' }]);
+    expect(await db.engine.getRunTraces('someone', 'run-1')).toEqual([]);
+  });
+
+  it('marks a turn that read what is live as told from builds, and no other turn', async () => {
+    const settings = onAnInstance();
+    const states = dependencyStatesFor(settings);
+    made.push(states);
+    const db = memoryDatabase();
+    await seedEngineTools(db.engine);
+    const activities = await buildActivities(settings, states, db) as unknown as { EngineToolActivity(args: ToolCallArgs): Promise<ToolCallOutcome> };
+    const calls = async (runId: string, name: string) => {
+      const grantId = (await grantsOver(db.engine).issue({ ownerId: 'owner-1', runId, principal: asPerson('owner-1'), startedBy: 'person' })).id;
+      await new MockActivityEnvironment().run(activities.EngineToolActivity, { ticket: { runId, depth: 0, ownerId: 'owner-1', grantId, agentSlug: 'koala', trigger: 'user' as const }, nodeId: 'tools', name, arguments: '{}' });
+      return db.engine.turnAboutBuilds(runId);
+    };
+    expect(await calls('turn-live', 'app_drift')).toBe(true);
+    expect(await calls('turn-tasks', 'list_tasks')).toBe(false);
   });
 });
 

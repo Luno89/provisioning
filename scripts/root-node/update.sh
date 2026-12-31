@@ -13,6 +13,8 @@ ROOT_READY_SH="${HERE}/root-ready.sh"
 LISTENING_SH="${HERE}/listening.sh"
 HEADSCALE_KEY_SH="${HERE}/headscale-key.sh"
 BACKEND_ENV="apps/backend/.env"
+WATCH_UNITS=/etc/systemd/system
+UPDATING=/run/koala-watch/updating
 FORCE=0
 TARGET_REF=""
 REACHED=()
@@ -75,12 +77,34 @@ published() {
   curl -fsS "http://${REGISTRY}/v2/${IMAGE_REPO}/tags/list" 2>/dev/null | grep -q "\"$1\""
 }
 
+watch_update_begins() {
+  [ -f "${WATCH_UNITS}/koala-watch-record.service" ] || return 0
+  systemctl start koala-watch-check.service || warn "root's watch could not look at root before this update: journalctl -u koala-watch-check.service says why"
+  install -d -m 755 "$(dirname "$UPDATING")"
+  echo "$$" > "$UPDATING"
+}
+
+watch_update_ended() {
+  [ -f "${WATCH_UNITS}/koala-watch-record.service" ] && [ -f "$UPDATING" ] || return 0
+  if systemctl start koala-watch-record.service; then
+    ok "root's watch has recorded root as this update leaves it, and tells what changes from here"
+  else
+    warn "root's watch did not record root as this update leaves it, so it will tell what the update changed: journalctl -u koala-watch-record.service says why"
+  fi
+  rm -f "$UPDATING"
+}
+
+update_ends() {
+  rm -f "$BINDINGS" "$VERIFY"
+  watch_update_ended
+}
+
 release_helpers() {
   local here
   here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
   BINDINGS="$(mktemp)"
   VERIFY="$(mktemp)"
-  trap 'rm -f "$BINDINGS" "$VERIFY"' EXIT
+  trap update_ends EXIT
   cp "${here}/cdktf-bindings.sh" "$BINDINGS" || die "cdktf-bindings.sh must sit beside update.sh"
   cp "${here}/verify-release.sh" "$VERIFY" || die "verify-release.sh must sit beside update.sh"
 }
@@ -270,18 +294,70 @@ joined() {
   printf '%s' "$out"
 }
 
-unbuilt() {
+left_as_made() {
   local touched=() piece
   for piece in "${REACHED[@]}"; do [ -n "${PIECE_NAMES[$piece]:-}" ] && touched+=("${PIECE_NAMES[$piece]}"); done
+  [ "${#touched[@]}" -eq 0 ] || printf ' Left as %s made them: %s.' "${NEW_COMMIT:0:12}" "$(joined "${touched[@]}")"
+}
+
+unbuilt() {
   local service="${SERVICE} still runs ${PREVIOUS_COMMIT:0:12} as it was started, and must not restart before that checkout is built"
   reached restarted && service="${SERVICE} was restarted on ${NEW_COMMIT:0:12} and is not ready"
-  local named=""
-  [ "${#touched[@]}" -gt 0 ] && named=" Left as ${NEW_COMMIT:0:12} made them: $(joined "${touched[@]}")."
-  die "$1. The rollback stopped: ${PREVIOUS_COMMIT:0:12} is checked out but not built, since $2. ${service}.${named} Fix what failed above, then run: bash ${REPO_DIR}/scripts/root-node/update.sh ${PREVIOUS_RELEASE:-${PREVIOUS_COMMIT:0:12}}"
+  die "$1. The rollback stopped: ${PREVIOUS_COMMIT:0:12} is checked out but not built, since $2. ${service}.$(left_as_made) Fix what failed above, then run: bash ${REPO_DIR}/scripts/root-node/update.sh ${PREVIOUS_RELEASE:-${PREVIOUS_COMMIT:0:12}}"
+}
+
+CAN_GO_BACK_TS="apps/backend/src/scripts/can-go-back.ts"
+CANNOT_GO_BACK=3
+
+can_go_back() {
+  local complaint asked=0
+  WHY_NOT_BACK=""
+  if [ ! -f "$CAN_GO_BACK_TS" ]; then
+    ok "The release checked out names no change to root's data that an earlier release cannot run (it has no ${CAN_GO_BACK_TS})"
+    return 0
+  fi
+  complaint="$(mktemp)"
+  WHY_NOT_BACK="$(npx tsx "$CAN_GO_BACK_TS" "$1" 2>"$complaint")" || asked=$?
+  case "$asked" in
+    0) ok "$1 can run root's data as it is now" ;;
+    "$CANNOT_GO_BACK") WHY_NOT_BACK="${WHY_NOT_BACK//$'\n'/. }" ;;
+    *) WHY_NOT_BACK="$(cat "$complaint")"; asked=1 ;;
+  esac
+  rm -f "$complaint"
+  return "$asked"
+}
+
+data_runs_on_release() {
+  local asked=0
+  step "Asking whether ${REF} can run root's data"
+  can_go_back "$REF" || asked=$?
+  case "$asked" in
+    0) return 0 ;;
+    "$CANNOT_GO_BACK") die "Refusing ${REF}: it cannot run root's data as it is now. ${WHY_NOT_BACK}. Nothing was changed, and root stays on ${PREVIOUS_RELEASE:-${PREVIOUS_COMMIT:0:12}}. Root goes forward from here: what is wrong on this release is fixed by a release after it. The only way back to ${REF} is to restore a backup of root made before this happened (docs/runbook.md, Restoring root from backup), which takes back everything root recorded since." ;;
+    *) die "Could not ask the release root runs whether ${REF} can run root's data: ${WHY_NOT_BACK}. Nothing was changed." ;;
+  esac
+}
+
+kept_forward() {
+  local why="$1" before="${PREVIOUS_RELEASE:-${PREVIOUS_COMMIT:0:12}}" reason next service
+  if [ "$2" -eq "$CANNOT_GO_BACK" ]; then
+    reason="${before} cannot run root's data as ${NEW_COMMIT:0:12} left it. ${WHY_NOT_BACK}"
+    next="Root goes forward from here: move it onto a release that fixes what failed above (bash ${REPO_DIR}/scripts/root-node/release-watch.sh <its tag>). The only way back to ${before} is to restore a backup of root made before this update (docs/runbook.md, Restoring root from backup), which takes back everything root recorded since."
+  else
+    reason="${NEW_COMMIT:0:12} could not be asked whether ${before} can run root's data as it left it (${WHY_NOT_BACK}), and root goes back only to a release known to run its data"
+    next="Once the question can be answered, bash ${REPO_DIR}/scripts/root-node/update.sh ${before} asks it again and goes back if root may."
+  fi
+  service="${SERVICE} still runs ${PREVIOUS_COMMIT:0:12} as it was started; a restart would start it on ${NEW_COMMIT:0:12}'s files, which this update did not finish setting up"
+  reached restarted && service="${SERVICE} was restarted on ${NEW_COMMIT:0:12} and is not ready"
+  die "${why}. Root was not rolled back: ${reason}. ${REPO_DIR} holds ${NEW_COMMIT:0:12}'s files, and nothing of ${before} was put back. ${service}.$(left_as_made) ${next}"
 }
 
 roll_back() {
-  local why="$1" said left=() piece
+  local why="$1" said left=() piece asked=0
+  if reached seed; then
+    can_go_back "${PREVIOUS_RELEASE:-$PREVIOUS_COMMIT}" || asked=$?
+    [ "$asked" -eq 0 ] || kept_forward "$why" "$asked"
+  fi
   warn "${why} — rolling back to ${PREVIOUS_COMMIT:0:12}"
   git clean -fdqX packages/cdktf-infra/.gen
   said="$(git checkout --detach "$PREVIOUS_COMMIT" 2>&1)" \
@@ -427,7 +503,9 @@ main() {
   work_in_flight
   previous_release
   snapshot
+  watch_update_begins
   release_to_run
+  data_runs_on_release
   check_out_release
   if [ "$NEW_COMMIT" = "$PREVIOUS_COMMIT" ]; then
     already_current

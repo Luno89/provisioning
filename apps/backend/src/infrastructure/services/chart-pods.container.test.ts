@@ -1,10 +1,12 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { parseAllDocuments } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
 import { KUBE_TOOLS } from '@koala/provision';
+import { chartRepositoryFor } from '@koala/provision/chart-sources';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
+import { keptCharts } from '../testing/kept-charts.js';
 import { koalaRightsIn, type PodAllowances } from '../../platform/testing/pod-rights.js';
 import { buildAppEnv } from '../lib/app-env.js';
 import { ClusterAccess } from './ClusterAccess.js';
@@ -16,7 +18,18 @@ interface Manifest { kind?: string; metadata?: { name?: string } }
 const REPO = resolve(import.meta.dirname, '../../../../../');
 const CDKTF = join(REPO, 'packages', 'cdktf-infra');
 const folder = await mkdtemp(join(tmpdir(), 'koala-chart-pods-'));
-afterAll(() => rm(folder, { recursive: true, force: true }));
+const charts = await keptCharts();
+afterAll(async () => {
+  await charts.close();
+  await rm(folder, { recursive: true, force: true });
+});
+
+const keptHere = async ({ chart, repository, version }: Release): Promise<string[]> => {
+  if (repository) return [chart, '--repo', chartRepositoryFor(repository, charts.url), '--version', version!];
+  const file = await charts.file(basename(chart));
+  expect(basename(file), `${chart} is kept at another version than the app installs`).toBe(`${basename(chart)}-${version}.tgz`);
+  return [file];
+};
 const access = new ClusterAccess({ here: { root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS });
 
 const synthesized = async (appType: string): Promise<Synthed> => {
@@ -39,7 +52,7 @@ const builtAs = async (appType: string): Promise<Manifest[]> => {
     return file;
   }));
   const rendered = await access.renderChart([
-    release.name, release.chart, ...(release.repository ? ['--repo', release.repository] : []), '--version', release.version!, '--namespace', appType,
+    release.name, ...(await keptHere(release)), '--namespace', appType,
     ...valueFiles.flatMap((file) => ['-f', file]),
     ...(release.set ?? []).flatMap((value) => ['--set', `${value.name}=${value.value}`]),
   ]);

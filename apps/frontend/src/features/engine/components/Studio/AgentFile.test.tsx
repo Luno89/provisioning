@@ -4,18 +4,13 @@ import AgentFile from './AgentFile'
 import type { Agent } from '../../api/agents'
 import { failingReads } from '../../../../test/read-failed'
 
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
+const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(params ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
+const went = vi.hoisted(() => vi.fn())
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter({}, went))
 
-const { stub } = vi.hoisted(() => ({
-  stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
-}))
 vi.mock('./AgentEditor', () => stub('editor'))
+vi.mock('./DefinitionHistory', () => stub('history'))
 vi.mock('./AgentTryIt', () => stub('try'))
 vi.mock('./ProcedureEditor', () => stub('canvas'))
 vi.mock('../../../memory/components/Memories', () => stub('memories'))
@@ -65,7 +60,7 @@ describe('a part of an agent, opened like a file', () => {
     render(<AgentFile agent={agent()} file="overview" />)
     expect(screen.getByText('handed work by koala')).toBeInTheDocument()
     expect(screen.getByText('run by the delivery procedure')).toBeInTheDocument()
-    expect(screen.getByText('runs research-loop').closest('a')).toHaveAttribute('href', '/studio/agents/research/procedure')
+    expect(screen.getByText('runs research-loop').closest('a')).toHaveAttribute('href', '/agents/agent/research/procedure')
     expect(screen.getByText('no checks yet')).toBeInTheDocument()
   })
 
@@ -77,6 +72,14 @@ describe('a part of an agent, opened like a file', () => {
   it('opens just that part of its definition in the editor', () => {
     render(<AgentFile agent={agent()} file="tools" />)
     expect(seen.props.editor).toMatchObject({ only: 'tools', agent: { slug: 'research' } })
+  })
+
+  it('goes back to the agents once its copy is deleted, and stays on the part when it is saved', () => {
+    render(<AgentFile agent={agent()} file="settings" />)
+    act(() => { (seen.props.editor!.onSaved as () => void)() })
+    expect(went).not.toHaveBeenCalled()
+    act(() => { (seen.props.editor!.onDeleted as () => void)() })
+    expect(went).toHaveBeenCalledWith({ to: '/agents' })
   })
 
   it('opens its memories, checks and coverage scoped to it, with the tools it holds and its runs to compare', () => {
@@ -101,6 +104,14 @@ describe('a part of an agent, opened like a file', () => {
     act(() => { (seen.props.editor!.onSaved as () => void)() })
     expect(screen.queryByTestId('editor')).toBeNull()
     expect(screen.getByRole('button', { name: 'Run a different procedure' })).toBeInTheDocument()
+  })
+
+  it('opens its history, marking what is in use now', () => {
+    render(<AgentFile agent={agent({ contentName: 'as-it-is' })} file="history" />)
+    expect(seen.props.history).toMatchObject({ kind: 'agent', id: 'research', current: 'as-it-is' })
+    expect(seen.props.history?.open).toBeUndefined()
+    render(<AgentFile agent={agent({ contentName: 'as-it-is' })} file="history" version="as-run" />)
+    expect(seen.props.history).toMatchObject({ open: 'as-run' })
   })
 
   it('says an agent that recalls nothing sees only its practices', () => {

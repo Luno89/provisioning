@@ -8,7 +8,7 @@ import { waitingDrops } from '../../../files/lib/story-drops.js';
 import { claimEvidenceFor, leavesNeedingPlan, nextLeafStep, runEvidence, taskItem } from '../../../projects/lib/grove-leaf.js';
 import { checkReport, checksFailed, runTaskChecks, type CheckOutcome } from '../../../engine/lib/task-checks.js';
 import { keepFailureArtifacts, type KeepArtifacts } from '../../../files/lib/artifacts.js';
-import { judgeCheckout, leafBriefPath, leafContext, leafFailurePath, leafWorktree, renderLeafFailure } from '../../../projects/lib/plan-documents.js';
+import { designFiles, designLine, judgeCheckout, leafBriefPath, leafContext, leafDesignFolder, leafFailurePath, leafWorktree, renderLeafFailure, type ApprovedPages } from '../../../projects/lib/plan-documents.js';
 import type { Parking } from '../../../engine/index.js';
 import type { Branch, Leaf, Tree, PlanProposal } from '../../../projects/index.js';
 import { newTask, type Task } from '../../../engine-host/tools/tasks.js';
@@ -31,6 +31,7 @@ export interface GroveOperationDeps {
   treeTypes?: ((ownerId: string) => Promise<TreeTypeSpec[]>) | undefined;
   artifacts?: { keep: KeepArtifacts } | undefined;
   parking?: ((ownerId: string, treeId: string) => Promise<Parking>) | undefined;
+  designs?: { approvedFor(ownerId: string, leafId: string): Promise<ApprovedPages | undefined> } | undefined;
   now?: (() => string) | undefined;
 }
 
@@ -121,6 +122,15 @@ export function createGroveOperations(deps: GroveOperationDeps): Record<string, 
       proposal.leafPlan && inTree.has(proposal.leafPlan.leafId) && (proposal.status === 'proposed' || proposal.status === 'adopting'));
   };
 
+  const layOutDesign = async (request: NodeRequest, environment: TreeSandbox, treeId: string, leafId: string, worktree: string): Promise<{ driver: EnvironmentDriver; design: ApprovedPages | undefined } | undefined> => {
+    if (!deps.designs) return undefined;
+    const design = await deps.designs.approvedFor(ownerOf(request), leafId);
+    const driver = await driverFor(request, environment, treeId, worktree);
+    await driver.exec({ command: `rm -rf ${leafDesignFolder(leafId)}` });
+    for (const { path, content } of design ? designFiles(leafId, design) : []) await driver.writeFile(path, content);
+    return { driver, design };
+  };
+
   const setStatus = async (request: NodeRequest, leafId: string, from: Leaf['status'][], to: Leaf['status'], also: Partial<Leaf> = {}): Promise<Leaf | undefined> => {
     const leaf = (await deps.leaves.list()).find((entry) => entry.id === leafId && entry.ownerId === ownerOf(request));
     if (!leaf || !from.includes(leaf.status)) return undefined;
@@ -208,8 +218,14 @@ export function createGroveOperations(deps: GroveOperationDeps): Record<string, 
             const drops = await mergeDrops(driver, leafId, leaf.drops ?? [], now());
             await deps.leaves.save({ ...leaf, drops, updatedAt: now() });
           }
-          const { failure, ...rest } = asked;
+          const { failure, ...given } = asked;
           const worktree = leafWorktree(leafId);
+          const laid = await layOutDesign(request, environment, tree.id, leafId, worktree);
+          if (laid) {
+            const folder = leafDesignFolder(leafId);
+            await laid.driver.exec({ command: `git add -A ${folder} && git -c user.name=koala -c user.email=koala@grove.local commit -q -m 'the design this leaf is built to' -- ${folder}` });
+          }
+          const rest = laid?.design ? { ...given, design: designLine(leafId, laid.design, 'build') } : given;
           if (typeof failure === 'string' && failure.trim()) {
             const scoped = await driverFor(request, environment, tree.id, worktree);
             const path = leafFailurePath(leafId);
@@ -259,7 +275,8 @@ export function createGroveOperations(deps: GroveOperationDeps): Record<string, 
       if (step.kind === 'waiting') return { exit: 'waiting', outputs: { reason: step.reason } };
       const task = tasks.find((entry) => entry.id === step.taskIds[0])!;
       const siblings = typeof asked.siblings === 'string' ? asked.siblings : undefined;
-      return { exit: 'run', outputs: { task: taskItem(leafId, task, siblings) } };
+      const design = typeof asked.design === 'string' ? asked.design : undefined;
+      return { exit: 'run', outputs: { task: taskItem(leafId, task, { siblings, design }) } };
     },
 
     async 'grove.file-claim'(request): Promise<StepResult> {
@@ -384,11 +401,13 @@ export function createGroveOperations(deps: GroveOperationDeps): Record<string, 
         if (!leafId || !leaf) continue;
         const commit = await prepareJudgeCheckout(driver, leafId, leaf.claim?.commit);
         const worktree = commit ? judgeCheckout(leafId) : leafWorktree(leafId);
+        const approved = (await layOutDesign(request, environment, tree.id, leafId, worktree))?.design;
         items.push({
           leafId,
           leafTitle: leaf.title,
           leafBody: leaf.body,
           ...(type?.doneMeans ? { doneMeans: type.doneMeans } : {}),
+          ...(approved ? { design: designLine(leafId, approved, 'judge') } : {}),
           treeId: tree.id,
           branchId: leaf.branchId,
           worktree,

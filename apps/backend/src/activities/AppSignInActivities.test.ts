@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { ClusterAccess, Reach, SignInBundle } from '../infrastructure/index.js';
 import {
-  ApplyAppSignInActivity, EnsureAppSignInActivity, RevokeAppClientsActivity, type AppSignInService,
+  AppCarriesSignInActivity, ApplyAppSignInActivity, EnsureAppSignInActivity, RevokeAppClientsActivity, type AppSignInService,
 } from './AppSignInActivities.js';
 
 const reach: Reach = { clusterId: 'c1', kind: 'koala' };
@@ -28,6 +28,28 @@ describe('AppSignInActivities', () => {
     signIn.ensure.mockResolvedValue({ waiting: 'sign-in through Koala is set up once the app has an address' });
     expect(await EnsureAppSignInActivity({ deploymentRecordId: 'dep-1' }, signIn)).toEqual({});
     expect(signIn.recordApplied).toHaveBeenCalledWith('dep-1', { status: 'waiting', why: 'sign-in through Koala is set up once the app has an address' });
+  });
+
+  it('finds an app set up only from outside its pod carrying all it needs, without asking the cluster', async () => {
+    const access = mock<ClusterAccess>();
+    expect(await AppCarriesSignInActivity({ namespace: 'books', clusterId: 'c1', reach, bundle }, { access })).toBe(true);
+    expect(access.kubectl).not.toHaveBeenCalled();
+  });
+
+  it('reads the app\'s own Secret and Deployments to tell whether its pod holds what its sign-in needs', async () => {
+    const access = mock<ClusterAccess>();
+    let address = 'https://shop.me.example';
+    access.kubectl.mockImplementation(async (_target, args) => (args[1] === 'secret'
+      ? JSON.stringify({ data: { KOALA_APP_URL: Buffer.from(address).toString('base64') } })
+      : JSON.stringify({ items: [{ spec: { template: { spec: { containers: [{ name: 'odoo', env: [{ name: 'KOALA_APP_URL', valueFrom: { secretKeyRef: { name: 'odoo-sign-in', key: 'KOALA_APP_URL' } } }] }] } } } }] })));
+    const inThePod: SignInBundle = { ...bundle, secretData: { KOALA_APP_URL: 'https://shop.me.example' }, env: [{ name: 'KOALA_APP_URL', secretKey: 'KOALA_APP_URL' }] };
+    expect(await AppCarriesSignInActivity({ namespace: 'shop', clusterId: 'c1', reach, bundle: inThePod }, { access })).toBe(true);
+    expect(access.kubectl.mock.calls).toEqual([
+      [reach, ['get', 'secret', 'odoo-sign-in', '-n', 'shop', '--ignore-not-found', '-o', 'json']],
+      [reach, ['get', 'deployments', '-n', 'shop', '-o', 'json']],
+    ]);
+    address = 'https://old.me.example';
+    expect(await AppCarriesSignInActivity({ namespace: 'shop', clusterId: 'c1', reach, bundle: inThePod }, { access })).toBe(false);
   });
 
   it('runs nothing in an app that did not come up, and records why sign-in was not set up', async () => {

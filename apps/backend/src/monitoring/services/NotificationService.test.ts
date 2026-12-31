@@ -32,7 +32,7 @@ describe('where an alert sends the person', () => {
     return { text: mail.toOwner.mock.lastCall![1].text, path: push.toPerson.mock.lastCall![1].path };
   };
 
-  it('is root\'s own Health page at root, which has no Infrastructure page and no Settings, whatever the alert is about', async () => {
+  it('is root\'s own Health page at root, which has no Home and no Settings, whatever the alert is about', async () => {
     for (const about of [{ kind: 'koala' }, { kind: 'cluster' }] as const) {
       const { text, path } = await alerted(true, about);
       expect(text).toContain('See its health: https://app.koala.dev/#/monitoring\n');
@@ -41,11 +41,11 @@ describe('where an alert sends the person', () => {
     }
   });
 
-  it('is the cluster\'s own page on a person\'s Koala, and Infrastructure from a push', async () => {
+  it('is the cluster\'s own page on a person\'s Koala, and Home from a push', async () => {
     const { text, path } = await alerted(false, { kind: 'cluster' });
-    expect(text).toContain('See its health: https://app.koala.dev/#/infrastructure/cluster/c\n');
-    expect(text).toContain('email alerts are on in Settings → Notifications.');
-    expect(path).toBe('/#/infrastructure');
+    expect(text).toContain('See its health: https://app.koala.dev/#/machines/c/details\n');
+    expect(text).toContain('email alerts are on in Settings › Alerts.');
+    expect(path).toBe('/#/home');
   });
 });
 
@@ -91,6 +91,24 @@ describe('emailing alerts', () => {
     expect(await service.alert(episode, 'fired')).toBe(false);
     expect(mail.toOwner).not.toHaveBeenCalled();
     expect(await service.view('o')).toEqual({ email: 'all', available: { ok: false, why: 'email is not set up on this platform (MAIL_SMTP_URL is unset)' } });
+  });
+});
+
+describe('something that happened on root', () => {
+  const event: AlertEpisode = { ...episode, name: 'Root_security_event', summary: 'Someone signed in to root over SSH at 10:00' };
+
+  it('is pushed once as it is seen and not emailed, since root\'s own watch has mailed it already, and its passing is told to nobody', async () => {
+    const service = notifications(true);
+    expect(await service.alert(event, 'fired')).toBe(false);
+    expect(await service.alert(event, 'resolved')).toBe(false);
+    expect(push.toPerson).toHaveBeenCalledTimes(1);
+    expect(mail.toOwner).not.toHaveBeenCalled();
+  });
+
+  it('is not how the watch\'s own silence is told, which goes by email even to who wants only what is down', async () => {
+    const service = notifications(true);
+    await service.set('o', 'down');
+    expect(await service.alert({ ...episode, name: 'Root_watch_silent' }, 'fired')).toBe(true);
   });
 });
 

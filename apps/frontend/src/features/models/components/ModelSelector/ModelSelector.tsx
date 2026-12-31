@@ -324,7 +324,7 @@ export default function ModelSelector({
 
             {models.length === 0 && machineOffered === 0 && modelsRead.data && !nothingRead(unread) && !nothingRead(devicesUnread) && (
               <p className="p-4 text-center text-xs text-amber-400">
-                No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
+                No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Settings → Connections.
               </p>
             )}
 

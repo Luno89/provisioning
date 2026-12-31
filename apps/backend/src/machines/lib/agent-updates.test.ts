@@ -37,7 +37,7 @@ describe('what a machine says about updating its agent', () => {
   });
 });
 
-describe('the agent state My Machines shows', () => {
+describe('the agent state Machines shows', () => {
   it('says nothing while Koala cannot name its own agent, or about a machine that never connected', () => {
     expect(agentUpdateView({ lastSeenAt: AT, agentBundle: A }, undefined)).toBeUndefined();
     expect(agentUpdateView({}, A)).toBeUndefined();

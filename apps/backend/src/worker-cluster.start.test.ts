@@ -99,7 +99,7 @@ describe('the cluster worker as it starts', () => {
 
   it('serves every cluster activity and the work being deleted waits on', async () => {
     await startClusterWorker(instanceSettings());
-    expect(world.activities).toEqual(['ApplyAppSignInActivity', 'AwaitMachineRemovedActivity', 'AwaitProjectWorkActivity', 'CheckWorkloadActivity', 'DeployAppActivity', 'DestroyAppActivity', 'DownloadModelActivity', 'EnsureAppSignInActivity', 'ProvisionPieceActivity', 'PushOpenWebUiSettingsActivity', 'ResizeDiskActivity', 'RestartWorkerActivity', 'RevokeAppClientsActivity', 'RunPipelineActivity', 'SyncConfigActivity', 'VerifyGpuRuntimeActivity']);
+    expect(world.activities).toEqual(['AppCarriesSignInActivity', 'ApplyAppSignInActivity','AwaitMachineRemovedActivity', 'AwaitProjectWorkActivity', 'CheckWorkloadActivity', 'DeployAppActivity', 'DestroyAppActivity', 'DownloadModelActivity', 'EnsureAppSignInActivity', 'ProvisionPieceActivity', 'PushOpenWebUiSettingsActivity', 'ResizeDiskActivity', 'RestartWorkerActivity', 'RevokeAppClientsActivity', 'RunPipelineActivity', 'SyncConfigActivity', 'VerifyGpuRuntimeActivity']);
   });
 });
 

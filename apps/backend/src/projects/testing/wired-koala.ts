@@ -12,7 +12,7 @@ import { engineWorkerSettingsFrom, getTemporalClient, isOff, QUEUES, type Databa
 import { testIdentityKey } from '../../platform/testing/keys.js';
 import { workerWorld } from '../../platform/testing/worker-world.js';
 import { AccessRevocations } from '../../platform/services/AccessRevocations.js';
-import { mountRouter } from '../../platform/routes/test-harness.js';
+import { mountRouter, type HarnessUser } from '../../platform/routes/test-harness.js';
 import { seedAll } from '../../scripts/seed-all.js';
 import { startCorpusStandIn } from '../../engine/testing/corpus-stand-in.js';
 import { refusalsFail, tokensNotAsked } from '../../engine/testing/run-grants.js';
@@ -29,6 +29,7 @@ import { createEngineWorker, engineWorkerSetup } from '../../worker-engine.js';
 import { GiteaService } from '../services/GiteaService.js';
 import { projectReachIn } from '../lib/project-reach.js';
 import { projectsCore, wireProjects } from '../wiring/projects.js';
+import { wirePresence } from '../wiring/presence.js';
 import { startRealGitea, type RealGitea } from './real-gitea.js';
 
 export interface Mailed { ownerId: string; subject: string; text: string }
@@ -44,6 +45,7 @@ export interface WiredKoala {
   mailed: Mailed[];
   pushed: Pushed[];
   waitsForAnswer(runId: string): Promise<string[]>;
+  asked<T>(by: HarnessUser, ask: () => Promise<T>): Promise<T>;
 }
 
 const AWAY = 'http://127.0.0.1:1';
@@ -85,7 +87,7 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
   const io = new SocketServer(http.createServer());
   const access = clusterAccessFrom(settings.clusters, { role: role.role, clusters: db.infrastructure, dataKey: keys.data });
   const infra = new InfrastructureService(terraformPlacesFor({ off: 'this test runs no Terraform' }, settings.dataDir));
-  const models = createModelService({ db, dataKey: keys.data, role, clusters: settings.clusters, infra, endpointRules: { lab: settings.lab }, dependencies });
+  const models = createModelService({ db, dataKey: keys.data, role, clusters: settings.clusters, endpointRules: { lab: settings.lab }, dependencies });
   const clusters = new ClusterService(db, access, { instanceOwnerId: ownerId });
   const index = memoryIndexReachOf(services.memoryIndex, dependencies);
   const temporalBridge = await new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusters, { dependencies, memoryIndex: index }).start();
@@ -110,25 +112,35 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
   });
   level2.service = wired.level2Service;
   wiredProjects.treeModels = wireProjects({
+    designFiles: { none: 'this test shows no designs' }, documents: wired.documentService,
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: refusalsFail, setUp: { whenUp: () => undefined }, infra, clusters, apps: mock<AppService>(),
-    temporalBridge, models, registry: engine.engineRegistry, runs: engine.engineRuns, extensions: engine.extensions, evalHost: wired.evalHost,
+    temporalBridge, models, registry: engine.engineRegistry, runs: engine.engineRuns, runCopies: engine.runCopies, extensions: engine.extensions, evalHost: wired.evalHost,
     workspaceBuilds: engine.workspaceBuilds, workspaceConclusions: engine.workspaceConclusions, workspaceRepos: engine.workspaceRepos, concluded: engine.concluded,
-    projectReach: projectReachIn(db.projects), rootToken: undefined, held: undefined,
+    projectReach: projectReachIn(db.projects), rootToken: undefined, held: undefined, presence: wirePresence({ db, io }),
   }).treeModels;
 
-  const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: services.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
+  const files = storedFilesFor({ db, minio: services.minio, temporal: getTemporalClient, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
   const stream = startEngineStream({
     role, io, db, connection: settings, core: engine, models, notices: core.notices, postNotice: core.postNotice,
     workFailures: { runEnded: async () => undefined, workflowFailed: async () => undefined }, storedFiles: files.activities, dependencies, stopsNaming: (what, reason) => { throw new Error(`${what}: ${reason}`); },
   });
   closers.push(() => stream.stop());
 
-  const mounted = await mountRouter({ db, prefix: '/', user: { id: ownerId, email }, claims: { role: 'instance', instanceOwnerId: ownerId }, router: () => tenant });
+  const owner: HarnessUser = { id: ownerId, email };
+  const mounted = await mountRouter({ db, prefix: '/', user: owner,claims: { role: 'instance', instanceOwnerId: ownerId }, router: () => tenant });
   closers.push(() => mounted.close());
 
   const temporal = await getTemporalClient();
   return {
     url: mounted.url, holdsNothing: `http://${nothingAt}`, db, keys, gitea, revocations, mailed, pushed,
+    asked: async (by, ask) => {
+      mounted.setUser(by);
+      try {
+        return await ask();
+      } finally {
+        mounted.setUser(owner);
+      }
+    },
     waitsForAnswer: (runId) => untilFound(`${runId} to wait for the owner's answer`, async () => {
       const handle = temporal.workflow.getHandle(workflowOfRun(runId));
       const { status } = await handle.describe();

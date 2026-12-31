@@ -37,12 +37,16 @@ export interface Io {
   outputFd?: number | undefined;
   heard?: Heard | undefined;
   group?: boolean | undefined;
+  program?: string | undefined;
 }
 
-export interface Streams {
+export interface Starts {
+  start(run: ProcessRun, io?: Io): Followed;
+}
+
+export interface Streams extends Starts {
   pipe(run: ProcessRun, input: NodeJS.ReadableStream): Promise<ProcessResult>;
   follow(run: ProcessRun, onOutput: (chunk: string) => void): Followed;
-  start(run: ProcessRun, io?: Io): Followed;
 }
 
 export const SIGNALLED = 128;

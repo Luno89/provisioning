@@ -1,7 +1,7 @@
 import { api } from '../../api/client'
 import type { Invitation, Joined, SharedThing, SharedWithYou } from './types'
 import { apiPath } from '@koala/engine-core/url-path'
-import type { SessionListed, Invite, MintedInvite, MyRemovalProgress, PasswordReset, PersonEntry, ProjectInviteLimits, ProjectInvitePerson, Proof, RemovalPreview, RemovalStarted, RemovalState, TwoFactorChange, TwoFactorSaved } from './types'
+import type { SecurityEventsShown, SessionListed, Invite, MintedInvite, MyRemovalProgress, PasswordReset, PersonEntry, ProjectInviteLimits, ProjectInvitePerson, Proof, RemovalPreview, RemovalStarted, RemovalState, TwoFactorChange, TwoFactorSaved } from './types'
 
 export const accountKeys = {
   removal: () => ['account', 'removal'] as const,
@@ -12,7 +12,11 @@ export const accountKeys = {
   projectInvites: () => ['admin', 'project-invites'] as const,
   sessions: () => ['account', 'sessions'] as const,
   apiClients: () => ['account', 'api-clients'] as const,
+  security: () => ['account', 'security'] as const,
 }
+
+export const getSecurityEvents = (before?: string): Promise<SecurityEventsShown> =>
+  api.get<SecurityEventsShown>('/account/security', { params: before ? { before } : {} }).then((r) => r.data)
 
 export const getProjectInviteLimits = (): Promise<ProjectInviteLimits> =>
   api.get<ProjectInviteLimits>('/admin/project-invites').then((r) => r.data)

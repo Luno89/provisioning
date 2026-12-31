@@ -1,14 +1,21 @@
 import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
-import { childScopeEnv, statOf, type TestRun } from '@koala/environments';
-import { liveRuns } from '../lib/test-runs.js';
-import { layerHangLimit, layerStoppedLine, type Tier } from '../lib/timings.js';
+import { childScopeEnv, RUN_PARENT_VARIABLE, statOf, type TestRun } from '@koala/environments';
+import type { PersonsLimit } from '../lib/stuck.js';
+import { stuckSaid, watchStuck, type Ended as WatchEnded } from '../lib/stuck-watch.js';
+import { liveRuns, RUNS_DIR, runsDir } from '../lib/test-runs.js';
+import { keepTook, usualOfRun } from '../lib/timing-record.js';
+import { muchSlower, saySlow } from '../lib/at-once.js';
+import { layerFlatAtLeast, layerRunning, layerWhat, SLOWER, type Tier } from '../lib/timings.js';
+import { judgedAs, watchLayerOutside, type OutsideJudged } from './layer-outside.js';
+import { keepStopped } from './stuck-verdicts.js';
 import { sweepUnderLimit, type Leftovers } from './sweep.js';
 
 export type Ended = { code: number | null } | { stopped: string };
 
 export interface LayerProcess {
   layer: Tier;
-  budget: number;
+  workspace: string;
+  limit?: PersonsLimit | undefined;
   command: string;
   args: readonly string[];
   cwd: string;
@@ -16,8 +23,9 @@ export interface LayerProcess {
   stdio: StdioOptions;
   parent: TestRun;
   leftovers: Leftovers;
-  spent?: number;
   ran?: readonly string[];
+  outside?: OutsideJudged;
+  now?: () => number;
 }
 
 const running = new Set<ChildProcess>();
@@ -47,27 +55,48 @@ async function stillRunning(leader: number): Promise<string[]> {
   return files;
 }
 
+export const layerRecordOf = (layer: Tier, workspace: string): string => `${layer} ${workspace}`;
+
 export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
   endWithThisProcess();
-  const left = layerHangLimit(layer.budget) * 1000 - (layer.spent ?? 0);
+  const record = layerRecordOf(layer.layer, layer.workspace);
+  const usual = usualOfRun(layer.env);
+  const runs = layer.env[RUNS_DIR] ?? runsDir();
+  const scope = childScopeEnv(layer.parent);
   return new Promise((done, failed) => {
-    const child = spawn(layer.command, [...layer.args], { cwd: layer.cwd, env: { ...layer.env, ...childScopeEnv(layer.parent) }, stdio: layer.stdio, detached: true });
+    const child = spawn(layer.command, [...layer.args], { cwd: layer.cwd, env: { ...layer.env, [RUNS_DIR]: runs, ...scope }, stdio: layer.stdio, detached: true });
     running.add(child);
+    const reachedOutside = watchLayerOutside({ layer: layer.layer, workspace: layer.workspace, runs, parent: scope[RUN_PARENT_VARIABLE], pid: () => child.pid }, layer.outside ?? judgedAs(layer.layer));
+    const now = layer.now ?? (() => performance.now());
+    const started = now();
     let stopped: string | undefined;
-    const limit = setTimeout(() => {
+    const stop = (ended: WatchEnded): void => {
       void stillRunning(child.pid!).then((files) => {
-        stopped = layerStoppedLine(layer.layer, layer.budget, files, layer.ran ?? []);
+        const told = { ...ended, line: `${ended.line}, ${layerRunning(files, layer.ran ?? [])}` };
+        stopped = stuckSaid(told);
+        keepStopped(layer.env, `layer: ${record}`, told);
         stopGroup(child);
-      }, (err: unknown) => {
+      }).catch((err: unknown) => {
         stopGroup(child);
         failed(err);
       });
-    }, Math.max(left, 0));
-    child.once('error', (err) => { clearTimeout(limit); running.delete(child); failed(err); });
-    child.once('exit', (code) => {
-      clearTimeout(limit);
+    };
+    const watch = watchStuck({
+      watched: { what: () => layerWhat(layer.layer, layer.workspace), usual: () => usual('layer', record), flatAtLeast: layerFlatAtLeast(layer.layer), ...(layer.limit ? { limit: layer.limit } : {}) },
+      roots: () => (child.pid === undefined ? [] : [child.pid]),
+      say: (line) => { process.stderr.write(`\n${line}\n`); },
+      ended: stop,
+    });
+    child.once('error', (err) => { watch.stop(); reachedOutside(); running.delete(child); failed(err); });
+    child.once('exit', (exited) => {
+      watch.stop();
+      const code = reachedOutside() && exited === 0 ? 1 : exited;
       running.delete(child);
       const ended: Ended = stopped === undefined ? { code } : { stopped };
+      const seconds = (now() - started) / 1000;
+      const slow = seconds < SLOWER.atLeastSeconds ? undefined : muchSlower(layerWhat(layer.layer, layer.workspace), seconds, usual('layer', record));
+      if (slow !== undefined) saySlow(slow, process.env);
+      if (stopped === undefined && code === 0) keepTook(layer.env, 'layer', record, seconds);
       sweepUnderLimit(layer.parent, layer.leftovers).then(() => done(ended), failed);
     });
   });

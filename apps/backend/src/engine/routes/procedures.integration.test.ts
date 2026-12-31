@@ -1,4 +1,4 @@
-import { arrayWith, objectWith } from '../../platform/lib/test-matchers.js';
+import { arrayWith, matching, objectWith } from '../../platform/lib/test-matchers.js';
 import { describe, it, expect } from 'vitest';
 import axios from 'axios';
 import { BUILT_IN_GROUPS, EXAMPLE_PROCEDURE, PROCEDURE_SCHEMA, RESEARCH_V2, builtInCatalogue, defineGroup } from '@koala/agent-engine/procedure';
@@ -7,30 +7,20 @@ import { INSTALLED_EXTENSIONS, platformCatalogue, platformGroups } from '../../e
 import { procedureToBuilderCode } from '@koala/agent-engine/procedure-builder';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
 import { proceduresRouter } from './procedures.js';
-import { ProcedureService } from '../services/ProcedureService.js';
-import { createProcedureStore } from '../../engine-host/registries/procedure-store.js';
+import { procedureSavesFor } from '../services/ProcedureSaves.js';
+import { procedureServiceOn } from '../testing/procedure-service.js';
 
 const harness = (): Promise<Harness> => mountRouter({
   prefix: '/api/procedures',
-  router: (db) => proceduresRouter({
-    procedures: new ProcedureService({
-      procedures: createProcedureStore({ sources: { list: (ownerId) => db.engine.getProcedures(ownerId) } }),
-      sources: {
-        get: (ownerId, id) => db.engine.getProcedure(ownerId, id),
-        save: (source) => db.engine.saveProcedure(source),
-        delete: (ownerId, id) => db.engine.deleteProcedure(ownerId, id),
-      },
-      known: async () => ({ tools: new Set(['list_tasks']), agents: new Set(['research']) }),
-      effort: { list: (ownerId, procedureId) => db.engine.getRunEffort(ownerId, procedureId) },
-      now: () => '2026-09-16T00:00:00.000Z',
-    }),
-  }),
+  router: (db) => proceduresRouter({ procedures: procedureServiceOn(db) }),
 });
+
+const nameOf = async (h: Harness, id: string): Promise<string> => (await axios.get<{ contentName: string }>(h.url(`/api/procedures/${id}`))).data.contentName;
 
 const quiet = { validateStatus: () => true };
 
 type Listed = { procedures: { id: string; mine: boolean; version: string }[]; unreadable: unknown[] };
-type Saved = { procedure: { version: string; nodes: { id: string }[] }; problems: { message: string }[] };
+type Saved = { procedure: { version: string; name: string; nodes: { id: string }[] }; contentName: string; problems: { message: string }[] };
 
 describe('procedures routes', () => {
   it('lists the built-ins, marked as not yours', async () => {
@@ -47,7 +37,7 @@ describe('procedures routes', () => {
   it('reads one procedure in full, and says when there is none', async () => {
     const h = await harness();
 
-    expect((await axios.get(h.url('/api/procedures/research'))).data).toEqual({ procedure: RESEARCH_V2, mine: false });
+    expect((await axios.get(h.url('/api/procedures/research'))).data).toEqual({ procedure: RESEARCH_V2, mine: false, contentName: matching(/^[0-9a-f]{64}$/) });
     expect((await axios.get(h.url('/api/procedures/ghost'), quiet)).status).toBe(404);
 
     await h.close();
@@ -68,9 +58,11 @@ describe('procedures routes', () => {
     const h = await harness();
 
     const first = await axios.put<Saved>(h.url('/api/procedures/quick-answer'), EXAMPLE_PROCEDURE);
-    const second = await axios.put<Saved>(h.url('/api/procedures/quick-answer'), EXAMPLE_PROCEDURE);
+    const second = await axios.put<Saved>(h.url(`/api/procedures/quick-answer?from=${await nameOf(h, 'quick-answer')}`), { ...EXAMPLE_PROCEDURE, name: 'Quicker' });
+    const stale = await axios.put(h.url(`/api/procedures/quick-answer?from=${first.data.contentName}`), { ...EXAMPLE_PROCEDURE, name: 'Quickest' }, quiet);
     expect(first.data.procedure.version).toBe('1');
     expect(second.data.procedure.version).toBe('2');
+    expect(stale).toMatchObject({ status: 409, data: { newest: { number: 2 }, since: [{ number: 2, by: { kind: 'person', id: TEST_USER.id } }] } });
     expect((await axios.get(h.url('/api/procedures/quick-answer'))).data).toMatchObject({ mine: true, procedure: { version: '2' } });
 
     h.setUser({ ...TEST_USER, id: 'someone-else' });
@@ -82,13 +74,34 @@ describe('procedures routes', () => {
   it('shadows a built-in with your copy, and deleting the copy brings the built-in back', async () => {
     const h = await harness();
 
-    await axios.put(h.url('/api/procedures/research'), { ...RESEARCH_V2, budget: { maxRounds: 9 } });
+    const builtIn = await nameOf(h, 'research');
+    await axios.put(h.url(`/api/procedures/research?from=${builtIn}`), { ...RESEARCH_V2, budget: { maxRounds: 9 } });
     expect((await axios.get(h.url('/api/procedures/research'))).data).toMatchObject({ mine: true, procedure: { budget: { maxRounds: 9 } } });
 
     expect((await axios.delete(h.url('/api/procedures/research'))).status).toBe(200);
-    expect((await axios.get(h.url('/api/procedures/research'))).data).toEqual({ procedure: RESEARCH_V2, mine: false });
+    expect((await axios.get(h.url('/api/procedures/research'))).data).toEqual({ procedure: RESEARCH_V2, mine: false, contentName: builtIn });
     expect((await axios.delete(h.url('/api/procedures/research'), quiet)).status).toBe(404);
 
+    await h.close();
+  });
+
+  it('keeps every version after the copy is deleted, opens and compares them, and restores one as the next number', async () => {
+    const h = await harness();
+    const first = await axios.put<Saved>(h.url('/api/procedures/quick-answer'), EXAMPLE_PROCEDURE);
+    await axios.put(h.url(`/api/procedures/quick-answer?from=${first.data.contentName}`), { ...EXAMPLE_PROCEDURE, name: 'Quicker' });
+    await axios.delete(h.url('/api/procedures/quick-answer'));
+
+    expect((await axios.get<{ deleted: unknown[] }>(h.url('/api/procedures'))).data.deleted).toMatchObject([{ id: 'quick-answer', last: 2 }]);
+    expect((await axios.get(h.url('/api/procedures/quick-answer/versions'))).data).toMatchObject({ versions: [{ number: 2, changed: ['The name went from "Quick answer" to "Quicker"'] }, { number: 1 }] });
+    expect((await axios.get(h.url(`/api/procedures/quick-answer/versions/${first.data.contentName}`))).data).toMatchObject({ version: { number: 1 }, contents: { name: 'Quick answer' } });
+    expect((await axios.get(h.url('/api/procedures/quick-answer/versions/compare?before=1&after=2'))).data).toMatchObject({ changed: ['The name went from "Quick answer" to "Quicker"'], before: { number: 1 }, after: { number: 2 } });
+
+    const restored = await axios.post<Saved>(h.url('/api/procedures/quick-answer/versions/1/restore'));
+    expect(restored.data).toMatchObject({ contentName: first.data.contentName, procedure: { version: '3', name: 'Quick answer' } });
+
+    h.setUser({ ...TEST_USER, id: 'someone-else' });
+    expect((await axios.get(h.url('/api/procedures/quick-answer/versions'))).data).toEqual({ versions: [] });
+    expect((await axios.get(h.url(`/api/procedures/quick-answer/versions/${first.data.contentName}`), quiet)).status).toBe(404);
     await h.close();
   });
 
@@ -133,12 +146,7 @@ describe('procedures routes', () => {
       router: (database) => {
         db = database;
         return proceduresRouter({
-          procedures: new ProcedureService({
-            procedures: createProcedureStore({ sources: { list: (ownerId) => database.engine.getProcedures(ownerId) } }),
-            sources: { get: async () => undefined, save: async () => undefined, delete: async () => undefined },
-            known: async () => ({ tools: new Set(), agents: new Set() }),
-            effort: { list: (ownerId, procedureId) => database.engine.getRunEffort(ownerId, procedureId) },
-          }),
+          procedures: procedureServiceOn(database),
         });
       },
     });
@@ -164,16 +172,13 @@ describe('procedures routes', () => {
     const h = await mountRouter({
       prefix: '/api/procedures',
       router: (database) => {
-        extensions = new ExtensionService({ store: database.engine, installed: INSTALLED_EXTENSIONS, catalogue: platformCatalogue, sharedGroups: platformGroups });
+        extensions = new ExtensionService({ store: database.engine, saves: procedureSavesFor(database), installed: INSTALLED_EXTENSIONS, catalogue: platformCatalogue, sharedGroups: platformGroups });
         const published = (ownerId: string) => extensions!.groups(ownerId);
         return proceduresRouter({
-          procedures: new ProcedureService({
-            procedures: createProcedureStore({ sources: { list: (ownerId) => database.engine.getProcedures(ownerId) }, published }),
-            sources: { get: (ownerId, id) => database.engine.getProcedure(ownerId, id), save: (source) => database.engine.saveProcedure(source), delete: (ownerId, id) => database.engine.deleteProcedure(ownerId, id) },
+          procedures: procedureServiceOn(database, {
             known: async () => ({ tools: new Set(), agents: new Set() }),
             hidden: (ownerId) => extensions!.hidden(ownerId),
             published,
-            effort: { list: (ownerId, procedureId) => database.engine.getRunEffort(ownerId, procedureId) },
           }),
         });
       },
@@ -211,7 +216,7 @@ describe('procedures routes', () => {
     expect(listed.data.unreadable).toEqual([]);
 
     await extensions!.setEnabled(TEST_USER.id, 'loud', false);
-    const refused = await axios.put<Saved>(h.url('/api/procedures/greeter'), greeter, quiet);
+    const refused = await axios.put<Saved>(h.url(`/api/procedures/greeter?from=${saved.data.contentName}`), greeter, quiet);
     expect(refused.status).toBe(400);
     expect(JSON.stringify(refused.data)).toMatch(/loud.shout@1, from an extension that is switched off/);
     await h.close();

@@ -1,6 +1,7 @@
 import { createSandboxDriver } from '../drivers/sandbox.js';
 import type { HostNodeServices } from '../nodes/services.js';
 import type { ImageBuilder } from '../sandboxes/image-builder.js';
+import type { MemoryToolStore } from '../tools/memory-tools.js';
 
 export const READY_IMAGES: ImageBuilder = {
   ensure: async (plan) => plan.base,
@@ -17,13 +18,15 @@ export const TEST_MODELS = {
   }),
 };
 
-export const NO_MEMORIES: HostNodeServices['memories'] = {
+export const NO_MEMORIES: MemoryToolStore = {
   list: async () => [],
   save: async () => undefined,
   index: async () => undefined,
   unindex: async () => undefined,
   search: async () => [],
   markedProjects: async () => [],
+  grant: async () => undefined,
+  conversation: async () => undefined,
 };
 
 const noIndex = (): never => { throw new Error('nothing here keeps a memory index'); };

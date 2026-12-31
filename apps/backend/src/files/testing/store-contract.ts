@@ -98,7 +98,19 @@ export function filesStoreContract(make: () => Promise<FilesStore>): void {
       expect(await paths(store)).toEqual(['a.txt', 'taken.txt']);
     });
 
-    it('takes committing a kept file again as done, and refuses an upload it does not hold, the same path twice at once, or a file where a folder is', async () => {
+    it('keeps nothing more of a project being deleted, neither its files nor the pages of its designs', async () => {
+      const store = await make();
+      await store.beginStoredFile(upload('f1', 'a.txt'));
+      await store.beginStoredFile(upload('page', 'd1/s1/o1/1.html', { scope: { kind: 'design', id: 'p1' } }));
+      const asked: string[] = [];
+      const holdOpen = async (_tx: unknown, projectId: string) => { asked.push(projectId); return false; };
+      for (const id of ['f1', 'page']) {
+        expect(await store.commitStoredFiles([{ id, size: 1 }], { replace: false, holdOpen }, LATER), id).toMatchObject({ ok: false, status: 409 });
+      }
+      expect(asked).toEqual(['p1', 'p1']);
+    });
+
+    it('takes committing a kept file again as done,and refuses an upload it does not hold, the same path twice at once, or a file where a folder is', async () => {
       const store = await make();
       expect(await store.commitStoredFiles([{ id: 'never', size: 1 }], { replace: true, holdOpen: EVERY_PROJECT_OPEN }, AT)).toMatchObject({ ok: false, status: 404 });
       await kept(store, 'done', 'done.txt', 7);

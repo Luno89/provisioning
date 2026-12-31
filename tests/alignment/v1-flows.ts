@@ -79,8 +79,8 @@ export const V1_FLOWS: Flow[] = [
       },
       {
         id: 'B7',
-        does: 'The machine shows on My Machines: online, its cluster stopped, its GPUs listed.',
-        screen: { on: 'instance', route: '/mesh', component: `${UI}/machines/components/MyMachines.tsx#MyMachines` },
+        does: 'The machine shows on Machines: online, its cluster stopped, its GPUs listed.',
+        screen: { on: 'instance', route: '/machines', component: `${UI}/machines/components/MachinesPage.tsx#MachinesPage` },
         code: ['apps/frontend/src/features/machines/api.ts#listLocalAgentDevices'],
         job: 'See their machines',
         decisions: ['adding-a-machine-is-the-product', 'gpu-is-core'],
@@ -108,8 +108,8 @@ export const V1_FLOWS: Flow[] = [
       },
       {
         id: 'C3',
-        does: 'While Koala is on the machine and it is on power, the agent keeps it from sleeping, and My Machines says so.',
-        screen: { on: 'instance', route: '/mesh', component: `${UI}/machines/components/MyMachines.tsx#MyMachines` },
+        does: 'While Koala is on the machine and it is on power, the agent keeps it from sleeping, and Machines says so.',
+        screen: { on: 'instance', route: '/machines', component: `${UI}/machines/components/MachinesPage.tsx#MachinesPage` },
         code: ['apps/frontend/src/features/machines/api.ts#listLocalAgentDevices'],
         job: 'See their machines',
         decisions: ['machine-lifecycle'],
@@ -147,7 +147,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'D3',
         does: 'With no default model yet, they are asked for one; in v1 the way is a model on their own machine.',
-        screen: { on: 'instance', component: `${UI}/models/components/FirstModel.tsx#FirstModel` },
+        screen: { on: 'instance', component: `${UI}/home/components/FirstSteps.tsx#FirstSteps` },
         code: ['apps/frontend/src/features/models/api.ts#setDefaultModel'],
         job: 'Make a model the default',
         decisions: ['v1', 'cluster-on-demand', 'agents-on-the-host'],
@@ -157,27 +157,27 @@ export const V1_FLOWS: Flow[] = [
   {
     id: 'E',
     title: 'Run a model on their GPU',
-    who: 'Infrastructure on their Koala',
+    who: 'Apps and Home on their Koala',
     steps: [
       {
         id: 'E1',
-        does: 'Infrastructure\'s sections are clearly divided, and with no app yet, deploying one is the obvious thing on the page. Deploy opens the catalogue; they pick TabbyAPI or vLLM, the machine, the model and how many GPUs, the GPUs offered from the machine\'s own report.',
-        screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/AppsSection.tsx#AppsSection` },
-        code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#listAppCatalogue', 'apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp'],
+        does: 'With no app yet, adding one is the obvious thing on Apps, and Home\'s first steps lead there. Add an app opens the catalogue; they pick TabbyAPI or vLLM, the machine, the model and how many GPUs, the GPUs offered from the machine\'s own report.',
+        screen: { on: 'instance', route: '/apps', component: `${UI}/apps/components/AppsPage.tsx#AppsPage` },
+        code: ['apps/frontend/src/features/apps/api/deployments.ts#listAppCatalogue', 'apps/frontend/src/features/apps/api/deployments.ts#deployApp'],
         decisions: ['deploy-from-a-catalogue', 'gpu-is-core', 'cluster-on-demand'],
       },
       {
         id: 'E2',
         does: 'GPUs asked for but unusable: the deploy is refused with what to fix. A model server asking for 0 GPUs is refused.',
-        screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDeployWizard/index.tsx#AppDeployWizard` },
-        code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp'],
+        screen: { on: 'instance', component: `${UI}/apps/components/AppDeployWizard/index.tsx#AppDeployWizard` },
+        code: ['apps/frontend/src/features/apps/api/deployments.ts#deployApp'],
         decisions: ['gpu-unusable', 'cluster-on-demand'],
       },
       {
         id: 'E3',
-        does: 'The machine offline: the deploy waits with no deadline, Needs attention says why, and it goes ahead when the machine connects.',
-        screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/Overview.tsx#Overview` },
-        code: ['apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure'],
+        does: 'The machine offline: the deploy waits with no deadline, Home says why under Needs you, and it goes ahead when the machine connects.',
+        screen: { on: 'instance', route: '/home', component: `${UI}/home/components/NeedsYou.tsx#NeedsYou` },
+        code: ['apps/frontend/src/features/home/api/home.ts#getHome'],
         decisions: ['machine-lifecycle', 'cluster-on-demand', 'agents-on-the-host'],
       },
       {
@@ -191,26 +191,26 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'E5',
         does: 'The model downloads on that machine, into its own cache, and the app\'s page shows the download.',
-        screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDashboard/index.tsx#AppDashboard` },
+        screen: { on: 'instance', route: '/apps/$id', component: `${UI}/apps/components/AppPage/index.tsx#AppPage` },
         decisions: ['gpu-is-core', 'download-shown', 'cluster-on-demand'],
       },
       {
         id: 'E6',
         does: 'The app runs and answers; its page shows its health and address.',
-        screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDashboard/index.tsx#AppDashboard` },
+        screen: { on: 'instance', route: '/apps/$id', component: `${UI}/apps/components/AppPage/index.tsx#AppPage` },
         decisions: ['monitoring-per-person', 'exposing-apps', 'cluster-on-demand', 'immich-cpu-unless-picked'],
       },
       {
         id: 'E7',
         does: 'Apps reads each cluster as it lists. An app on a cluster just read shows what was read, its namespace there or not; an app on a stopped or unreachable machine stays listed, marked as not checked with why. Reading never deletes or marks synced.',
-        screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/AppsSection.tsx#AppsSection` },
-        code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments'],
+        screen: { on: 'instance', route: '/apps', component: `${UI}/apps/components/AppsPage.tsx#AppsPage` },
+        code: ['apps/frontend/src/features/apps/api/deployments.ts#listDeployments'],
         decisions: ['what-apps-show', 'saved-only-when-true', 'cluster-on-demand', 'agents-on-the-host', 'immich-cpu-unless-picked'],
       },
       {
         id: 'E8',
         does: 'What Koala did not deploy shows only on the cluster\'s page as put there another way. The discover routes go.',
-        screen: { on: 'instance', route: '/infrastructure/cluster/$id', component: `${UI}/infrastructure/components/ClusterPage.tsx#ClusterPage` },
+        screen: { on: 'instance', route: '/machines/$id/$tab', component: `${UI}/infrastructure/components/ClusterPage.tsx#ClusterPage` },
         code: ['apps/frontend/src/features/infrastructure/api/infrastructure.ts#getClusterContents'],
         decisions: ['what-apps-show', 'no-koala-made-k3d-clusters', 'cluster-on-demand', 'agents-on-the-host'],
       },
@@ -226,12 +226,12 @@ export const V1_FLOWS: Flow[] = [
   {
     id: 'F',
     title: 'Chat with their own model',
-    who: 'Studio, then Koala',
+    who: 'Models, then Koala',
     steps: [
       {
         id: 'F1',
         does: 'The running model is offered as a model; they make it the default.',
-        screen: { on: 'instance', route: '/studio/models', component: `${UI}/models/components/ModelsView.tsx#ModelsView` },
+        screen: { on: 'instance', route: '/models', component: `${UI}/models/components/ModelsPage.tsx#ModelsPage` },
         code: ['apps/frontend/src/features/models/api.ts#setDefaultModel'],
         job: 'Make a model the default',
         decisions: ['v1', 'cluster-on-demand', 'agents-on-the-host'],
@@ -248,12 +248,12 @@ export const V1_FLOWS: Flow[] = [
   {
     id: 'G',
     title: 'More machines, and removing one',
-    who: 'My Machines',
+    who: 'Machines',
     steps: [
       {
         id: 'G1',
         does: 'A second machine joins the same way with the box unticked, and waits stopped until something is deployed to it.',
-        screen: { on: 'instance', route: '/mesh', component: `${UI}/machines/components/MyMachines.tsx#MyMachines` },
+        screen: { on: 'instance', route: '/machines/add', component: `${UI}/machines/components/MachineAdd.tsx#MachineAdd` },
         code: ['apps/frontend/src/features/machines/api.ts#createMachineJoinCode'],
         job: 'Add a machine',
         decisions: ['adding-a-machine-is-the-product', 'cluster-on-demand', 'koala-on-a-machine'],
@@ -261,7 +261,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'G2',
         does: 'Removing a machine lists its apps, asks once, then destroys them with it; removing the one holding Koala removes Koala too, typed to confirm.',
-        screen: { on: 'instance', route: '/mesh', component: `${UI}/machines/components/MyMachines.tsx#MyMachines` },
+        screen: { on: 'instance', route: '/machines/$id', component: `${UI}/machines/components/MachinePage.tsx#MachinePage` },
         code: ['apps/frontend/src/features/machines/api.ts#deleteLocalAgentDevice'],
         decisions: ['machine-lifecycle', 'cluster-on-demand'],
       },
@@ -282,7 +282,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'H2',
         does: 'Picking a release: their Koala first checks it can start the upgrade, and only then does root record the pick; otherwise nothing is saved and the page says why.',
-        screen: { on: 'instance', route: '/settings', component: `${UI}/instances/components/InstanceUpdates.tsx#InstanceUpdates` },
+        screen: { on: 'instance', route: '/settings/$section', component: `${UI}/instances/components/InstanceUpdates.tsx#InstanceUpdates` },
         code: ['apps/frontend/src/features/instances/api/instance-updates.ts#changeInstanceUpdates'],
         decisions: ['saved-only-when-true'],
       },

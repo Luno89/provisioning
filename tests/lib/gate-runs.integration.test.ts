@@ -160,6 +160,7 @@ esac
     env('VULN_FAKE_MODE_FILE', control);
     env('VULN_FAKE_REPORT', report);
     env('npm_config_fetch_retries', '0');
+    env('npm_config_registry', 'http://127.0.0.1:1');
     return { repo, serve: (mode) => serve(control, mode) };
   }
 

@@ -10,6 +10,7 @@ import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/ht
 import { DestroyAppActivity, type DestroyAppArgs } from '../activities/DestroyAppActivity.js';
 import { handedReach } from '../activities/handed-reach.js';
 import { untilListed } from '../infrastructure/testing/rolled-out.js';
+import { podsRefused } from '../infrastructure/testing/no-pods.js';
 import { testNamespaces } from '../infrastructure/testing/test-namespaces.js';
 import { ClusterAccess } from '../infrastructure/services/ClusterAccess.js';
 import { InfrastructureService, terraformPlacesFor } from '../infrastructure/services/InfrastructureService.js';
@@ -54,7 +55,7 @@ const placedRefused = async (args: DeployAppArgs) => {
   deployed.push({ clusterId: args.clusterId, reach });
   const namespace = args.namespace!;
   await access.kubectl(reach, ['create', 'namespace', namespace]);
-  await access.kubectl(reach, ['create', 'quota', 'none', '-n', namespace, '--hard=pods=0']);
+  await podsRefused((more, input) => access.kubectl(reach, more, input), namespace);
   await access.kubectl(reach, ['create', 'deployment', args.name, '-n', namespace, '--image=registry.k8s.io/pause:3.9']);
   await untilListed(access.chartCluster(reach), `${args.name} in ${namespace} to be refused its pods`, [{ kind: 'Deployment', path: `/apis/apps/v1/namespaces/${namespace}/deployments` }], (listed) => {
     const deployment = listed.items.find((item) => item.metadata?.name === args.name) as { status?: { conditions?: { type?: string; status?: string }[] } } | undefined;

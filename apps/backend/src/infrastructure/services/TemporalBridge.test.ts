@@ -1184,6 +1184,16 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     expect(startedWith(workflow)?.args[0]).not.toHaveProperty('machine');
   });
 
+  it('asks for an app\'s sign-in alone to be brought up to date, and for all of it when its settings change', async () => {
+    const { db, ready, workflow } = starting();
+    await db.infrastructure.saveDeploymentInfo(app);
+    await ready().syncSignIn('shop');
+    expect(startedWith(workflow)?.args[0]).toMatchObject({ deploymentRecordId: 'shop', signInOnly: true });
+    await db.infrastructure.saveDeploymentInfo({ id: 'shop', status: 'running' });
+    await ready().syncConfig('shop');
+    expect(startedWith(workflow)?.args[0]).not.toHaveProperty('signInOnly');
+  });
+
   it('starts nothing and changes no record when the app\'s cluster cannot be reached', async () => {
     const { db, ready, workflow, access } = starting();
     await db.infrastructure.saveDeploymentInfo(app);

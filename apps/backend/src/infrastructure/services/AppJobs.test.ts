@@ -101,6 +101,19 @@ describe('asking for a job on an app', () => {
     expect(await service.ask(waiting, 'app-deploy')).toMatchObject({ started: 'app-shop1-3' });
     expect(startedIds()).toEqual(['app-shop1-3', 'app-shop1-3']);
   });
+
+  it.each([
+    ['its sign-in alone while that waits', true, true, true],
+    ['the settings its owner changed meanwhile too, never losing them to a sign-in that waited', true, false, undefined],
+    ['the settings still waiting too, when Koala then finds its sign-in changed', false, true, undefined],
+  ])('brings an app up to date with %s', async (_what, first, then, signInOnly) => {
+    const { db, service, workflow, record } = jobs();
+    await db.infrastructure.saveDeployment(SHOP);
+    workflow.start.mockRejectedValueOnce(DOWN());
+    await service.ask(SHOP, 'app-sync-config', { signInOnly: first });
+    await service.ask((await record())!, 'app-sync-config', { signInOnly: then });
+    expect((workflow.start.mock.calls.at(-1)![1].args as unknown as [{ signInOnly?: boolean }])[0].signInOnly).toBe(signInOnly);
+  });
 });
 
 describe('asks Temporal could not take', () => {

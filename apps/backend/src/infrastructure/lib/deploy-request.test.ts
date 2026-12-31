@@ -23,8 +23,14 @@ describe('a deploy request read from what was sent', () => {
   it('keeps the fields a deployment has, by their kind, and leaves out the rest', () => {
     expect(deployRequestOf({
       name: 'shop', clusterId: 'c1', appType: 'vllm', strategy: 'native', vllmGpuCount: 2, vllmToolCallingEnabled: true,
-      modules: ['sale'], storage: { data: '10Gi' }, palworldPlayers: '16',
-    })).toEqual({ name: 'shop', clusterId: 'c1', appType: 'vllm', strategy: 'native', vllmGpuCount: 2, vllmToolCallingEnabled: true, modules: ['sale'], storage: { data: '10Gi' } });
+      modules: [], storage: { data: '10Gi' }, palworldPlayers: '16',
+    })).toEqual({ name: 'shop', clusterId: 'c1', appType: 'vllm', strategy: 'native', vllmGpuCount: 2, vllmToolCallingEnabled: true, storage: { data: '10Gi' } });
+  });
+
+  it('refuses modules to build into an app\'s image, since no cluster pulls from this computer\'s Docker, and says where they go', () => {
+    for (const modules of [['sale'], 'sale']) {
+      expect(() => deployRequestOf({ name: 'shop', appType: 'odoo', modules })).toThrow(new DeployRequestProblem('Koala builds no modules into an app\'s image, which no cluster it reaches could pull; release the modules through the project\'s repository instead'));
+    }
   });
 
   it('reads the numbers a form sends as text as numbers, and an empty field as not given', () => {

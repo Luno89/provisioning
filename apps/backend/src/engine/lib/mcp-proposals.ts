@@ -118,7 +118,7 @@ export function draftServerProposal(parsed: Record<string, unknown>, known: Prop
   if (existing) {
     const server = known.servers.find((candidate) => candidate.name === existing);
     if (!server) return { problem: `there is no MCP server called "${existing}"; list_mcp_servers shows the ones there are` };
-    if (Object.keys(extras).length > 0) return { problem: 'a server you already have is changed on its page in the Studio; propose only who should hold it' };
+    if (Object.keys(extras).length > 0) return { problem: 'a server you already have is changed on its page on Agents, under Tools; propose only who should hold it' };
     const to = given(server.name);
     if (to.length === 0) return { problem: agents?.length ? `${agents.join(', ')} already hold${agents.length === 1 ? 's' : ''} ${server.name}` : 'name the agents who should hold it' };
     const workspace = server.runs.where === 'workspace';

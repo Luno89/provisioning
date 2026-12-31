@@ -18,7 +18,6 @@ const secrets = (count: number): string => Array.from({ length: count }, (_, at)
 const LARGEST: DeploymentMetadata = {
   id: 'big1', name: 'big', clusterId: 'c1', strategy: 'native', status: 'running', ownerId: 'ann', deploymentId: 'big1-stack', namespace: 'big-1a2b3c',
   appType: 'gitapp', gitappProjectId: 'p1', gitappImageTag: 'registry.local:5000/acme/big:abc123', gitappEnv: secrets(3000),
-  modules: Array.from({ length: 400 }, (_, at) => `module_${at}`),
 };
 
 describe('the largest ask, started through the production converter and its store', () => {

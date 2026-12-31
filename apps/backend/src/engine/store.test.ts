@@ -3,8 +3,27 @@ import type { Db } from 'mongodb';
 import { engineStoreContract } from './testing/store-contract.js';
 import { MemoryEngineStore } from './testing/memory-store.js';
 import { MongoEngineStore } from './store.js';
+import type { DefinitionVersion } from './lib/definition-versions.js';
+import { keptInTheFake, watchedCollection } from '../platform/testing/watched-collection.js';
 
 engineStoreContract(async () => new MemoryEngineStore());
+
+describe('following the versions people save, as Mongo hands them over', () => {
+  it('hands over every version written, as it is kept and without Mongo\'s own key', async () => {
+    await keptInTheFake('definitionVersions');
+    const { collection, streams, opened } = watchedCollection('definitionVersions');
+    const heard: DefinitionVersion[] = [];
+    const asked: string[] = [];
+    const watching = new MongoEngineStore(() => ({ collection: (name: string) => { asked.push(name); return collection; } }) as unknown as Db).watchDefinitionVersions((version) => heard.push(version));
+    const version = { ownerId: 'ann', kind: 'agent', id: 'digger', number: 2, name: 'n', at: 'then', by: { kind: 'person', id: 'ann' }, changed: [] };
+    streams[0]!.emit('change', { operationType: 'insert', fullDocument: { _id: 'ann:agent:digger:2', ...version } });
+    expect(heard).toEqual([version]);
+    expect(opened).toEqual([{ pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] } } }], options: { fullDocument: 'required' } }]);
+    expect(new Set(asked)).toEqual(new Set(['definitionVersions']));
+    await watching.close();
+    expect(streams[0]!.closed).toBe(1);
+  });
+});
 
 describe('when a run family was last read, as Mongo is asked to keep it', () => {
   it('writes it as a date, so the index that forgets families nobody read for a while can expire them, and hands it back as an ISO string', async () => {

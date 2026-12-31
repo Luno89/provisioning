@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import axios from 'axios';
-import { mock } from 'vitest-mock-extended';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { deploymentsRouter } from './deployments.js';
 import { mountRouter, type Harness } from '../../platform/routes/test-harness.js';
@@ -11,7 +10,6 @@ import { AppService } from '../services/AppService.js';
 import { ClusterService } from '../services/ClusterService.js';
 import { testClusterAccess } from '../testing/cluster-access.js';
 import { TemporalBridge } from '../services/TemporalBridge.js';
-import type { InfrastructureService } from '../services/InfrastructureService.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 
@@ -33,7 +31,6 @@ let stopBridge: (() => Promise<void>) | undefined;
 beforeAll(async () => {
   env = await temporalTestEnvironment();
   db = await testDatabase();
-  const infra = mock<InfrastructureService>();
   for (const person of [ANN, BOB]) await db.infrastructure.saveCluster({ id: `machine-${person.id}`, name: person.id, machineId: person.id, status: 'stopped', ownerId: person.id });
   const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: KEY }));
   const bridge = new TemporalBridge(db, testDataDir(), undefined, KEY, clusters);
@@ -43,7 +40,7 @@ beforeAll(async () => {
   h = await mountRouter({
     prefix: '/api/deployments',
     db,
-    router: () => deploymentsRouter({ appService: new AppService(db, infra, clusters, {} as never), clusterService: clusters, appExposureService: {} as never, temporalBridge: bridge, toolCalling: {} as never, db, io: undefined as never }),
+    router: () => deploymentsRouter({ appService: new AppService(db, clusters), clusterService: clusters, appExposureService: {} as never, temporalBridge: bridge, toolCalling: {} as never, db }),
   });
 });
 

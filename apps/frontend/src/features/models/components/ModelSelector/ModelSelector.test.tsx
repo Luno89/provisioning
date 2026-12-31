@@ -129,7 +129,7 @@ describe('ModelSelector popover', () => {
     vi.mocked(modelsApi.listModels).mockResolvedValue([])
     renderSelector({ machines: true })
     fireEvent.click(screen.getByRole('button'))
-    expect(await screen.findByText('No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.')).toBeInTheDocument()
+    expect(await screen.findByText('No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Settings → Connections.')).toBeInTheDocument()
   })
 
   it('does not say there are no models when your machines offer some', async () => {

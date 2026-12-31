@@ -82,7 +82,7 @@ describe('npm run dns:issue-check', () => {
     const said: string[] = [];
     const bare = await operatorWithPorkbun('none');
     expect(await dnsIssueCheck([ZONE], { dns: bare.dns, db: bare.db, env, log: (line) => said.push(line), image: PINNED_CADDY, issue: neverIssued })).toBe(false);
-    expect(said).toContainEqual(expect.stringMatching(/^ {2}✗ no Porkbun DNS credentials are stored under Cloud providers\./));
+    expect(said).toContainEqual(expect.stringMatching(/^ {2}✗ no Porkbun DNS credentials are stored under Settings › Connections\./));
   });
 
   it('refuses to run on a box with no operator unless told whose credentials to use', async () => {

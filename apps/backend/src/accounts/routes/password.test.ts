@@ -6,7 +6,8 @@ import type { PasswordService } from '../services/PasswordService.js';
 import { passwordRouter } from './password.js';
 import type { Devices } from './device.js';
 
-const KEPT = { session: 'the-session-the-change-was-made-in', rootSid: 'its-session-at-root' };
+const HERE = expect.objectContaining({ address: '127.0.0.1' }) as unknown;
+const KEPT ={ session: 'the-session-the-change-was-made-in', rootSid: 'its-session-at-root' };
 
 async function set(passwords = mock<PasswordService>()) {
   const devices = mock<Devices>();
@@ -20,7 +21,7 @@ describe('/api/auth/password', () => {
     passwords.forgot.mockResolvedValue({ ok: true, reset: 'r1', devCode: '123456' });
     const answer = await routes.post('/api/auth/password/forgot', { email: 'ann@example.com' }, { user: null });
     expect(answer.data).toEqual({ reset: 'r1', devCode: '123456' });
-    expect(passwords.forgot).toHaveBeenCalledWith('ann@example.com');
+    expect(passwords.forgot).toHaveBeenCalledWith('ann@example.com', HERE);
   });
 
   it('hands back no code when none is shown', async () => {
@@ -41,7 +42,7 @@ describe('/api/auth/password', () => {
     const { passwords, routes } = await set();
     passwords.resend.mockResolvedValue({ ok: true, reset: 'r1' });
     expect((await routes.post('/api/auth/password/forgot/resend', { id: 'r1' }, { user: null })).data).toEqual({ reset: 'r1' });
-    expect(passwords.resend).toHaveBeenCalledWith('r1');
+    expect(passwords.resend).toHaveBeenCalledWith('r1', HERE);
     passwords.resend.mockResolvedValue({ ok: false, status: 410, error: 'This password reset has ended; ask for a new one' });
     expect((await routes.post('/api/auth/password/forgot/resend', { id: 'gone' }, { user: null })).status).toBe(410);
   });
@@ -51,7 +52,7 @@ describe('/api/auth/password', () => {
     passwords.reset.mockResolvedValue({ ok: true, email: 'ann@example.com' });
     const answer = await routes.post('/api/auth/password/reset', { id: 'r1', code: '123456', password: 'a-long-new-password' }, { user: null });
     expect(answer.data).toEqual({ reset: true, email: 'ann@example.com' });
-    expect(passwords.reset).toHaveBeenCalledWith({ id: 'r1', code: '123456', password: 'a-long-new-password' });
+    expect(passwords.reset).toHaveBeenCalledWith({ id: 'r1', code: '123456', password: 'a-long-new-password' }, HERE);
     passwords.reset.mockResolvedValue({ ok: false, status: 401, error: 'That code is not the one we sent; check the email and try again' });
     expect((await routes.post('/api/auth/password/reset', {}, { user: null })).status).toBe(401);
   });
@@ -73,7 +74,7 @@ describe('/api/auth/password', () => {
     devices.kept.mockResolvedValue(KEPT);
     const answer = await routes.post('/api/auth/password/', { password: 'the-new-one-1', current: 'the-old-one-1', code: '123456' });
     expect(answer.data).toEqual({ changed: true });
-    expect(passwords.change).toHaveBeenCalledWith(expect.objectContaining({ id: PERSON.id }), { password: 'the-new-one-1', current: 'the-old-one-1', code: '123456' }, device, KEPT, '127.0.0.1');
+    expect(passwords.change).toHaveBeenCalledWith(expect.objectContaining({ id: PERSON.id }), { password: 'the-new-one-1', current: 'the-old-one-1', code: '123456' }, device, KEPT, HERE);
     expect(answer.headers['set-cookie']).toBeUndefined();
   });
 

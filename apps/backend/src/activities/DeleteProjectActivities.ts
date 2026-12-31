@@ -2,7 +2,7 @@ import { ignore } from '@koala/engine-core/failures';
 import type { Client } from '@temporalio/client';
 import { withWorkFor } from '@koala/engine-core/work-for';
 import { ApplicationFailure, Context } from '@temporalio/activity';
-import { cancelIfRunning, cancelledDetailsIn, DEPENDENCIES, DependencyDownError, frozenWorkersIn, killedIn, machinesOffIn, projectQuery, startedFor, workflowResult, type CancellableWorkflow, type CancelPayload, type HistoryEvent } from '../platform/index.js';
+import { cancelIfRunning, cancelledDetailsIn, DEPENDENCIES, DependencyDownError, frozenWorkersIn, killedIn, machinesOffIn, openPayloads, projectQuery, startedFor, workflowResult, type CancellableWorkflow, type CancelPayload, type HistoryEvent } from '../platform/index.js';
 import { PURGE_PROJECT_WORKFLOW, SERVICE_BACK_SIGNAL, SERVICE_DOWN_SIGNAL, keptUntil, purgeStart, type AtRoot, type OpenWork, type ProjectsStore, type ServiceDown } from '../projects/index.js';
 import type { PlanRemovalArgs, ProjectRemovalActivities, RemoveProjectArgs } from './RemoveProjectActivities.js';
 import type { ProjectDeletionMode } from '../platform/index.js';
@@ -10,8 +10,6 @@ import type { ProjectDeletionMode } from '../platform/index.js';
 export interface DeleteProjectArgs extends RemoveProjectArgs {
   mode: ProjectDeletionMode;
 }
-
-type Decodable = Parameters<Client['options']['loadedDataConverter']['payloadCodecs'][number]['decode']>[0];
 
 export interface ProjectWork {
   open(query: string): Promise<OpenWork[]>;
@@ -122,12 +120,7 @@ export const temporalProjectWork = (client: () => Promise<Client>): ProjectWork 
       history: async () => ((await (await handle()).fetchHistory()).events ?? []) as readonly HistoryEvent[],
     };
   },
-  async decode(payloads) {
-    const { payloadCodecs, payloadConverter } = (await client()).options.loadedDataConverter;
-    let decoded = [...payloads] as Decodable;
-    for (const codec of [...payloadCodecs].reverse()) decoded = await codec.decode(decoded);
-    return decoded.map((payload) => payloadConverter.fromPayload(payload));
-  },
+  decode: async (payloads) => openPayloads(await client(), payloads),
 });
 
 export const temporalProjectArchive = (client: () => Promise<Client>, projects: Pick<ProjectsStore, 'archive' | 'getProjects'>, taskQueue: string): ProjectArchive => ({

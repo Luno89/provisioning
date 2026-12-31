@@ -5,7 +5,7 @@ const HEAD = 'abc123';
 
 describe('what counts as source, a test, or neither', () => {
   it('holds code under the workspaces, scripts and the chart to red-green', () => {
-    for (const path of ['apps/backend/src/machines/services/KoalaInstalls.ts', 'packages/provision/src/chart.ts', 'apps/frontend/src/features/machines/components/MyMachines.tsx', 'scripts/ci-tools.sh', 'charts/instance/templates/app.yaml', 'tests/lib/gates.ts', 'packages/cdktf-infra/constructs/vllm.ts']) {
+    for (const path of ['apps/backend/src/machines/services/KoalaInstalls.ts', 'packages/provision/src/chart.ts', 'apps/frontend/src/features/machines/components/MachinesPage.tsx', 'scripts/ci-tools.sh', 'charts/instance/templates/app.yaml', 'tests/lib/gates.ts', 'packages/cdktf-infra/constructs/vllm.ts']) {
       expect(kindOf(path), path).toBe('source');
     }
   });

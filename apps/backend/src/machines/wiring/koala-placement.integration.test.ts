@@ -188,7 +188,7 @@ describe('Koala put on a machine by root\'s install workflow, the machine doing 
     expect(again.registrationCode).toBe(placed.registrationCode);
   });
 
-  it('puts Koala on again, as a new install with a new registration code, when the command from My Machines runs again on the machine whose Koala never registered at root', async () => {
+  it('puts Koala on again, as a new install with a new registration code, when the command from Machines runs again on the machine whose Koala never registered at root', async () => {
     const handed: PlacedKoala[] = [];
     const first = agent(handing(handed));
     const placed = await until(async () => handed[0]);

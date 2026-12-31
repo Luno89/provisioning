@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute } from '../../platform/index.js';
 import type { KoalaInstallView } from '@koala/engine-core/koala-install';
+import { signedFrom } from '../../accounts/index.js';
 import type { MachineAccounts } from '../services/MachineAccounts.js';
 
 const userOf = (req: Request): { id: string } => (req as unknown as { user: { id: string } }).user;
@@ -43,7 +44,7 @@ export function myMachinesRouter(deps: {
   }));
 
   router.delete('/:id', asyncRoute(async (req: Request, res: Response) => {
-    if (!(await deps.accounts.remove(userOf(req).id, param(req, 'id')))) return res.status(404).json({ error: 'no such machine on your account' });
+    if (!(await deps.accounts.remove(userOf(req).id, param(req, 'id'), signedFrom(req)))) return res.status(404).json({ error: 'no such machine on your account' });
     res.json({ removed: true });
   }));
 

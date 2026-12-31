@@ -45,7 +45,7 @@ function stoppedLine(setup: ProvisioningView): string {
 }
 
 const rootSaid = (setup: ProvisioningView): { root?: string } =>
-  (setup.root ? { root: `My Machines does not show this yet: ${setup.root.why}` } : {})
+  (setup.root ? { root: `Machines does not show this yet: ${setup.root.why}` } : {})
 
 function setupShown(setup: ProvisioningView, canAgain: boolean): SetupShown {
   const key = setup.target.clusterId

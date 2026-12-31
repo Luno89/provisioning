@@ -37,7 +37,7 @@ export interface FilesStore extends AreaStore {
 }
 
 export const projectsOf = (records: readonly ({ scope: { kind: string; id: string } } | undefined)[]): string[] =>
-  [...new Set(records.flatMap((record) => (record?.scope.kind === 'project' ? [record.scope.id] : [])))];
+  [...new Set(records.flatMap((record) => (record?.scope.kind === 'project' || record?.scope.kind === 'design' ? [record.scope.id] : [])))];
 
 export type HoldOpen = (tx: Tx, projectId: string) => Promise<boolean>;
 

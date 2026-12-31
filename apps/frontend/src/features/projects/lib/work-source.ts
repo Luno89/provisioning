@@ -3,11 +3,11 @@ import { canOn, useCan, type Permitted } from '../../platform'
 import type { ProjectAction } from '../shared'
 import type { QueryKey } from '@tanstack/react-query'
 import { listBranches, listLeaves, listTrees, getTreeRun, orderFeatures, orderStories, type TreeRunStatus } from '../api/grove'
-import { acceptTask, dropTask, listExtensions, listRunEndings, listTasks, type EngineTask, type ExtensionSummary, type RunEnding } from '../../engine'
+import { acceptTask, dropTask, listTasks, type EngineTask, type RunEnding } from '../../engine'
+import { getRunDrawing, getWorkedBy, listStoryEndings, type RunDrawing, type WorkedBy } from '../api/story-reads'
 import { listReleases, type ReleaseList } from '../../releases'
 import { listProjectRuns, listProjects } from '../api/projects'
 import { readRunsUnder } from '../../engine'
-import { getProcedure } from '../../engine'
 import { listTreePlans } from '../api/plans'
 import type { PlanProposal } from '@koala/harness-types'
 import type { Branch } from '../types/grove'
@@ -16,7 +16,6 @@ import type { Leaf } from './leaf-types'
 import type { PipelineRun } from '../components/PipelineRunRow'
 import type { LinkedProject } from '../components/Workspace/BuildsDeploysPanel'
 import type { WorkTree } from '../hooks/useProjectWork'
-import type { Procedure } from '@koala/agent-engine/procedure'
 
 export type WorkPower = 'change-work' | 'change-files' | 'run-work' | 'delete-work' | 'threads' | 'story-code' | 'see-owners-records' | 'answer-runs' | 'decide-tasks'
 
@@ -38,10 +37,10 @@ export interface WorkSource {
   listReleases(projectId: string): Promise<ReleaseList>
   listProjectRuns(projectId: string): Promise<PipelineRun[]>
   getTreeRun(treeId: string): Promise<TreeRunStatus>
-  readRunsUnder(turnId: string, after: number, under: string): Promise<{ entries: TurnLogEntry[]; through: number }>
-  getProcedure(id: string, turnId: string): Promise<{ procedure: Procedure; mine: boolean }>
+  readRunsUnder(turnId: string, after: number, under: string, alone?: boolean): Promise<{ entries: TurnLogEntry[]; through: number }>
+  getRunDrawing(turnId: string, runId: string): Promise<RunDrawing>
+  getWorkedBy(treeId: string): Promise<WorkedBy>
   listRunEndings(turnId: string, runIds: readonly string[]): Promise<RunEnding[]>
-  listExtensions(): Promise<ExtensionSummary[]>
   orderStories(branchId: string, leafIds: readonly string[]): Promise<void>
   orderFeatures(treeId: string, branchIds: readonly string[]): Promise<void>
   acceptTask(taskId: string): Promise<void>
@@ -62,9 +61,9 @@ export const localWorkSourceFor = (uses: boolean): WorkSource => ({
   listProjectRuns: (projectId) => listProjectRuns<PipelineRun>(projectId),
   getTreeRun,
   readRunsUnder,
-  getProcedure,
-  listRunEndings: (_turnId, runIds) => listRunEndings(runIds),
-  listExtensions,
+  getRunDrawing,
+  getWorkedBy,
+  listRunEndings: listStoryEndings,
   orderStories,
   orderFeatures,
   acceptTask,

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery, keepPreviousData } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery, keepPreviousData, type QueryClient } from '@tanstack/react-query'
 import type { GroupDefinition, NodeCategory, Procedure } from '@koala/agent-engine/procedure'
 import {
   checkProcedureOnServer,
@@ -7,12 +7,16 @@ import {
   getTrackRecords,
   listProcedures,
   procedureKeys,
+  restoreProcedure,
   saveProcedure,
+  type OpenProcedure,
 } from '../../api/procedures'
+import { compareVersions, DEFINITION_SAVED, listVersions, movedOnIn, openVersion, versionKeys, type DefinitionKind, type DefinitionSaved } from '../../api/definition-versions'
 import {
   createExtension,
   deleteExtension,
   engineKeys,
+  getRunUsed,
   listEngineAgents,
   listExtensions,
   listRunTraces,
@@ -26,7 +30,8 @@ import {
 } from '../../api/engine'
 import { canvasContextFor } from '../../lib/procedure-drafts'
 import type { CanvasContext } from '../../lib/procedure-canvas'
-import { agentKeys, deleteAgent, listAgents, listGrantableTools, saveAgent, type Agent } from '../../api/agents'
+import { agentKeys, deleteAgent, listAgents, listDeletedAgents, listGrantableTools, restoreAgent, saveAgent, type Agent } from '../../api/agents'
+import { useSocketEvent } from '../../../platform'
 import { addMcpServer, captureMcpServer, getMcpCatalogue, mcpKeys, removeMcpServer, saveMcpServer, type McpServer, type McpServerChange } from '../../api/mcp'
 import { egressKeys, listEgressGrants, revokeEgress } from '../../../infrastructure'
 import {
@@ -35,10 +40,10 @@ import {
   listEngineTools,
   saveEngineTool,
   type EngineTool,
-  type WorkspaceBuildFailure,
+  type SavedTool,
 } from '../../api/engineTools'
 
-import { errorMessage } from '../../../../api/client'
+import { errorMessage, everythingWrong } from '../../../../api/client'
 import { useDebounce } from '../../../../shared/lib/use-debounce'
 import { unreadOf } from '../../../../shared/lib/unread'
 
@@ -198,15 +203,15 @@ export function useEngineTools() {
   return useQuery({ queryKey: engineToolKeys.all, queryFn: listEngineTools })
 }
 
-export function useSaveEngineTool(onSaved?: (outcome: { rebuilding: string[]; failed: WorkspaceBuildFailure[] }) => void) {
+export function useSaveEngineTool(onSaved?: (outcome: SavedTool) => void) {
   const client = useQueryClient()
 
   return useMutation({
     mutationFn: (tool: EngineTool) => saveEngineTool(tool),
-    onSuccess: ({ rebuilding, failed }) => {
+    onSuccess: (outcome) => {
       void client.invalidateQueries({ queryKey: engineToolKeys.all })
       void client.invalidateQueries({ queryKey: agentKeys.all })
-      onSaved?.({ rebuilding, failed })
+      onSaved?.(outcome)
     },
   })
 }
@@ -230,10 +235,60 @@ export function useSaveAgent(onSaved?: (agent: Agent) => void) {
   return useMutation({
     mutationFn: (agent: Agent) => saveAgent(agent),
     onSuccess: (agent) => {
-      void client.invalidateQueries({ queryKey: agentKeys.all })
+      client.setQueryData<Agent[]>(agentKeys.all, (held) => held && (held.some((one) => one.slug === agent.slug) ? held.map((one) => (one.slug === agent.slug ? agent : one)) : [...held, agent]))
+      readAgain(client, 'agent', agent.slug)
       onSaved?.(agent)
     },
+    onError: (error, agent) => { if (movedOnIn(error)) readAgain(client, 'agent', agent.slug) },
   })
+}
+
+function readAgain(client: QueryClient, kind: DefinitionKind, id: string): void {
+  void client.invalidateQueries({ queryKey: versionKeys.of(kind, id) })
+  const holding = kind === 'agent' ? [agentKeys.all] : [procedureKeys.list(), procedureKeys.one(id)]
+  for (const queryKey of holding) void client.invalidateQueries({ queryKey })
+}
+
+export function useDefinitionSaves(): void {
+  const client = useQueryClient()
+  useSocketEvent<DefinitionSaved>(DEFINITION_SAVED, ({ kind, id }) => readAgain(client, kind, id))
+}
+
+export function useVersions(kind: DefinitionKind, id: string) {
+  return useQuery({ queryKey: versionKeys.of(kind, id), queryFn: () => listVersions(kind, id) })
+}
+
+export function useOpenedVersion(kind: DefinitionKind, id: string, which: string) {
+  return useQuery({ queryKey: versionKeys.one(kind, id, which), queryFn: () => openVersion(kind, id, which) })
+}
+
+export function useComparison(kind: DefinitionKind, id: string, before: string, after: string) {
+  return useQuery({ queryKey: versionKeys.compared(kind, id, before, after), queryFn: () => compareVersions(kind, id, before, after) })
+}
+
+async function restored(kind: DefinitionKind, id: string, version: string, from: string | undefined): Promise<string> {
+  if (kind === 'agent') {
+    try {
+      return (await restoreAgent(id, version, from)).version
+    } catch (error) {
+      throw new Error(everythingWrong(error).join('\n'), { cause: error })
+    }
+  }
+  const outcome = await restoreProcedure(id, version, from)
+  if (outcome.saved) return outcome.procedure.version
+  throw new Error(outcome.movedOn?.error ?? outcome.problems.map((problem) => problem.message).join('\n'))
+}
+
+export function useRestoreVersion(kind: DefinitionKind, id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ version, from }: { version: string; from: string | undefined }) => restored(kind, id, version, from),
+    onSettled: () => readAgain(client, kind, id),
+  })
+}
+
+export function useDeletedAgents() {
+  return useQuery({ queryKey: agentKeys.deleted, queryFn: listDeletedAgents })
 }
 
 export function useDeleteAgent(onDeleted?: (slug: string) => void) {
@@ -242,7 +297,7 @@ export function useDeleteAgent(onDeleted?: (slug: string) => void) {
   return useMutation({
     mutationFn: (slug: string) => deleteAgent(slug),
     onSuccess: (_, slug) => {
-      void client.invalidateQueries({ queryKey: agentKeys.all })
+      readAgain(client, 'agent', slug)
       onDeleted?.(slug)
     },
   })
@@ -263,11 +318,15 @@ export function useTrackRecords(id: string) {
 export function useSaveProcedure() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: saveProcedure,
-    onSuccess: (outcome) => {
-      if (!outcome.saved) return
-      client.setQueryData(procedureKeys.one(outcome.procedure.id), { procedure: outcome.procedure, mine: true })
-      void client.invalidateQueries({ queryKey: procedureKeys.list() })
+    mutationFn: ({ procedure, from }: { procedure: Procedure; from?: string | undefined }) => saveProcedure(procedure, from),
+    onSuccess: (outcome, { procedure }) => {
+      if (outcome.saved) {
+        client.setQueryData<OpenProcedure>(procedureKeys.one(outcome.procedure.id), { procedure: outcome.procedure, mine: true, contentName: outcome.contentName })
+        void client.invalidateQueries({ queryKey: procedureKeys.list() })
+        void client.invalidateQueries({ queryKey: versionKeys.of('procedure', outcome.procedure.id) })
+      } else if (outcome.movedOn?.newest) {
+        readAgain(client, 'procedure', procedure.id)
+      }
     },
   })
 }
@@ -276,10 +335,7 @@ export function useDeleteProcedure() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: deleteProcedure,
-    onSuccess: (_result, id) => {
-      void client.invalidateQueries({ queryKey: procedureKeys.list() })
-      void client.invalidateQueries({ queryKey: procedureKeys.one(id) })
-    },
+    onSuccess: (_result, id) => readAgain(client, 'procedure', id),
   })
 }
 
@@ -308,5 +364,15 @@ export function useRunTraces(runId: string | undefined, finished: boolean) {
     queryFn: () => listRunTraces(runId!),
     enabled: Boolean(runId),
     refetchInterval: finished ? false : LIVE_TRACES_MS,
+  })
+}
+
+export function useRunUsed(runId: string | undefined, finished: boolean) {
+  return useQuery({
+    queryKey: engineKeys.used(runId ?? '', finished),
+    queryFn: () => getRunUsed(runId!),
+    enabled: Boolean(runId),
+    placeholderData: (before, query) => (query?.queryKey[2] === runId ? before : undefined),
+    refetchInterval: (query) => (finished || query.state.data ? false : LIVE_TRACES_MS),
   })
 }

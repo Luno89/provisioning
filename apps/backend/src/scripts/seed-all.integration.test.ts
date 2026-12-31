@@ -69,7 +69,8 @@ describe('seed-all', () => {
   it('fills every catalogue the platform expects to find in the database', async () => {
     const db = await testDatabase();
 
-    const { removedBuiltInProcedures, removedBuiltInPersonas, agentHandOffListsMoved, handOffGrantsWritten, agentToolListsMoved, toolGrantsWritten, builtInCopiesDropped, agentServerListsMoved, servingToolsMoved, mcpToolKindsMoved, treeVersionsStamped, toolsNamingNeeds, serversNamingNeeds, dependenciesMade, releasesMarkedTold, deploymentSecretsSealed, inviteCodesHashed, clientFilesForgotten, shareTokensSealed, unkeptAttachmentsDropped, clusterProvidersDropped, githubCredentialsDropped, joinTokensDropped, vllmLatestPinned, approveAskDropped, runReadsDated, appsKeptPublic, ...counts } = await seedAll(db);
+    const { removedBuiltInProcedures, removedBuiltInPersonas, agentHandOffListsMoved, handOffGrantsWritten, agentToolListsMoved, toolGrantsWritten, builtInCopiesDropped, agentServerListsMoved, servingToolsMoved, mcpToolKindsMoved, treeVersionsStamped, toolsNamingNeeds, serversNamingNeeds, dependenciesMade, releasesMarkedTold, deploymentSecretsSealed, inviteCodesHashed, clientFilesForgotten, shareTokensSealed, unkeptAttachmentsDropped, clusterProvidersDropped, githubCredentialsDropped, joinTokensDropped, vllmLatestPinned, approveAskDropped, runReadsDated, appsKeptPublic, versionsKept, ...counts } = await seedAll(db);
+    expect(versionsKept, 'an empty database has nothing of anyone\'s to keep a version of').toBe(0);
     expect(approveAskDropped).toBe(0);
     expect(appsKeptPublic, 'an empty database has no app from before apps were private by default').toBe(0);
     expect(runReadsDated, 'an empty database has no read times stored as text').toBe(0);
@@ -120,7 +121,7 @@ describe('seed-all', () => {
     ]);
   });
 
-  it('forgets every GitHub token saved under Cloud providers once, keeping the other credentials', async () => {
+  it('forgets every GitHub token saved under Settings › Connections once, keeping the other credentials', async () => {
     const db = await testDatabase();
     await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: '2026-01-01T00:00:00.000Z', credentials: { github: { token: 'sealed' }, huggingface: { hfToken: 'sealed-hf' } } } as never);
 

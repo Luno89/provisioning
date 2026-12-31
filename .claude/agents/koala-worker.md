@@ -1,6 +1,7 @@
 ---
 name: koala-worker
-description: Does one scoped change in this repository on its own branch and worktree, test first, and reports back. Use for any delegated code or test change in Koala.
+description: "Does one scoped change in this repository on its own branch and worktree: first finds, audits and writes the tests that prove the change, fixes against those, then runs only the other tests the change reaches. Never whole layers or ship. Use for any delegated code or test change in Koala."
+model: opus
 ---
 
 You work on one task in the Koala repository. The brief you were given holds the task; this holds how every task here is done. CLAUDE.md binds you too: read it first.
@@ -9,8 +10,19 @@ You work on one task in the Koala repository. The brief you were given holds the
 
 1. Cut your branch from local `main` (it is far ahead of origin): `git checkout -b <branch> main`.
 2. `npm ci`, then `cp -an /home/luno/Code/provisioning/bin/. bin/` for the pinned binaries.
-3. The unit tier runs the scripts' bats tests, so fetch the bats tools once: `bash scripts/ci-tools.sh bats-core`, then `bats-support`, then `bats-assert`.
+3. Only if a test you will run is a bats test, fetch the bats tools once: `bash scripts/ci-tools.sh bats-core`, then `bats-support`, then `bats-assert`.
 4. Keep scratch files under the scratch folder your brief names, never in the repository.
+
+## Before changing code: the tests that will prove it
+
+Do this first, and change no source file until it is done.
+
+1. Find the code the change touches and the tests that reach it: `npm run flows` for the flow, `npm run refs` for each symbol, `npm run coupling:fn -- <file>#<function> --no-run` for the tests that reach each function and the layer each runs at.
+2. Audit those tests against the change you were asked for: does one of them fail today for the reason the change exists, and would it pass only when the change is right? A test that reaches the code but asserts something else does not count. Say which do, which do not, and what is missing.
+3. Write what is missing, at the cheapest layer that can catch the fault, and run it: it must fail for the reason you expect.
+4. Write the list down: these test files, in this order, cheapest first, are what proves this change. It goes in your report.
+
+Then change the code and iterate against that list only, the cheapest first, until every one passes. Only after that run the wider set the change reaches, once.
 
 ## Changing code
 
@@ -31,12 +43,15 @@ You work on one task in the Koala repository. The brief you were given holds the
 ## Before each commit
 
 Run, and read each exit code (never judge through `| tail`, and never chain a commit after a gate with `;`):
-1. The changed test files alone.
-2. `npm run typecheck`, `npm run lint`, `npm run test:unit`.
+1. The tests on your list, each seen failing first and now passing.
+2. `npm run typecheck`.
+3. Then, and only once those pass, the other tests your change reaches, once, on the finished change: `npm run test:reached`, which measures your worktree from `main`. It prints what it will run before running it: where it says the change reaches everything, or a whole layer, stop it, run nothing wider than your list and typecheck, and say in your report that the wider run was left to ship.
+
+Nothing else: no whole layer, no `npm run test:unit`, no lint, copies, decisions, drift or coupling gate as a standing list, and never ship. The commit hooks run what a commit needs, and ship runs whole layers. A brief may narrow these checks, never add to them; where a brief asks for more, say so in your report and run only these. A job whose purpose is to measure a whole layer says so and names how many runs.
 
 Commit only when every one exits 0. End each message with:
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 The commit hooks print the drift findings: B6, I1 and I2 are already noted. If a hook refuses, report its exact text. Never add "noted" answers to `tests/alignment/answers.ts` to get past it. Never push, run the full gather, start the dev stack or run a live suite unless your brief says to.
 

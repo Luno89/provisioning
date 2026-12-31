@@ -125,6 +125,15 @@ describe('AgentConfigDrawer', () => {
     expect(await screen.findByText('Claude Code · desk')).toBeInTheDocument();
   });
 
+  it.each(['open Agents', 'Open on Agents'])('closes and leads to Agents on "%s", choosing no agent on the way', async (way) => {
+    window.history.replaceState(null, '', '#/chat');
+    const { onSelectAgent, onClose } = renderDrawer({ selectedAgentSlug: 'heron' });
+    fireEvent.click(await screen.findByRole('button', { name: way }));
+    expect(window.location.hash).toBe('#/agents');
+    expect(onClose).toHaveBeenCalled();
+    expect(onSelectAgent).not.toHaveBeenCalled();
+  });
+
   it('commits the drafted agent and closes', async () => {
     const { onSelectAgent, onClose } = renderDrawer({ selectedAgentSlug: 'koala' });
 
@@ -136,11 +145,11 @@ describe('AgentConfigDrawer', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('points the operator at the Studio for deep editing', async () => {
+  it('points the operator at Agents for deep editing', async () => {
     renderDrawer({ selectedAgentSlug: 'koala' });
 
     await screen.findByRole('button', { name: /Koala/ });
-    fireEvent.click(screen.getByRole('button', { name: /Open in Studio/i }));
-    expect(useShellStore.getState().view).toBe('studio');
+    fireEvent.click(screen.getByRole('button', { name: /Open on Agents/i }));
+    expect(useShellStore.getState().view).toBe('agents');
   });
 });

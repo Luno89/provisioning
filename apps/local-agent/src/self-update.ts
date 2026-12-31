@@ -40,7 +40,7 @@ export function serviceManagerOf(platform: NodeJS.Platform, env: NodeJS.ProcessE
 }
 
 export const notAServiceSaid = (bundle: string): string =>
-  `Koala has a newer machine agent (${bundle.slice(0, 12)}). This one was not started as the koala-machine service, so it does not restart itself onto it: run the command from My Machines again to install it.`;
+  `Koala has a newer machine agent (${bundle.slice(0, 12)}). This one was not started as the koala-machine service, so it does not restart itself onto it: run the command from Machines again to install it.`;
 
 export interface Gate {
   readonly idle: boolean;

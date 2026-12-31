@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
 import { errorMessage } from '../../../api/client'
-import { uploadStoredFile } from '../../files'
-import { attachmentName, attachmentPlace, isNameTaken, numberedName, type PickedFile } from '../../files'
-import type { MessageAttachment } from '../../files'
+import { fetchStoredPicture, postOwnGif, uploadStoredFile } from '../../files'
+import { attachmentName, attachmentPlace, gifLink, isNameTaken, numberedName, tooBigGif, type PickedFile } from '../../files'
+import type { AttachmentPlace, KeptPicture, MessageAttachment, OwnGif } from '../../files'
 import type { ChatProject } from '../lib/chat-composer'
 
 export interface ChatAttachment {
@@ -15,7 +15,9 @@ export interface ChatAttachment {
   stored?: Omit<MessageAttachment, 'project'> | undefined
 }
 
-const heldBy = (project: ChatProject): string | undefined => {
+export type LinkKept = { kept: true } | { kept: false; why: string }
+
+const heldBy =(project: ChatProject): string | undefined => {
   if (project.state === 'loading') return 'Loading the project these files are kept in'
   if (project.state === 'unreadable') return `The project these files are kept in could not be read: ${project.why}`
   return undefined
@@ -28,11 +30,45 @@ export function useChatAttachments(project: ChatProject | undefined, conversatio
   const change = (key: string, patch: Partial<ChatAttachment>) => setAttached((all) => all.map((one) => (one.key === key ? { ...one, ...patch } : one)))
   const projectId = project?.id
 
+  const added = (name: string, size: number): string => {
+    counter += 1
+    const key = `${Date.now()}-${counter}`
+    setAttached((all) => [...all, { key, name, size, state: 'uploading', share: 0 }])
+    return key
+  }
+
+  const attachKept = useCallback(async (named: string, size: number, keep: (place: AttachmentPlace) => Promise<KeptPicture>): Promise<LinkKept> => {
+    const key = added(named, size)
+    try {
+      const kept = await keep(attachmentPlace(await conversation(), projectId, named))
+      const name = kept.path.split('/').pop() ?? named
+      change(key, { state: 'ready', share: 1, name, size: kept.size, stored: { fileId: kept.id, name, size: kept.size, type: kept.type } })
+      return { kept: true }
+    } catch (err) {
+      const why = errorMessage(err)
+      change(key, { state: 'failed', why })
+      return { kept: false, why }
+    }
+  }, [projectId, conversation])
+
+  const attachLink = useCallback(async (link: string): Promise<LinkKept> => {
+    const gif = gifLink(link)
+    if (!gif) return { kept: false, why: 'That is not a link to a gif' }
+    return attachKept(gif.name, 0, (place) => fetchStoredPicture(place.scope, place.path, gif.url))
+  }, [attachKept])
+
+  const attachGif = useCallback(async (gif: OwnGif): Promise<void> => {
+    await attachKept(gif.name, gif.size, (place) => postOwnGif(place.scope, place.path, gif.id))
+  }, [attachKept])
+
   const attach = useCallback((picked: PickedFile[]) => {
     for (const one of picked) {
-      counter += 1
-      const key = `${Date.now()}-${counter}`
-      setAttached((all) => [...all, { key, name: one.file.name, size: one.file.size, state: 'uploading', share: 0 }])
+      const key = added(one.file.name, one.file.size)
+      const tooBig = tooBigGif(one.file)
+      if (tooBig) {
+        change(key, { state: 'failed', why: tooBig })
+        continue
+      }
       conversation()
         .then(async (conversationId) => {
           for (let n = 1; ; n += 1) {
@@ -62,5 +98,5 @@ export function useChatAttachments(project: ChatProject | undefined, conversatio
   const uploading = attached.some((one) => one.state === 'uploading')
   const clear = useCallback(() => setAttached([]), [])
 
-  return { attached, attach, remove, ready, uploading, held, clear }
+  return { attached, attach, attachLink, attachGif, remove, ready, uploading, held, clear }
 }

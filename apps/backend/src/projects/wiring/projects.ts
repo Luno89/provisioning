@@ -8,7 +8,7 @@ import { PROJECT_REMOVAL_PROGRESS_QUERY, type ProjectRemovalStep } from '../lib/
 import { ProjectRepoService } from '../services/ProjectRepoService.js';
 import { ProjectChannelService } from '../services/ProjectChannelService.js';
 import { ItemChatService } from '../services/ItemChatService.js';
-import { ConversationNoticeService, type WorkspaceBuildService, type extensionServiceFor } from '../../engine/index.js';
+import { ConversationNoticeService, type DocumentService, type RunCopies, type WorkspaceBuildService, type extensionServiceFor } from '../../engine/index.js';
 import { projectSecretsFor } from '../services/ProjectSecretsService.js';
 import { TreeHomeService } from '../services/TreeHomeService.js';
 import { ProjectRemovalService, temporalPurges, type RestoredNeeds } from '../services/ProjectRemovalService.js';
@@ -35,14 +35,27 @@ import { treeWorkspaceRunId, type createWorkspaceRepoResolver } from '../../engi
 import { BUILD_WORKSPACE } from '../../extensions/workspace/procedures.js';
 import { platformGroups } from '../../extensions/installed.js';
 import { projectsRouter } from '../routes/projects.js';
-import { projectChannelRouter } from '../routes/project-channel.js';
+import { projectRoomsRouter } from '../routes/project-rooms.js';
 import { itemChatsRouter } from '../routes/item-chats.js';
 import { treesRouter } from '../routes/trees.js';
+import { askedWorkRouter } from '../routes/asked-work.js';
+import { AskedWorkService } from '../services/AskedWorkService.js';
 import { plansRouter } from '../routes/plans.js';
 import { branchesRouter } from '../routes/branches.js';
 import { leavesRouter } from '../routes/leaves.js';
 import { projectPeopleRouter, type HeldOnProject } from '../routes/people.js';
 import { koalaPeopleRouter } from '../routes/koala-people.js';
+import { designsRouter } from '../routes/designs.js';
+import { designBookFor, type DesignFiles } from '../services/DesignBook.js';
+import { DesignService } from '../services/DesignService.js';
+import { boardRouter } from '../routes/board.js';
+import { GroveItemService } from '../services/GroveItemService.js';
+import { storyReadsRouter } from '../routes/story-reads.js';
+import { StoryReads } from '../services/StoryReads.js';
+import { talkRouter } from '../routes/talk.js';
+import { projectTalkRouter } from '../routes/project-talk.js';
+import { TalkService } from '../services/TalkService.js';
+import type { ProjectPresence } from '../services/ProjectPresence.js';
 import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import type { Mounts } from '../../platform/index.js';
 
@@ -116,6 +129,7 @@ export function projectsCore(deps: ProjectsCoreDeps): ProjectsCore {
     treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
     projects: () => db.projects.getProjects(),
     createProject: (ownerId, project) => projectRepoService.createProject(ownerId, project),
+    registerProject: (ownerId, name, id) => projectRepoService.register(ownerId, name, { id }),
     starter: async (type, tree) => renderStarterFiles(type.files, { projectName: tree.name, registryHost: await gitea.getRegistryHost(), ...versionVars(type, tree) }),
     saveTree: (tree) => db.projects.saveTree(tree),
     secrets: projectSecrets,
@@ -157,6 +171,10 @@ export interface ProjectsWiringDeps {
   projectReach: ProjectReach;
   rootToken: (() => Promise<string>) | undefined;
   held: HeldOnProject | undefined;
+  presence: ProjectPresence;
+  designFiles: DesignFiles;
+  documents: Pick<DocumentService, 'read'>;
+  runCopies: Pick<RunCopies, 'procedureOfRun'>;
 }
 
 export interface ProjectsWiring {
@@ -165,6 +183,8 @@ export interface ProjectsWiring {
   groveDeletion: GroveDeletionService;
   groveOrder: GroveOrderService;
   planService: PlanService;
+  talk: TalkService;
+  designs: DesignService;
 }
 
 export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
@@ -189,14 +209,15 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   }));
   const { instance } = deps.role;
   const peopleAtRoot = instance && deps.rootToken ? new ProjectPeopleAtRoot({ rootUrl: instance.rootUrl, instanceId: instance.id, token: deps.rootToken }) : undefined;
-  tenant.use('/api/projects', projectPeopleRouter({ db, people: peopleAtRoot, held: deps.held }));
+  tenant.use('/api/projects', projectPeopleRouter({ db, people: peopleAtRoot, held: deps.held, presence: deps.presence }));
   tenant.use('/api/koala-people', koalaPeopleRouter({ db, people: peopleAtRoot }));
-  tenant.use('/api/items', itemChatsRouter({ items: itemChats }));
-  tenant.use('/api/projects', projectChannelRouter({
-    channels,
-    conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),
-    projectReach: deps.projectReach,
-  }));
+  tenant.use('/api/items', itemChatsRouter({ items: itemChats, db: db.projects }));
+  tenant.use('/api/projects', projectRoomsRouter({ channels, db, projectReach: deps.projectReach }));
+  const talk = new TalkService({ db });
+  tenant.use('/api/talk', talkRouter({ talk }));
+  tenant.use('/api/projects', projectTalkRouter({ talk, projectReach: deps.projectReach }));
+  const designs = new DesignService({ db, book: designBookFor(db, deps.designFiles), notices: core.notices, changed: notifyGroveChanged(io) });
+  tenant.use('/api/projects', designsRouter({ designs, projectReach: deps.projectReach }));
 
   const treeModels = new TreeModelsService({ store: db.projects, models: deps.models, agentOf: treeAgentsFrom(deps.registry), machineProblems: new OwnersMachines(db.machines).problems, groups: platformGroups });
   const groveRuns = new GroveRunService({
@@ -256,8 +277,24 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
     onSettled: deps.concluded,
     stories: async (ownerId) => (await db.projects.getLeaves()).filter((leaf) => leaf.ownerId === ownerId).map((leaf) => ({ id: leaf.id, title: leaf.title, status: leaf.status })),
   });
+  const askedWork = new AskedWorkService({
+    store: db.projects,
+    plans: planService,
+    agentRuns: async (ownerId, agent) => (await deps.registry.runnable(ownerId, agent)) !== undefined,
+  });
+  tenant.use('/api/trees', askedWorkRouter({ asked: askedWork, changed: notifyGroveChanged(io) }));
   tenant.use('/api/plans', plansRouter({ plans: planService, grove: db.projects }));
-  tenant.use('/api/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }));
+  tenant.use('/api/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder, changed: notifyGroveChanged(io) }));
   tenant.use('/api/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }));
-  return { treeModels, groveRuns, groveDeletion, groveOrder, planService };
+  tenant.use('/api', boardRouter({ db: db.projects, items: new GroveItemService({ store: db.projects }), projectReach: deps.projectReach, changed: notifyGroveChanged(io) }));
+  const storyReads = new StoryReads({
+    procedureOfRun: (ownerId, runId) => deps.runCopies.procedureOfRun(ownerId, runId),
+    vocabulary: async (ownerId) => (await deps.extensions.list(ownerId)).map((state) => state.extension),
+    endings: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds),
+    documents: deps.documents,
+    treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
+    registry: deps.registry,
+  });
+  tenant.use('/api', storyReadsRouter({ db: db.projects, reads: storyReads, aboutBuilds: (turnId) => db.engine.turnAboutBuilds(turnId) }));
+  return { treeModels, groveRuns, groveDeletion, groveOrder, planService, talk, designs };
 }

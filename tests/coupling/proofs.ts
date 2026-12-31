@@ -62,34 +62,37 @@ export function foldRuns(graph: Graph, staged: readonly StagedRun[], now: Hashes
 
 export type InHistory = (file: string, hash: string) => boolean;
 
-const sidesOf = (proof: KeptProof): Array<[string, string | undefined]> =>
-  [...(proof.test === STARTUP ? [] : [[proof.test, proof.testHash] as [string, string | undefined]]), ...Object.entries(proof.files)];
+export type Hashed = (file: string) => boolean;
 
-const fullyCurrent = (proof: KeptProof, now: Hashes): boolean => sidesOf(proof).every(([file, hash]) => now[file] === hash);
+const ranBy = (proof: KeptProof, hashed: Hashed): Array<[string, string]> => Object.entries({ ...proof.files, ...proof.ran }).filter(([file]) => hashed(file));
 
-const ofThisTree = (proof: KeptProof, now: Hashes, inHistory: InHistory): boolean =>
+const sidesOf = (proof: KeptProof, hashed: Hashed): Array<[string, string | undefined]> =>
+  [...(proof.test === STARTUP ? [] : [[proof.test, proof.testHash] as [string, string | undefined]]), ...ranBy(proof, hashed)];
+
+const ranNothing = (proof: KeptProof, hashed: Hashed): boolean => ranBy(proof, hashed).length === 0;
+
+const fullyCurrent = (proof: KeptProof, now: Hashes, hashed: Hashed): boolean => !ranNothing(proof, hashed) && sidesOf(proof, hashed).every(([file, hash]) => now[file] === hash);
+
+const ofThisTree = (proof: KeptProof, now: Hashes, inHistory: InHistory, hashed: Hashed): boolean =>
   (proof.test === STARTUP || now[proof.test] !== undefined)
-  && sidesOf(proof).every(([file, hash]) => hash !== undefined && (now[file] === hash || inHistory(file, hash)));
-
-const ranNoCode = (proof: KeptProof): boolean =>
-  Object.keys(proof.files).length === 0 && Object.keys(proof.ran ?? {}).length === 0 && proof.units.length === 0 && proof.links.length === 0;
-
-const provesNothing = (proof: KeptProof): boolean => !proof.passed && ranNoCode(proof);
+  && sidesOf(proof, hashed).every(([file, hash]) => hash !== undefined && (now[file] === hash || inHistory(file, hash)));
 
 const newestOf = (proofs: readonly KeptProof[]): KeptProof | undefined =>
   proofs.reduce<KeptProof | undefined>((best, proof) => (best === undefined || proof.at > best.at ? proof : best), undefined);
 
-export function chosenProofs(kept: readonly KeptProof[], now: Hashes, inHistory: InHistory): KeptProof[] {
+export function chosenProofs(kept: readonly KeptProof[], now: Hashes, inHistory: InHistory, everHeld: Hashed): KeptProof[] {
+  const hashed: Hashed = (file) => now[file] !== undefined || everHeld(file);
   const byTest = new Map<string, KeptProof[]>();
   for (const proof of kept) {
-    if (!ofThisTree(proof, now, inHistory)) continue;
+    if (!ofThisTree(proof, now, inHistory, hashed)) continue;
     byTest.set(proof.test, [...(byTest.get(proof.test) ?? []), proof]);
   }
   return [...byTest.keys()].sort().map((test) => {
-    const all = byTest.get(test)!;
-    const saying = all.filter((proof) => !provesNothing(proof));
-    const proofs = saying.length > 0 ? saying : all;
-    return newestOf(proofs.filter((proof) => fullyCurrent(proof, now))) ?? newestOf(proofs)!;
+    const proofs = byTest.get(test)!;
+    const ofCode = proofs.filter((proof) => !ranNothing(proof, hashed));
+    const judged = newestOf(ofCode.filter((proof) => fullyCurrent(proof, now, hashed))) ?? newestOf(ofCode);
+    const endedSince = newestOf(proofs.filter((proof) => ranNothing(proof, hashed) && (judged === undefined || (proof.passed && proof.at > judged.at))));
+    return (endedSince ?? judged)!;
   });
 }
 

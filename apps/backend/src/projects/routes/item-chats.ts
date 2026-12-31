@@ -1,9 +1,8 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute } from '../../platform/index.js';
+import { asyncRoute, PROJECT_ASKS } from '../../platform/index.js';
 import type { ChatItem } from '../../engine/index.js';
 import type { ItemChatService } from '../services/ItemChatService.js';
-
-const userOf = (req: Request): { id: string } => (req as unknown as { user: { id: string } }).user;
+import { reachIn, type GroveStore } from './grove-reach.js';
 
 const itemOf = (req: Request): ChatItem | undefined => {
   const kind = String(req.params.kind);
@@ -13,6 +12,7 @@ const itemOf = (req: Request): ChatItem | undefined => {
 
 export interface ItemChatsRouterDeps {
   items: Pick<ItemChatService, 'ensure'>;
+  db: GroveStore;
 }
 
 export function itemChatsRouter(deps: ItemChatsRouterDeps): Router {
@@ -21,8 +21,11 @@ export function itemChatsRouter(deps: ItemChatsRouterDeps): Router {
   router.post('/:kind/:id/chat', asyncRoute(async (req: Request, res: Response) => {
     const item = itemOf(req);
     if (!item) return res.status(404).json({ error: 'Only a story or a feature has its own chat' });
-    const chat = await deps.items.ensure(userOf(req).id, item);
-    if (!chat) return res.status(404).json({ error: `No such ${item.kind}` });
+    const missing = `No such ${item.kind}`;
+    const reached = await reachIn(deps.db, req, item.kind === 'story' ? { leaf: item.leafId } : { branch: item.branchId }, PROJECT_ASKS.readBoard, missing);
+    if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
+    const chat = await deps.items.ensure(reached.ownerId, item);
+    if (!chat) return res.status(404).json({ error: missing });
     return res.json({ id: chat.id, title: chat.title });
   }));
 

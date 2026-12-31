@@ -1,6 +1,7 @@
 export { CLI_CEILING } from './lib/activity-liveness.js';
 export { arrivedOverHttps, cookieNamed, generateOTP, hashPassword, passwordMatches, removalProgressOf, removalProgressToken, signJWT, verifyJWT, verifyPassword } from './lib/auth.js';
 export type { TokenPurpose } from './lib/auth.js';
+export { contentNameOf } from './lib/canonical.js';
 export { watchingAll, watchWrites } from './lib/change-streams.js';
 export { REOPEN_FIRST_MS, REOPEN_MOST_MS, reopening, type Reopening } from '@koala/engine-core/reopening';
 export type { Watching } from './lib/change-streams.js';
@@ -54,6 +55,8 @@ export {
 } from './lib/model-images.js';
 export { fenceRecordsDropped, runOnce } from './lib/migrations.js';
 export type { MigrationLedger } from './lib/migrations.js';
+export { namesUnderstood, whyNotBack } from './lib/going-back.js';
+export type { OneWayChange } from './lib/going-back.js';
 export { mongoTarget } from './lib/mongo-target.js';
 export type { MongoTarget } from './lib/mongo-target.js';
 export type { DatabaseSettings } from './lib/mongo-db.js';
@@ -94,6 +97,7 @@ export { carryingTrace, telemetrySettings } from './lib/telemetry.js';
 export { TEMPORAL_JWKS_PATH, temporalApiKey, temporalJwks } from '@koala/engine-core/temporal-auth';
 export { connectTemporalAs, getTemporalClient, givenDeletingMarks, refuseWorkWith, resolveOwnersWith } from './lib/temporal-client.js';
 export { buildDataConverter } from './lib/temporal-codec.js';
+export { openPayloads } from './lib/temporal-payloads.js';
 export { connectTemporalWorker } from './lib/temporal-connection.js';
 export { temporalDial } from '@koala/engine-core/temporal-dial';
 export { KOALA_SEARCH_ATTRIBUTES, setUpTemporal, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState, untilConnected, untilTemporalSetUp, type TemporalSetUp, type TemporalSetUpAsks } from '@koala/engine-core/temporal-setup';
@@ -101,7 +105,7 @@ export { temporalTls, temporalTlsProblem } from '@koala/engine-core/temporal-tls
 export { failureReason } from './lib/temporal-failure.js';
 export { innermostMessage } from './lib/innermost-message.js';
 export { isCloudProvider } from './lib/types.js';
-export type { AppInvite, AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, CollaboratorInvite, DeploymentMetadata, DownloadShown, LoadProgressShown, ModelStartup, StartupPhase, InviteMetadata, Share, ShareKey, SharedThing, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
+export type { AppInvite, AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, CollaboratorInvite, DeploymentMetadata, DownloadShown, LoadProgressShown, ModelStartup, StartupPhase, InviteMetadata, Share, ShareKey, SharedThing, LocalAgentDeviceMetadata, MeshRefusal, Mounts, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
 export { HOST_ACTIVITIES, placesOf, queueOf, QUEUES, roleRuns, WORKFLOWS } from './lib/work-places.js';
 export type { Place } from './lib/work-places.js';
 export { createWorkerLogger } from './lib/worker-logger.js';
@@ -109,7 +113,7 @@ export { closedAs, closedWith, endingOf, workflowResult } from './lib/workflow-c
 export { followThrough, type DependencyWaits, type FollowedThrough } from './lib/follow-through.js';
 export type { ClosedAs, WorkflowEnding } from './lib/workflow-close.js';
 export type { ConcludedWorkspace } from './lib/workflow-ids.js';
-export { runStamp } from './lib/workflow-ids.js';
+export { runStamp, treeOfGroveRun, workflowOfRun } from './lib/workflow-ids.js';
 export { mayTouch, ownedQuery, ownerIn, PLATFORM_OWNER, projectQuery, seesEverything, startedFor, withinQuery, workflowScope } from './lib/workflow-owner.js';
 export type { WorkflowRun, Workflows } from './lib/workflows.js';
 export { asyncRoute, errorResponder } from './middleware/async-route.js';

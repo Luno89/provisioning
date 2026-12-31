@@ -15,13 +15,13 @@ const CONFIGS = [
 interface Limits { testTimeout?: number; hookTimeout?: number }
 interface Config { test?: Limits & { projects?: { test?: Limits }[] } }
 
-const missing = (limits: Limits | undefined): string[] => [limits?.testTimeout === undefined ? 'testTimeout' : '', limits?.hookTimeout === undefined ? 'hookTimeout' : ''].filter(Boolean);
+const clocked = (limits: Limits | undefined): string[] => [limits?.testTimeout === 0 ? '' : `testTimeout is ${limits?.testTimeout}`, limits?.hookTimeout === 0 ? '' : `hookTimeout is ${limits?.hookTimeout}`].filter(Boolean);
 
 describe('a config that runs fixture or mutation tests', () => {
-  it.each(CONFIGS)('gives its tests the hang limits of their layer: %s', async (file) => {
+  it.each(CONFIGS)('never lets vitest stop a test or hook by its own clock: %s', async (file) => {
     const config = (await import(pathToFileURL(join(CHECKOUT, file)).href) as { default: Config }).default;
     const projects = config.test?.projects;
-    const lacking = projects ? projects.flatMap((project, at) => missing(project.test).map((name) => `project ${at} has no ${name}`)) : missing(config.test).map((name) => `it has no ${name}`);
+    const lacking = projects ? projects.flatMap((project, at) => clocked(project.test).map((said) => `project ${at}: ${said}`)) : clocked(config.test);
     expect(lacking).toEqual([]);
   });
 });

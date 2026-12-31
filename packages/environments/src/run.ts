@@ -8,7 +8,8 @@ import { join } from 'node:path';
 export const RUN_VARIABLE = TEST_RUN;
 export const WORLD_VARIABLE = 'KOALA_TEST_WORLD';
 export const RUN_PARENT_VARIABLE = 'KOALA_TEST_RUN_PARENT';
-export const TESTS_FOLDER = 'koala-tests';
+export const TEST_SWEEP_ROOT_VARIABLE = 'KOALA_TEST_SWEEP_ROOT';
+export const TESTS_FOLDER ='koala-tests';
 export const DISK_TESTS = join(homedir(), '.cache', TESTS_FOLDER);
 
 export interface TestRun {
@@ -42,7 +43,10 @@ export const runEnv = (run: TestRun): Record<string, string> => ({ [RUN_VARIABLE
 
 export const childScopeEnv = (parent: TestRun): Record<string, string | undefined> => ({ [RUN_VARIABLE]: undefined, [RUN_PARENT_VARIABLE]: runValue(parent) });
 
-export const runOwnedEnv = (env: NodeJS.ProcessEnv = process.env): Record<string, string> => (env[RUN_VARIABLE] ? { [RUN_VARIABLE]: env[RUN_VARIABLE] } : {});
+export const runOwnedEnv = (env: NodeJS.ProcessEnv = process.env): Record<string, string> => ({
+  ...(env[RUN_VARIABLE] ? { [RUN_VARIABLE]: env[RUN_VARIABLE] } : {}),
+  ...(env[TEST_SWEEP_ROOT_VARIABLE] ? { [TEST_SWEEP_ROOT_VARIABLE]: env[TEST_SWEEP_ROOT_VARIABLE] } : {}),
+});
 
 export const gone = (err: unknown): boolean => ['ENOENT', 'ESRCH'].includes((err as NodeJS.ErrnoException).code ?? '');
 export const notOurs = (err: unknown): boolean => gone(err) || (err as NodeJS.ErrnoException).code === 'EACCES';

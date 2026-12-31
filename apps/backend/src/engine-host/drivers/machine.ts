@@ -18,7 +18,7 @@ export interface MachineCall {
 }
 
 export interface MachineBackend {
-  exec(input: MachineCall & { command: string; cwd?: string | undefined; timeoutMs?: number | undefined }): Promise<ExecResult>;
+  exec(input: MachineCall & { command: string; cwd?: string | undefined; workspace?: string | undefined; timeoutMs?: number | undefined }): Promise<ExecResult>;
   readFile(input: MachineCall & { path: string }): Promise<string>;
   writeFile(input: MachineCall & { path: string; content: string }): Promise<void>;
   listDir(input: MachineCall & { path: string }): Promise<DirEntry[]>;
@@ -82,7 +82,8 @@ export function createMachineDriver(options: MachineDriverOptions): EnvironmentD
         return { stdout: '', stderr: verdict.reason ?? 'That command was not approved.', exitCode: 126 };
       }
 
-      const cwd = request.cwd ? at(request.cwd) : scopeRoot(scope) || undefined;
+      const workspace = scopeRoot(scope);
+      const cwd = request.cwd ? at(request.cwd) : workspace;
 
       return options.backend.exec({
         deviceId: options.deviceId,
@@ -90,6 +91,7 @@ export function createMachineDriver(options: MachineDriverOptions): EnvironmentD
         sessionId: options.runId,
         command: request.command,
         ...(cwd ? { cwd } : {}),
+        workspace: workspace || '.',
         ...(request.timeoutMs ? { timeoutMs: request.timeoutMs } : {}),
       });
     },

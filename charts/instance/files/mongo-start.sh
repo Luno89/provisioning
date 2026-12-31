@@ -20,4 +20,5 @@ esac
 exec /usr/bin/mongod "$@"
 WRAPPER
 chmod 755 /tmp/koala-bin /tmp/koala-bin/mongod
-PATH="/tmp/koala-bin:$PATH" exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/mongo-keyfile --bind_ip_all
+find -L /data/configdb /data/db ! -user mongodb -exec chown mongodb '{}' +
+PATH="/tmp/koala-bin:$PATH" exec gosu mongodb docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/mongo-keyfile --bind_ip_all

@@ -409,3 +409,7 @@ export async function getModelTraffic(): Promise<ModelTraffic[]> {
 }
 
 export const modelTrafficKeys = { all: () => ['model-traffic'] as const }
+
+export function useModelTraffic() {
+  return useQuery({ queryKey: modelTrafficKeys.all(), queryFn: getModelTraffic, refetchInterval: MODEL_TRAFFIC_POLL_MS })
+}

@@ -283,7 +283,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         if (!base) throw new Error(`the check's world changes the tree type "${id}", and there is no such type`);
         const changed = { ...base, ...settings, id, ownerId: spaceId } as TreeTypeSpec;
         const problem = validateTreeType(await store.engine.getWorkspaceImages(person), changed) ?? egressReachProblem(changed.egress, new Set());
-        if (problem) throw new Error(`the check's world changes the tree type "${id}" in a way the Studio would refuse: ${problem}`);
+        if (problem) throw new Error(`the check's world changes the tree type "${id}" in a way its page on Agents would refuse: ${problem}`);
         await store.projects.saveTreeType(changed);
       }
       const settings = await store.engine.getExtensionSettings(person);
@@ -416,9 +416,9 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
       };
 
       const channelId = async (): Promise<string> => {
-        const opened = await http.get(apiPath`/projects/${projectOf()}/channel`, { validateStatus: () => true });
+        const opened = await http.get(apiPath`/projects/${projectOf()}/rooms`, { validateStatus: () => true });
         if (opened.status >= 300) throw new Error(`the project's channel could not be opened: ${(opened.data as { error?: string }).error ?? opened.status}`);
-        return (opened.data as { channel: { id: string } }).channel.id;
+        return (opened.data as { general: { id: string } }).general.id;
       };
       const itemChatId = async (place: { story: string } | { feature: string }): Promise<string> => {
         const kind = 'story' in place ? 'story' : 'feature';

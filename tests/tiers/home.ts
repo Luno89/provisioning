@@ -7,6 +7,7 @@ const home = mkdtempSync(join(tmpdir(), 'koala-test-home-'));
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(homedir(), '.cache', 'ms-playwright');
 process.env.HOME = home;
 process.env.USERPROFILE = home;
+process.env.npm_config_update_notifier = 'false';
 delete process.env.KUBECONFIG;
 process.env.GIT_AUTHOR_NAME ??= 'Koala Test';
 process.env.GIT_AUTHOR_EMAIL ??= 'test@koala.test';

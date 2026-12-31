@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, readlinkSync, realpathSync, statfsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { sweepBuiltImagesSaid } from './built-images.js';
 import { here } from './processes.js';
 
 export const MAIN = 'main';
@@ -83,7 +84,7 @@ const gone = (error: unknown) => {
 
 interface Running { paths: Map<string, Holder>; unreadable: Holder[] }
 
-function ownProcesses(proc: string): Running {
+export function ownProcesses(proc: string): Running {
   const uid = process.getuid?.();
   if (uid === undefined) throw new Error('the worktree sweep reads running processes from /proc, which this platform does not have');
   const running: Running = { paths: new Map(), unreadable: [] };
@@ -107,7 +108,7 @@ function ownProcesses(proc: string): Running {
   return running;
 }
 
-function holderUnder(paths: Map<string, Holder>, folder: string): Holder | undefined {
+export function holderUnder(paths: Map<string, Holder>, folder: string): Holder | undefined {
   const roots = [...new Set([folder, realpathSync(folder)])];
   for (const [path, holder] of paths) {
     if (roots.some((root) => path === root || path.startsWith(`${root}/`))) return holder;
@@ -168,30 +169,6 @@ export async function sweepWorktrees(repo: string, main: string, proc = '/proc')
   return swept;
 }
 
-export interface Prune { what: string; args: string[] }
-
-export const DOCKER_PRUNES: Prune[] = [
-  { what: 'Docker\'s build cache', args: ['builder', 'prune', '-f'] },
-];
-
-export async function pruneDocker(prunes: readonly Prune[]): Promise<string[]> {
-  const said: string[] = [];
-  for (const prune of prunes) {
-    try {
-      const run = await here.run({ command: 'docker', args: prune.args });
-      if (run.code !== 0) {
-        said.push(`${prune.what}: docker ${prune.args.join(' ')} failed (exit ${run.code}): ${run.stderr.trim()}`);
-        continue;
-      }
-      const total = /^Total(?: reclaimed space)?:\s*(\S+)/m.exec(run.stdout)?.[1];
-      said.push(total === undefined ? `${prune.what}: docker ${prune.args.join(' ')} did not say what it reclaimed: ${run.stdout.trim()}` : `${prune.what}: reclaimed ${total}`);
-    } catch (error) {
-      said.push(`${prune.what}: docker ${prune.args.join(' ')} could not run: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  return said;
-}
-
 export function roomOn(mounts: readonly string[]): Room[] {
   return mounts.map((mount) => {
     const stats = statfsSync(mount);
@@ -206,5 +183,5 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
     console.error(`the worktree sweep failed: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   }
-  for (const line of [...await pruneDocker(DOCKER_PRUNES), ...headroomReport(roomOn(WATCHED_MOUNTS))]) console.log(line);
+  for (const line of [...await sweepBuiltImagesSaid(process.cwd(), false), ...headroomReport(roomOn(WATCHED_MOUNTS))]) console.log(line);
 }

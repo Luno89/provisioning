@@ -395,6 +395,7 @@ describe('a test Temporal process before it is started', () => {
     await temporal.start(ctx, quiet);
     expect(streams.ran[0]?.command).toBe('/nowhere/temporal');
     expect(streams.ran[0]?.args).toEqual(['server', 'start-dev', '--ip', '127.0.0.1', '--port', '7299', '--headless', '--log-level', 'warn', '--db-filename', join(place.folder, 'temporal.db')]);
+    expect(streams.ran[0]?.env).toMatchObject({ TEMPORAL_VERSION_CHECK_DISABLED: '1' });
     expect(opened).toEqual([{ target: '127.0.0.1:7299', certificate: { cert: 'its certificate\n', key: 'its key\n' }, port: 7298, closed: false }]);
     expect(await temporal.running(ctx)).toEqual({ done: true });
     expect(temporal.pid()).toEqual(expect.any(Number));
@@ -405,6 +406,11 @@ describe('a test Temporal process before it is started', () => {
     expect(await temporal.running(ctx)).toEqual({ done: false, why: 'the test Temporal is not started' });
     expect(said).toEqual([`stopped the test Temporal, its data kept in ${place.folder}`]);
     expect(existsSync(place.folder)).toBe(true);
+  });
+
+  it('asks nobody outside for a newer version where root, the dev stack and a Koala run it, whose settings are one file', () => {
+    const settings = readFileSync(new URL('../../../../charts/instance/files/temporal-dynamic-config.yaml', import.meta.url), 'utf8');
+    expect(settings).toBe('frontend.enableServerVersionCheck:\n  - value: false\n');
   });
 
   it('tells whoever listens when its server ends while the run needs it, with what it last said', async () => {

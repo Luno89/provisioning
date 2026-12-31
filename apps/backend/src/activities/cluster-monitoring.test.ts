@@ -7,6 +7,7 @@ import { METRICS_CLIENT_SECRET } from '@koala/engine-core/root-client';
 import { terraformFailure } from '../infrastructure/lib/terraform-state.js';
 import { koalaClusterMonitoring, METRICS_SECRET_MISSING, MONITORING_CHARTS } from '../monitoring/lib/cluster-monitoring.js';
 import { LOKI_STORE } from 'cdktf-infra/logging-values';
+import { COLLECTOR_IMAGE } from 'cdktf-infra/telemetry-values';
 import { installClusterMonitoring, monitoringMissing } from './cluster-monitoring.js';
 
 const PROBES = 'probes.monitoring.coreos.com\n';
@@ -25,7 +26,7 @@ const trusting = (trusted: readonly string[]) => ({
 
 type SeenTraefik = { ours: unknown } | 'k3s';
 
-function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapshot[][]; charts?: Record<string, string>; telemetry?: boolean; namespaces?: string[]; metricsSecret?: false; lokiStore?: string; lokiSecret?: true; traefik?: SeenTraefik }) {
+function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapshot[][]; charts?: Record<string, string>; telemetry?: boolean; collectorImage?: string; namespaces?: string[]; metricsSecret?: false; lokiStore?: string; lokiSecret?: true; traefik?: SeenTraefik }) {
   const access = mock<ClusterAccess>();
   const reached: Reach[] = [];
   access.kubectl.mockImplementation(async (target, args) => {
@@ -38,6 +39,7 @@ function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapsh
     if (args[0] === 'get' && args[1] === 'secret' && args[2] === LOKI_STORE.secret) return seen.lokiSecret ? `secret/${args[2]}` : '';
     if (args[0] === 'get' && args[1] === 'secret') return seen.metricsSecret === false ? '' : `secret/${args[2]}`;
     if (args[0] === 'get' && args[1] === 'statefulset' && args[2] === LOKI_STORE.statefulSet) return seen.lokiStore ?? '';
+    if (args[0] === 'get' && args[1] === 'deployment' && args[2] === 'otel-collector') return seen.telemetry ? seen.collectorImage ?? `${COLLECTOR_IMAGE}:0.163.2` : '';
     return '';
   });
   access.apply.mockResolvedValue('');
@@ -190,6 +192,21 @@ describe('a cluster whose monitoring is at another version than Koala pins', () 
     expect(steps.access.helm).toHaveBeenCalledWith(OWN, ['show', 'crds', 'kube-prometheus-stack', '--repo', MONITORING_CHARTS.repo, '--version', MONITORING_CHARTS.stack.version]);
     expect(steps.access.apply).toHaveBeenCalledWith(OWN, `# the CRDs of kube-prometheus-stack ${MONITORING_CHARTS.stack.version}`, { serverSide: true });
     expect(order).toEqual(['crds', 'apply machine-desk']);
+  });
+});
+
+describe('a cluster whose collector runs the build Koala set up before', () => {
+  it('is found missing a piece and gets the observability stack again, alone, and one on Koala\'s build is left as it is', async () => {
+    const present = { operator: true, blackbox: true, telemetry: true, lokiStore: LOKI_STORE.image, lokiSecret: true } as const;
+    const before = cluster({ ...present, collectorImage: 'otel/opentelemetry-collector-contrib:0.163.2' });
+    expect(await monitoringMissing(before, { reach: OWN, pool: false, machine: false })).toBe(true);
+    await installClusterMonitoring(before, koalaClusterMonitoring(false, OWN));
+    expect(before.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['machine-desk-observability']);
+
+    const current = cluster(present);
+    expect(await monitoringMissing(current, { reach: OWN, pool: false, machine: false })).toBe(false);
+    await installClusterMonitoring(current, koalaClusterMonitoring(false, OWN));
+    expect(current.infra.deploy).not.toHaveBeenCalled();
   });
 });
 

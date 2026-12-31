@@ -45,6 +45,11 @@ const tools = () => createMemoryTools({
       if (indexFinds instanceof Error) throw indexFinds;
       return indexFinds ?? [...bank.values()].filter((item) => item.ownerId === ownerId).map((item) => item.id);
     },
+    grant: async (id) => (id === 'keeps-talk' ? { ownerId: 'u1', personId: 'u1', scope: {}, remembers: { conversationId: 'c1', from: 0, through: 2 } } : undefined),
+    conversation: async (ownerId, id) => (ownerId === 'u1' && id === 'c1' ? { id: 'c1', ownerId: 'u1', messages: [
+      { role: 'user', author: { kind: 'person', id: 'u1' }, content: 'Slips need the phone.', at: 'first' },
+      { role: 'user', author: { kind: 'person', id: 'bo' }, content: 'Under the address.', at: 'second' },
+    ] } : undefined),
   },
   sourcesOf: async (runId) => (runId === 'run-web' ? { classes: ['web'], hosts: ['some.example'], runs: ['run-web'] } : undefined),
   now: () => 'now',
@@ -137,6 +142,17 @@ describe('save_memory', () => {
     expect(bank.get('new-1')!.provenance).toEqual({ experimentId: 'run-web', sources: { classes: ['web'], hosts: ['some.example'], runs: ['run-web'] } });
     await call('propose_practice', { agent: 'executor', text: 'Check the cache first.', why: 'run r-9' }, { ownerId: 'u1', runId: 'run-web' });
     expect([...bank.values()].find((item) => item.category === 'practice')?.provenance?.sources?.hosts).toEqual(['some.example']);
+  });
+
+  it('records which room and whose words a memory kept from a conversation came from, and saves nothing until the keeper says when several talked', async () => {
+    const handed = { ownerId: 'u1', runId: 'run-k', grantId: 'keeps-talk', projectId: 'p1' };
+    const unsaid = await call('save_memory', { text: 'Slips show the phone.' }, handed);
+    expect(unsaid).toMatchObject({ ok: false, digest: containing('give messages') });
+    expect(bank.has('new-1')).toBe(false);
+
+    expect(await call('save_memory', { text: 'Slips show the phone.', messages: [2] }, handed)).toMatchObject({ ok: true });
+    expect([...bank.values()].at(-1)!.provenance).toEqual({ experimentId: 'run-k', talk: { conversationId: 'c1', by: ['bo'], at: 'second' } });
+    expect(MEMORY_TOOLS.find((tool) => tool.name === 'save_memory')!.parameters).toMatchObject({ properties: { messages: { type: 'array', items: { type: 'integer' } } } });
   });
 
   it('scopes it to the project the run works on, when asked', async () => {
@@ -321,6 +337,8 @@ describe('retiring a memory from the person\'s own Quickwit and Qdrant', () => {
     store: {
       list: async (ownerId) => [...bank.values()].filter((item) => item.ownerId === ownerId),
       markedProjects: async () => [],
+      grant: async () => undefined,
+      conversation: async () => undefined,
       save: async (item) => { bank.set(item.id, item); },
       unindex: unindexerFrom(unreportedReach({ index: { base: QUICKWIT }, vectors: { base: QDRANT, apiKey: 'k' }, embeddings: { base: 'http://tei.memory-tools.test' } })),
       index: async (items) => { indexed.push(...items.map((item) => item.id)); },

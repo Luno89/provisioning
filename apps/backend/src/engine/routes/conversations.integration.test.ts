@@ -48,8 +48,7 @@ describe('reading a conversation with a turn under way', () => {
   it('settles the turn first, so a turn whose run is gone never reads as still going', async () => {
     const id = ((await (await fetch(harness.url('/api/conversations'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json()) as { id: string }).id;
     const db = harness.db as Database;
-    const found = (await db.engine.getConversations()).find((conversation) => conversation.id === id)!;
-    await db.engine.saveConversation({ ...found, liveTurn: { runId: 'r1', startedAt: 'then' } });
+    await db.engine.openTurn({ ownerId: TEST_USER.id, conversationId: id, runId: 'r1', message: 'hi', now: 'then' });
 
     const read = await (await fetch(harness.url(`/api/conversations/${id}`))).json() as { title: string; liveTurn?: unknown };
 

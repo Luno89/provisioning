@@ -5,14 +5,23 @@ A plan for the owner's sign-off before code (CLAUDE.md rule 6). Written before a
 in the register (owner, 2026-11-09: "thats a guideline it shouldn't block anything"), which today covers osv-scanner over
 `package-lock.json` in ship (`tests/ship.ts:48-51`, `tests/lib/gate-runs.ts:86-91`, `osv-scanner.toml`).
 
-## Where it stands, 2026-12-27
+## Where it stands, 2026-12-30
+
+On main at `2444fcdc8`:
 
 - **Built:** `npm run scan:code` scans the last commit with the pinned Semgrep image and the pinned rules, and the instance chart as it
-  renders. It runs with no network, on two processors and 4 GB, in about 4 minutes, and prints what `semgrep.toml` does not
-  judge safe. Findings do not make it fail. Ship does not run it: that waits for questions 1 and 2.
+  renders (`1f12a24ac`, merged in `1cb3fe569`). It runs with no network, on two processors and 4 GB, in about 4 minutes, and prints
+  what `semgrep.toml` does not judge safe. Findings do not make it fail.
+- **Decided, not built:** ship runs this scan and reports without blocking (register, `ship-runs-the-code-scan`, 2026-12-28).
+  `tests/ship.ts` still runs only the dependency scan. The same decision wants Koala to fix what its security report finds, which has
+  no plan yet. Step 5, Trivy, is pinned and run nowhere.
 - **Fixed since the first scan:** M1, M2, M3, L4 and L7 (`security/semgrep-mediums` and the release's chart check); then L1's paths,
   L2, L3, L5 and L6 with the scan.
-- **Open:** L8, 86 findings, waits for question 3. The placeholder modules of L1 wait for question 4.
+- **Open:** L8, 86 findings, done in one piece after the release (question 3, answered: register, `container-hardening-after-release`).
+- **Gone:** the placeholder modules of L1. The Modules tab and the code behind it were removed (`72084e02e`; question 4, answered:
+  register, `modules-tab-removed-until-real`).
+- **Settled by what was built:** question 1, the Semgrep image is what runs; question 2, test files are left out and the scan says so.
+  Neither was answered by the owner.
 - **Corrected:** Semgrep's own ignore list leaves out more than minified and vendored files. It leaves out all of `tests/`, the
   scripts' tests, `apps/frontend/src/test` and `vendor/`, and the scan now says so each time. Read once on their own, those
   folders gave 111 results, 110 of them in `tests/`, and none has been judged.
@@ -502,7 +511,7 @@ are values the chart generates into Secrets at install, which is how secrets rea
    - **Not secrets:** Trivy's secret scan is not proposed. Gitleaks already holds every commit main adds (`tests/ship.ts:44-47`),
      and two secret scanners would be two paths for one job.
 
-## Questions for the owner (asked, not answered: the owner is away)
+## Questions for the owner (as put on 2026-12-20; the first section says what became of each)
 
 1. **Which engine.**
    - **Semgrep CE:** the one you named. It is maintained by Semgrep Inc., which has been moving features from CE into its paid

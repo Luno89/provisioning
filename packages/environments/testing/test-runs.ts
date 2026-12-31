@@ -6,8 +6,7 @@ import { runSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
 import { runFolderStep } from '../src/applied.js';
 import type { WorldContext } from '../src/registry.js';
-import { RUN_VARIABLE, runEnv, runFolder, runOf, type TestRun } from '../src/run.js';
-import { TEST_SWEEP_ROOT_VARIABLE } from './leftovers.js';
+import { RUN_VARIABLE, runEnv, runFolder, runOf, TEST_SWEEP_ROOT_VARIABLE, type TestRun } from '../src/run.js';
 
 export interface RunningRun { run: TestRun; maker: ChildProcess; worker: ChildProcess }
 

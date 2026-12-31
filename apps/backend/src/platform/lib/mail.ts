@@ -1,4 +1,4 @@
-import { healthPage, INFRASTRUCTURE_PAGE, ROOT_HEALTH_PAGE } from '@koala/engine-core/web-pages';
+import { healthPage, KOALA_PAGE, ROOT_HEALTH_PAGE } from '@koala/engine-core/web-pages';
 import type { AlertEpisode } from '../../monitoring/index.js';
 
 export interface MailMessage {
@@ -19,7 +19,7 @@ export const DEFAULT_EMAIL: EmailChoice = 'all';
 
 export const isEmailChoice = (value: unknown): value is EmailChoice => typeof value === 'string' && (EMAIL_CHOICES as readonly string[]).includes(value);
 
-const DOWN_ALERTS: ReadonlySet<string> = new Set(['AppProbeDown', 'Koala_down', 'Koala_koala_down', 'Root_process_down', 'Root_service_down', 'KubeNodeNotReady', 'KubeNodeUnreachable']);
+const DOWN_ALERTS: ReadonlySet<string> = new Set(['AppProbeDown', 'Koala_down', 'Koala_koala_down', 'Root_process_down', 'Root_service_down', 'Root_watch_silent', 'KubeNodeNotReady', 'KubeNodeUnreachable']);
 
 export function emailWanted(choice: EmailChoice, episode: Pick<AlertEpisode, 'name'>): boolean {
   if (choice === 'off') return false;
@@ -31,7 +31,7 @@ const healthPageOf = ({ about, clusterId }: AlertEpisode): string => {
   switch (about.kind) {
     case 'app': return healthPage('app', about.deploymentId);
     case 'cluster': return healthPage('cluster', clusterId);
-    case 'koala': return INFRASTRUCTURE_PAGE;
+    case 'koala': return KOALA_PAGE;
   }
 };
 
@@ -48,7 +48,7 @@ function alertMailNaming(places: { health: string; choice: string }, episode: Al
 }
 
 export const alertMail = (episode: AlertEpisode, change: 'fired' | 'resolved', publicUrl: string | undefined): MailMessage =>
-  alertMailNaming({ health: healthPageOf(episode), choice: 'in Settings → Notifications' }, episode, change, publicUrl);
+  alertMailNaming({ health: healthPageOf(episode), choice: 'in Settings › Alerts' }, episode, change, publicUrl);
 
 export const rootAlertMail = (episode: AlertEpisode, change: 'fired' | 'resolved', publicUrl: string | undefined): MailMessage =>
   alertMailNaming({ health: ROOT_HEALTH_PAGE, choice: 'under Notifications on root\'s admin page' }, episode, change, publicUrl);

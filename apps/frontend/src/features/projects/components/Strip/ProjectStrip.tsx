@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, CircleDot, Cpu, Loader2, MessageSquare, Play, Square, Zap } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleDot, Cpu, Loader2, Play, Square, Zap } from 'lucide-react'
 import { listReleases, releaseKeys } from '../../../releases'
 import { listProjectRuns } from '../../api/projects'
 import { getTreeModels, groveKeys, runTree, stopTreeRun, type TreeRunStatus } from '../../api/grove'
@@ -214,17 +214,11 @@ function PreviewCount({ projectId }: { projectId: string }) {
 
 const Counted = ({ n }: { n: number }) => (n > 0 ? <span data-waiting={n} hidden /> : null)
 
-export interface StripChannel {
-  open: boolean
-  onToggle: () => void
-}
-
-export default function ProjectStrip({ treeId, projectId, channel }: { treeId?: string | undefined; projectId?: string | undefined; channel?: StripChannel | undefined }) {
-  const { tree, project, projectTrees, branches, leaves } = useProjectWork({ treeId, projectId })
+export default function ProjectStrip({ treeId, projectId }: { treeId?: string | undefined; projectId?: string | undefined }) {
+  const { project, projectTrees, branches, leaves } = useProjectWork({ treeId, projectId })
   const [modelsOpen, setModelsOpen] = useState<string | undefined>(undefined)
   const waiting = useRemembered('project-waiting-closed', `${treeId ?? ''}|${projectId ?? ''}`)
   const named = projectTrees.length > 1
-  const title = project?.name ?? tree?.name
   const leavesOf = (id: string): Leaf[] => {
     const own = new Set(branches.filter((branch) => branch.treeId === id).map((branch) => branch.id))
     return leaves.filter((leaf) => own.has(leaf.branchId))
@@ -240,17 +234,11 @@ export default function ProjectStrip({ treeId, projectId, channel }: { treeId?: 
   return (
     <section className="shrink-0 mb-3 rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-3 space-y-2" aria-label="What is going on" data-testid="project-strip">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {title && <h1 className="text-[15px] font-semibold text-slate-100 break-words mr-1">{title}</h1>}
         {project && builds && <LiveNow projectId={project.id} />}
         {projectTrees.map((entry) => <RunningNow key={entry.id} tree={entry} leaves={leavesOf(entry.id)} named={named} works={works} />)}
         {ownersTrees.map((entry) => (
           <RunsOn key={entry.id} tree={entry} named={named} open={modelsOpen === entry.id} onToggle={() => setModelsOpen(modelsOpen === entry.id ? undefined : entry.id)} />
         ))}
-        {channel && (
-          <button type="button" onClick={channel.onToggle} aria-pressed={channel.open} className={`${chip} ml-auto ${channel.open ? 'text-emerald-300' : 'text-slate-300'}`} data-testid="strip-channel">
-            <MessageSquare size={12} aria-hidden="true" /> {channel.open ? 'Hide the channel' : 'Channel'}
-          </button>
-        )}
       </div>
       {openTree && <RunsOnPanel tree={openTree} />}
       <div className="hidden has-[[data-waiting]]:block space-y-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2" data-testid="strip-waiting">

@@ -113,6 +113,92 @@ a_cluster() {
   assert [ ! -f "$BACKEND_KUBECONFIG" ]
 }
 
+@test "root's watch mails the address the operator gave, from root's own mail address, through root's own mail server" {
+  WATCH_ENV="$BATS_TEST_TMPDIR/watch.env"
+  printf 'DOMAIN=koala.example\nAPP_DOMAIN=app.koala.example\nACME_EMAIL=ann@example.com\nMONGO_ROOT_PASSWORD=hunter2\n' > "$REPO_DIR/.env"
+  watch_settings
+  run cat "$WATCH_ENV"
+  assert_output "WATCH_MAIL_TO=ann@example.com
+WATCH_MAIL_FROM=alerts@koala.example
+WATCH_SMTP=127.0.0.1:2525
+WATCH_NAME=app.koala.example
+REPO_DIR=${REPO_DIR}"
+  run stat -c %a "$WATCH_ENV"
+  assert_output 600
+}
+
+@test "a root that names nobody to tell stops the step, saying what to set" {
+  WATCH_ENV="$BATS_TEST_TMPDIR/watch.env"
+  printf 'DOMAIN=koala.example\n' > "$REPO_DIR/.env"
+  run watch_settings
+  assert_failure
+  assert_output --partial "ACME_EMAIL is not set in ${REPO_DIR}/.env, so root's watch has nobody to tell"
+}
+
+@test "no part of root's watch runs as root, gains anything or writes beyond its own folder" {
+  watch_units
+  for unit in koala-watch koala-watch-check koala-watch-record koala-watch-mail; do
+    run cat "$SYSTEMD/${unit}.service"
+    assert_line 'User=koala-watch'
+    assert_line 'NoNewPrivileges=yes'
+    assert_line 'ProtectSystem=strict'
+    assert_line 'StateDirectory=koala-watch'
+    assert_line 'RestrictNamespaces=yes'
+    assert_line 'ReadWritePaths=/var/lib/koala-backup/metrics/root-watch.json'
+  done
+}
+
+@test "only the check may read what others may not, never root's secrets, and it reaches no network" {
+  watch_units
+  for unit in koala-watch koala-watch-mail; do
+    run cat "$SYSTEMD/${unit}.service"
+    assert_line 'CapabilityBoundingSet='
+    assert_line 'AmbientCapabilities='
+  done
+  for unit in koala-watch-check koala-watch-record; do
+    run cat "$SYSTEMD/${unit}.service"
+    assert_line 'CapabilityBoundingSet=CAP_DAC_READ_SEARCH'
+    assert_line 'AmbientCapabilities=CAP_DAC_READ_SEARCH'
+    assert_line 'IPAddressDeny=any'
+    assert_line --partial "InaccessiblePaths=-${REPO_DIR}/.env "
+  done
+}
+
+@test "the check hides nothing SELinux keeps systemd from covering, or it would never start" {
+  watch_units
+  for unit in koala-watch-check koala-watch-record; do
+    run cat "$SYSTEMD/${unit}.service"
+    refute_line --partial shadow
+  done
+}
+
+@test "firewalld answers the watch what the firewall is, and nobody but the watch, and nothing that changes it" {
+  WATCH_POLKIT="$BATS_TEST_TMPDIR/watch.rules"
+  watch_firewall
+  run cat "$WATCH_POLKIT"
+  assert_output 'polkit.addRule(function (action, subject) {
+  var reads = action.id == "org.fedoraproject.FirewallD1.info" || action.id == "org.fedoraproject.FirewallD1.config.info";
+  if (reads && subject.user == "koala-watch") return polkit.Result.YES;
+});'
+  run stat -c %a "$WATCH_POLKIT"
+  assert_output 644
+}
+
+@test "the journal is followed for good, the check runs every five minutes, and mail goes when something is queued, tried again until it does" {
+  watch_units
+  run cat "$SYSTEMD/koala-watch.service"
+  assert_line 'ExecStart=/usr/local/libexec/koala-watch/root-watch.sh follow'
+  assert_line 'SupplementaryGroups=systemd-journal'
+  assert_line 'Restart=always'
+  run cat "$SYSTEMD/koala-watch-check.timer"
+  assert_line 'OnCalendar=*:0/5'
+  run cat "$SYSTEMD/koala-watch-mail.path"
+  assert_line 'DirectoryNotEmpty=/var/lib/koala-watch/queue'
+  run cat "$SYSTEMD/koala-watch-mail.service"
+  assert_line 'Restart=on-failure'
+  assert_line 'StartLimitIntervalSec=0'
+}
+
 @test "only root writes root's units" {
   id() { echo 1000; }
   run main

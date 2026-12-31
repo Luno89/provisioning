@@ -1,40 +1,37 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createEngineToolHandlers, unimplemented, undeclaredHandlers } from './engine-tools.js';
 import { createStoredAgentRegistry } from '../registries/registry.js';
-import { createAgentDirectory } from '../registries/agent-directory.js';
-import {
-  BUILDER_TOOLS,
-  type ProcedureSource,
-} from '@koala/agent-engine';
+import { directoryFromDatabase } from '../registries/agent-directory.js';
+import { BUILDER_TOOLS } from '@koala/agent-engine';
+import { procedureServiceOn } from '../../engine/testing/procedure-service.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { BUILT_IN_GROUPS, EXAMPLE_PROCEDURE, TOOL_ROUNDS_V2, builtInCatalogue } from '@koala/agent-engine/procedure';
 import { procedureBuilder } from '@koala/agent-engine/procedure-builder';
 import type { ToolHandler, ToolHandlerContext } from '@koala/engine-core';
+import { matching } from '../../platform/lib/test-matchers.js';
 
-function wired(saved: ProcedureSource[] = []) {
+function wired() {
+  const db = memoryDatabase();
   const registry = createStoredAgentRegistry({
-    agents: createAgentDirectory({ records: { list: async () => [] }, grants: { list: async () => [], save: async () => undefined, remove: async () => undefined, removeAll: async () => 0 } }),
-    procedures: { list: async () => saved },
+    agents: directoryFromDatabase(db),
+    procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
   });
+  const tools = [...BUILDER_TOOLS.map((tool) => tool.name), 'list_tasks'];
+  const procedures = procedureServiceOn(db, { known: async (ownerId) => ({ tools: new Set(tools), agents: new Set((await registry.agents(ownerId)).map((agent) => agent.slug)) }) });
 
   return {
-    saved,
+    saved: () => db.engine.getProcedures('user-1'),
+    procedures,
     registry,
     map: createEngineToolHandlers({
       registry,
       images: { ensure: async (plan) => plan.base, exists: async () => true, start: async (plan) => ({ state: 'ready' as const, reference: plan.base }), standing: async (plan) => ({ state: 'ready' as const, reference: plan.base }) },
       catalogue: BUILDER_TOOLS,
-      procedures: {
-        get: async (ownerId, id) => saved.find((row) => row.id === id && row.ownerId === ownerId),
-        save: async (row) => {
-          const index = saved.findIndex((existing) => existing.id === row.id && existing.ownerId === row.ownerId);
-          if (index >= 0) saved[index] = row;
-          else saved.push(row);
-        },
-      },
+      procedures,
       scope: {
         procedures: (ownerId) => registry.procedures(ownerId),
         personas: (ownerId) => registry.agents(ownerId),
-        toolNames: async () => [...BUILDER_TOOLS.map((tool) => tool.name), 'list_tasks'],
+        toolNames: async () => tools,
       },
       tasks: { list: async () => [], save: vi.fn() },
       platform: {},
@@ -47,7 +44,7 @@ const call = (
   map: Record<string, ToolHandler>,
   name: string,
   parsed: Record<string, unknown> = {},
-  caller: Record<string, unknown> = { ownerId: 'user-1', agentSlug: 'agent-builder' },
+  caller: Record<string, unknown> = { ownerId: 'user-1', agentSlug: 'agent-builder', runId: 'run-1' },
 ) => map[name]!({ name, parsed, driver: undefined, caller } as ToolHandlerContext);
 
 describe('the engine worker implements what it declares', () => {
@@ -112,13 +109,42 @@ describe('the wired procedure tools actually run', () => {
     const harness = wired();
 
     const first = await call(harness.map, 'save_procedure', { source: EXAMPLE_PROCEDURE });
-    const second = await call(harness.map, 'save_procedure', { source: JSON.stringify(EXAMPLE_PROCEDURE) });
+    const same = await call(harness.map, 'save_procedure', { source: JSON.stringify(EXAMPLE_PROCEDURE), from: 1 });
+    const second = await call(harness.map, 'save_procedure', { source: JSON.stringify({ ...EXAMPLE_PROCEDURE, describe: 'Answers in one go.' }), from: 1 });
 
     expect(first).toMatchObject({ ok: true, digest: 'saved as your own copy: quick-answer v1' });
+    expect(same).toMatchObject({ ok: true, digest: 'nothing changed, so your own copy is still quick-answer v1' });
     expect(second).toMatchObject({ ok: true, digest: 'saved as your own copy: quick-answer v2' });
-    expect(harness.saved.map((row) => [row.id, row.ownerId, row.version])).toEqual([['quick-answer', 'user-1', '2']]);
+    expect((await harness.saved()).map((row) => [row.id, row.ownerId, row.version])).toEqual([['quick-answer', 'user-1', '2']]);
     expect((await harness.registry.procedure('user-1', 'quick-answer'))?.version).toBe('2');
     expect(await harness.registry.procedure('user-2', 'quick-answer')).toBeUndefined();
+  });
+
+  it('keeps each save as a version, saying which agent saved it and in which run', async () => {
+    const harness = wired();
+    await call(harness.map, 'save_procedure', { source: EXAMPLE_PROCEDURE });
+
+    expect(await harness.procedures.versions('user-1', 'quick-answer')).toMatchObject([
+      { number: 1, by: { kind: 'agent', agent: 'agent-builder', runId: 'run-1' } },
+    ]);
+  });
+
+  it('saves nothing over a version the agent did not say it edited, or one saved since, and says which is the newest', async () => {
+    const harness = wired();
+    await call(harness.map, 'save_procedure', { source: EXAMPLE_PROCEDURE });
+    const unsaid = await call(harness.map, 'save_procedure', { source: { ...EXAMPLE_PROCEDURE, name: 'Quicker' } });
+    await call(harness.map, 'save_procedure', { source: { ...EXAMPLE_PROCEDURE, name: 'Theirs' }, from: 1 });
+    const stale = await call(harness.map, 'save_procedure', { source: { ...EXAMPLE_PROCEDURE, name: 'Quicker' }, from: '1' });
+
+    expect(unsaid).toMatchObject({ ok: false, digest: 'not saved — Say which version you edited: version 1 is the newest. Nothing of yours was saved. Read it with read_procedure, make your change to what it answers, and send that version\'s number as "from".' });
+    expect(stale).toMatchObject({ ok: false, digest: matching(/^not saved — This procedure was saved again since the version you edited: version 2 is the newest\./) });
+    expect((await harness.registry.procedure('user-1', 'quick-answer'))?.name).toBe('Theirs');
+  });
+
+  it('refuses a version that is not a number before anything is saved', async () => {
+    const harness = wired();
+    expect(await call(harness.map, 'save_procedure', { source: EXAMPLE_PROCEDURE, from: 'the last one' })).toMatchObject({ ok: false, digest: '"from" is the number of the version you edited, as read_procedure showed it, for example 3' });
+    expect(await harness.saved()).toEqual([]);
   });
 
   it('refuses a procedure that would run code, from either tool, and saves nothing', async () => {
@@ -147,7 +173,7 @@ describe('the wired procedure tools actually run', () => {
     expect(checked.ok).toBe(false);
     expect(checked.digest).toContain('may not run code a person has not read');
     expect(saved.ok).toBe(false);
-    expect(harness.saved).toEqual([]);
+    expect(await harness.saved()).toEqual([]);
   });
 
   it('refuses a Run Code step, and code tucked inside one of the procedure\'s own groups, just the same', async () => {
@@ -206,7 +232,7 @@ describe('the wired procedure tools actually run', () => {
     expect(once.digest).toContain('may not run code a person has not read');
     expect(hidden.ok).toBe(false);
     expect(hidden.digest).toMatch(/group "hide", node "sneak"[^\n]*may not run code a person has not read/);
-    expect(harness.saved).toEqual([]);
+    expect(await harness.saved()).toEqual([]);
   });
 
   it('refuses to save what does not check clean, and saves nothing', async () => {
@@ -215,6 +241,6 @@ describe('the wired procedure tools actually run', () => {
 
     expect(out.ok).toBe(false);
     expect(out.digest).toMatch(/^not saved — it does not check clean:/);
-    expect(harness.saved).toEqual([]);
+    expect(await harness.saved()).toEqual([]);
   });
 });

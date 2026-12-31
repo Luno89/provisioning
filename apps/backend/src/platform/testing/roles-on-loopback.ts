@@ -11,7 +11,7 @@ import { unreachedPlatformServices } from './platform-services.js';
 import { testAppSigningKey, testIdentityKey, testKeyEnv } from './keys.js';
 
 const BACKEND = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const TSX = import.meta.resolve('tsx');
+export const REACHING_NOTHING_OUTSIDE = ['--import', import.meta.resolve('tsx'), '--import', new URL('./nothing-outside-preload.ts', import.meta.url).href];
 
 export interface LoopbackProcess {
   name: string;
@@ -79,7 +79,7 @@ export async function startProcess(name: string, entry: string, env: Record<stri
   };
   const start = async (): Promise<void> => {
     const keep = (chunk: string) => { lines.push(...chunk.split('\n').filter(Boolean)); if (lines.length > 2000) lines.splice(0, lines.length - 2000); };
-    const started: { followed: Followed; ended?: string } = { followed: startKept({ command: process.execPath, args: ['--import', TSX, join(BACKEND, entry)], cwd: home, env: settings }, { heard: { stdout: keep, stderr: keep } }) };
+    const started: { followed: Followed; ended?: string } = { followed: startKept({ command: process.execPath, args: [...REACHING_NOTHING_OUTSIDE, join(BACKEND, entry)], cwd: home, env: settings }, { heard: { stdout: keep, stderr: keep } }) };
     child = started;
     void started.followed.exited.then((end) => { started.ended = `${name} exited (${end.signal ?? end.code})`; });
     while (!await ready()) {

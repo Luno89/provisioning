@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Database } from '../lib/db-interface.js';
+import type { Tx } from '../lib/transaction.js';
 import { removeKoalaRecords } from '../../instances/index.js';
 import { EVERYTHING_AT_A_KOALA, koalaOf, koalaWithPeople, whatPointsAt } from '../../instances/testing/koala-removal.js';
 
@@ -32,10 +33,13 @@ async function seed(db: Database, world: World): Promise<void> {
   await db.projects.saveProject({ id: project, ownerId: owner, name: project, giteaOwner: '', giteaRepo: '', appType: 'gitapp', createdAt: at } as never);
   await db.projects.saveTree({ id: tree, ownerId: owner, name: tree, createdAt: at, updatedAt: at } as never);
   await db.projects.savePlanProposal({ id: `proposal-${owner}`, ownerId: owner, conversationId: conversation, createdAt: at } as never);
+  await db.projects.saveDesign({ id: `design-${owner}`, ownerId: owner, projectId: project, conversationId: conversation, title: 'Portal', options: [], createdAt: at, updatedAt: at });
   await db.projects.saveTask({ id: `task-${owner}`, ownerId: owner, projectId: project, treeId: tree } as never);
   await db.projects.saveSecretRequest({ id: `secret-${owner}`, ownerId: owner, projectId: project, key: 'KEY', createdAt: at } as never);
   await db.projects.saveGiteaAccount({ ownerId: owner, username: owner, password: 'x' } as never);
   await db.engine.saveConversation({ id: conversation, ownerId: owner, projectId: project, title: 'Talk', messages: [], liveTurn: { runId: liveRun }, createdAt: at, updatedAt: at } as never);
+  await db.engine.addDefinitionVersion({ ownerId: owner, kind: 'procedure', id: 'chat', name: 'abc', at, by: { kind: 'person', id: owner }, changed: [] }, 0);
+  await db.engine.keepDefinitionContents({ ownerId: owner, kind: 'procedure', name: 'abc', contents: '{}' });
   await db.engine.appendTurnLog({ turnId: run, ownerId: owner, seq: 1, events: [], at });
   await db.engine.saveRunEffort({ runId: run, ownerId: owner, agentSlug: 'koala', procedureId: 'chat', procedureVersion: '1', modelKey: 'm', modelLabel: 'm', outcome: 'finished', rounds: 1, toolCalls: 0, totalTokens: 1, childRuns: 0, longestReply: 1, cappedAt: 0, steps: 1, wallClockMs: 1, ask: 'hi', limits: {}, startedAt: at, finishedAt: at } as never);
   await db.engine.saveAutoModeSettings({ ownerId: owner, agents: {} } as never);
@@ -61,6 +65,10 @@ const ONE_ACCOUNT: Record<string, number> = {
   autoModeSettings: 1,
   clusters: 1,
   conversations: 1,
+  definitionContents: 1,
+  definitionHeads: 1,
+  definitionVersions: 1,
+  designs: 1,
   fileShares: 1,
   giteaAccounts: 1,
   instances: 1,
@@ -87,6 +95,66 @@ const ONE_ACCOUNT: Record<string, number> = {
 };
 
 export function databaseContract(make: () => Promise<Database>): void {
+
+  describe('work done as one', () => {
+    it('sees what another that ran at the same time left, so neither writes over the other', async () => {
+      const db = await make();
+      const add = (name: string) => db.transaction(async (tx) => {
+        const [last] = await db.engine.getDefinitionVersions('o', 'agent', 'a', tx);
+        const added = await db.engine.addDefinitionVersion({ ownerId: 'o', kind: 'agent', id: 'a', name, at, by: { kind: 'kept' }, changed: [], ...(last ? { from: last.name } : {}) }, 0, tx);
+        return added.from;
+      });
+      const from = await Promise.all(['one', 'two', 'three'].map(add));
+      expect(from.filter((name) => name === undefined)).toHaveLength(1);
+      expect(new Set(from).size).toBe(3);
+    });
+
+    it('leaves nothing behind when it fails', async () => {
+      const db = await make();
+      await expect(db.transaction(async (tx) => {
+        await db.engine.saveProcedure({ id: 'p', ownerId: 'o', version: '1', source: '{}', updatedAt: at }, tx);
+        throw new Error('stopped');
+      })).rejects.toThrow('stopped');
+      expect(await db.engine.getProcedures('o')).toEqual([]);
+      await db.transaction((tx) => db.engine.saveProcedure({ id: 'p', ownerId: 'o', version: '1', source: '{}', updatedAt: at }, tx));
+      expect(await db.engine.getProcedures('o')).toHaveLength(1);
+    });
+
+    it('undoes a change to an account or its machines, with the security event and email about it, when any of it fails, and keeps them all when none does', async () => {
+      const db = await make();
+      const user = { id: 'o', email: 'o@example.com', passwordHash: 'old', twoFactorEnabled: false, emailVerified: true, createdAt: at };
+      const machine = (id: string) => ({ id, ownerId: 'o', name: id, rootDir: '/srv', createdAt: at });
+      await db.accounts.saveUser(user);
+      await db.accounts.savePasswordReset({ id: 'r', ownerId: 'o', email: user.email, codeHash: 'h', expiresAt: later, wrong: 0, sent: 1 });
+      await db.machines.saveLocalAgentDevice(machine('old'));
+      await db.machines.saveMachineJoinCode({ hash: 'j', id: 'j', ownerId: 'o', deviceId: 'old', expiresAt: later.toISOString(), keptUntil: later.toISOString() });
+      const event = { id: 'e', ownerId: 'o', kind: 'password-reset' as const, at };
+      const change = async (tx: Tx) => {
+        await db.accounts.saveUser({ ...user, passwordHash: 'new' }, tx);
+        expect((await db.accounts.getUserById('o', tx))?.passwordHash).toBe('new');
+        expect(await db.accounts.deletePasswordReset('r', tx)).toBe(true);
+        await db.machines.saveLocalAgentDevice(machine('new'), tx);
+        await db.machines.deleteLocalAgentDevice('old', tx);
+        expect(await db.machines.deleteMachineJoinsOf('old', undefined, tx)).toBe(1);
+        expect(await db.accounts.hasSecurityEvent('e', tx)).toBe(false);
+        await db.accounts.addSecurityEvent(event, tx);
+        expect(await db.accounts.hasSecurityEvent('e', tx)).toBe(true);
+        await db.accounts.queueSecurityMail({ id: 'e:0', ownerId: 'o', to: user.email, event, attempts: 0, expiresAt: later }, tx);
+      };
+      const kept = async () => ({
+        password: (await db.accounts.getUserById('o'))?.passwordHash,
+        reset: Boolean(await db.accounts.getPasswordReset('r')),
+        machines: (await db.machines.getLocalAgentDevices()).map((device) => device.id),
+        joins: (await db.machines.getMachineJoinsOf('old')).length,
+        events: (await db.accounts.securityEventsOf('o', { limit: 5 })).length,
+        mails: (await db.accounts.securityMails()).length,
+      });
+      await expect(db.transaction(async (tx) => { await change(tx); throw new Error('stopped'); })).rejects.toThrow('stopped');
+      expect(await kept()).toEqual({ password: 'old', reset: true, machines: ['old'], joins: 1, events: 0, mails: 0 });
+      await db.transaction(change);
+      expect(await kept()).toEqual({ password: 'new', reset: false, machines: ['new'], joins: 0, events: 1, mails: 1 });
+    });
+  });
 
   describe('one account, one project and its runs across every area', () => {
     const related = (world: World) => ({
@@ -155,6 +223,7 @@ export function databaseContract(make: () => Promise<Database>): void {
       expect(await db.projects.removeProjectRecords(one.project)).toEqual({
         pipelineRuns: 1,
         odooReleases: 1,
+        designs: 1,
         secretRequests: 1,
         pendingApprovals: 1,
         tasks: 1,

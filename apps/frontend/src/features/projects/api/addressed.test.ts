@@ -1,17 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
-vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'put', 'get', 'post', 'patch', 'delete'))
+vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'put', 'get', 'post', 'delete'))
+import { approveDesign, changeDesign, getDesignPages, getDesigns, takeDesignBack } from './designs'
 import {
-  cancelLeaf, deleteBranch, deleteLeaf, deleteTree, getTreeModels, getTreeRun, getTreeWorkspace, getTreeWorkspaceFile, orderFeatures, orderStories,
-  getTreeTypeDescription, releaseTreeWorkspace, retryLeaf, runTree, saveTreeWorkspaceFile, setTreeModel, settleLeaf, stopTreeRun, updateTreeType,
+  addEpic, addStory, askAlone, cancelLeaf, deleteBranch, deleteLeaf, deleteTree, getTreeModels, getTreeRun, getTreeWorkspace, getTreeWorkspaceFile, makeTreeProject,
+  orderFeatures, orderStories, getTreeTypeDescription, releaseTreeWorkspace, retryLeaf, runTree, saveTreeWorkspaceFile, setStoryPoints, setTreeModel, settleLeaf,
+  stopTreeRun, updateTreeType,
 } from './grove'
 import { openItemChat } from './item-chats'
+import { listProjectMembers } from './people'
 import { approvePlan, rejectPlan } from './plans'
-import { getProjectChannel, postChannelMessage } from './project-channel'
+import { getProjectRooms, postChannelMessage, startProjectChat } from './project-channel'
 import { deleteProjectFile, dropIntoRepository, getProjectFileContent, listProjectFiles, saveProjectFileContent } from './project-files'
 import {
-  askBuildAgain, deleteProject, getPipelineLog, getProjectRemoval, listProjectRuns, patchProject, promoteRun, purgeProject, restoreProject, withdrawBuild,
+  askBuildAgain, deleteProject, getPipelineLog, getProjectRemoval, listProjectRuns, promoteRun, purgeProject, restoreProject, turnPoints, withdrawBuild,
 } from './projects'
 import { dismissSecretRequest, submitSecret } from './secret-requests'
+import { getRunDrawing, getWorkedBy } from './story-reads'
+import { getKept, searchTalk } from './talk'
 import { api } from '../../../api/client'
 import { itAddresses } from '../../../test/addressed'
 import { answeringApi } from '../../../test/answering-api'
@@ -21,7 +26,7 @@ const TREE = `/trees/${AWKWARD_SEGMENT}`
 const PROJECT = `/projects/${AWKWARD_SEGMENT}`
 
 const verbs = answeringApi(api, { rows: [] })
-const { get, post, put, patch, delete: del } = verbs
+const { get, post, put, delete: del } = verbs
 const ATTACHMENT = { fileId: 'f1', name: 'a.png', type: 'image/png' }
 
 describe('a tree and its work, asked about by an id whatever it carries', () => {
@@ -81,13 +86,13 @@ describe('a tree and its work, asked about by an id whatever it carries', () => 
 
 describe('a project, asked about by an id whatever it carries', () => {
   it('changes the project and its runs it names', async () => {
-    await patchProject(AWKWARD_ID, { name: 'n' })
+    await turnPoints(AWKWARD_ID, true)
     await listProjectRuns(AWKWARD_ID)
     await getPipelineLog(AWKWARD_ID)
     await askBuildAgain(AWKWARD_ID, AWKWARD_ID)
     await withdrawBuild(AWKWARD_ID, AWKWARD_ID)
     await promoteRun(AWKWARD_ID, AWKWARD_ID)
-    expect(patch).toHaveBeenCalledWith(PROJECT, { name: 'n' })
+    expect(put).toHaveBeenCalledWith(`${PROJECT}/points`, { on: true })
     expect(get).toHaveBeenCalledWith(`${PROJECT}/runs`)
     expect(get).toHaveBeenCalledWith(`/logs/pipeline/${AWKWARD_SEGMENT}`)
     expect(post).toHaveBeenCalledWith(`${PROJECT}/runs/${AWKWARD_SEGMENT}/ask`)
@@ -115,10 +120,41 @@ describe('a project\'s removal, channel and chats, reached by an id whatever it 
     { does: 'restores the project it names', call: () => restoreProject(AWKWARD_ID), verb: 'post', sent: [`${PROJECT}/restore`], answer: { id: AWKWARD_ID }, gives: { id: AWKWARD_ID } },
     { does: 'purges the project it names once its name is confirmed', call: () => purgeProject(AWKWARD_ID, 'my project'), verb: 'post', sent: [`${PROJECT}/purge`, { confirm: 'my project' }], gives: undefined },
     { does: 'deletes the project it names in the way the person chose', call: () => deleteProject(AWKWARD_ID, 'my project', 'archive'), verb: 'delete', sent: [PROJECT, { data: { confirm: 'my project', mode: 'archive' } }], answer: { deletion: { state: 'archived' } }, gives: { state: 'archived' } },
-    { does: 'reads the channel of the project it names', call: () => getProjectChannel(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/channel`], answer: { conversationId: 'c' }, gives: { conversationId: 'c' } },
+    { does: 'reads the rooms of the project it names', call: () => getProjectRooms(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/rooms`], answer: { general: { id: 'c', title: 'Shop' }, chats: [] }, gives: { general: { id: 'c', title: 'Shop' }, chats: [] } },
     { does: 'posts to the conversation it names', call: () => postChannelMessage(AWKWARD_ID, 'hello'), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/messages`, { content: 'hello' }], gives: undefined },
     { does: 'posts to the conversation it names with what the person attached', call: () => postChannelMessage(AWKWARD_ID, 'see', [ATTACHMENT]), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/messages`, { content: 'see', attachments: [ATTACHMENT] }] },
     { does: 'opens the chat of the story it names', call: () => openItemChat('story', AWKWARD_ID), verb: 'post', sent: [`/items/story/${AWKWARD_SEGMENT}/chat`, {}], answer: { id: 'c', title: 't' }, gives: { id: 'c', title: 't' } },
+    { does: 'starts a chat in the project it names', call: () => startProjectChat(AWKWARD_ID), verb: 'post', sent: [`${PROJECT}/rooms`, {}], answer: { id: 'c', title: 'New chat' }, gives: { id: 'c', title: 'New chat' } },
+    { does: 'reads who is on the project it names', call: () => listProjectMembers(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/members`], answer: { members: [{ personId: 'p' }] }, gives: { members: [{ personId: 'p' }] } },
+    { does: 'reads what was kept from the talk of the project it names', call: () => getKept(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/kept`], answer: { kept: [{ id: 'k' }] }, gives: [{ id: 'k' }] },
+    { does: 'searches the talk of the project it names for the words', call: () => searchTalk(AWKWARD_ID, 'blue & red'), verb: 'get', sent: [`${PROJECT}/talk/search`, { params: { q: 'blue & red' } }], answer: { found: [], more: 2 }, gives: { found: [], more: 2 } },
     { does: 'reads the description of the tree type it names', call: () => getTreeTypeDescription(AWKWARD_ID), verb: 'get', sent: [`/tree-types/${AWKWARD_SEGMENT}/description`], answer: { text: 'how it grows' }, gives: 'how it grows' },
+  ])
+})
+
+const DESIGN = `${PROJECT}/designs/${AWKWARD_SEGMENT}`
+const CHOICE = { optionId: 'o1', version: 2 }
+
+describe('a project\'s designs, reached by ids whatever they carry', () => {
+  itAddresses(verbs, [
+    { does: 'lists the designs of the project it names', call: () => getDesigns(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/designs`], answer: { designs: [{ id: 'd' }] }, gives: [{ id: 'd' }] },
+    { does: 'reads the pages of the option and version it names', call: () => getDesignPages(AWKWARD_ID, AWKWARD_ID, CHOICE), verb: 'get', sent: [`${DESIGN}/pages`, { params: { option: 'o1', version: 2 } }], answer: { pages: [{ name: 'Home', html: '<p>' }] }, gives: [{ name: 'Home', html: '<p>' }] },
+    { does: 'saves changed pages as a new version of the option it names', call: () => changeDesign(AWKWARD_ID, AWKWARD_ID, CHOICE, [{ page: 0, html: '<b>' }]), verb: 'post', sent: [`${DESIGN}/versions`, { option: 'o1', version: 2, pages: [{ page: 0, html: '<b>' }] }], answer: { version: 3 }, gives: { version: 3 } },
+    { does: 'approves the option and version it names', call: () => approveDesign(AWKWARD_ID, AWKWARD_ID, CHOICE), verb: 'post', sent: [`${DESIGN}/approval`, { option: 'o1', version: 2 }], gives: undefined },
+    { does: 'takes the approval of the design it names back', call: () => takeDesignBack(AWKWARD_ID, AWKWARD_ID), verb: 'delete', sent: [`${DESIGN}/approval`], gives: undefined },
+  ])
+})
+
+describe('the work of a tree, asked for and shown by ids whatever they carry', () => {
+  const ASKED = { question: 'why is it slow?', type: 'research', version: 'v1' }
+  itAddresses(verbs, [
+    { does: 'asks for work of its own with the question, its type and the version chosen', call: () => askAlone(ASKED), verb: 'post', sent: ['/trees/asked', ASKED], answer: { id: 't' }, gives: { id: 't' } },
+    { does: 'makes the tree it names a project', call: () => makeTreeProject(AWKWARD_ID), verb: 'post', sent: [`${TREE}/project`, {}], answer: { id: AWKWARD_ID }, gives: { id: AWKWARD_ID } },
+    { does: 'adds an epic to the tree it names', call: () => addEpic(AWKWARD_ID, 'Checkout'), verb: 'post', sent: [`${TREE}/epics`, { title: 'Checkout' }], answer: { id: 'b' }, gives: { id: 'b' } },
+    { does: 'adds a story to the epic it names', call: () => addStory(AWKWARD_ID, { title: 'Pay', body: 'by card' }), verb: 'post', sent: [`/branches/${AWKWARD_SEGMENT}/stories`, { title: 'Pay', body: 'by card' }], answer: { id: 'l' }, gives: { id: 'l' } },
+    { does: 'sets the points of the story it names', call: () => setStoryPoints(AWKWARD_ID, 5), verb: 'put', sent: [`/leaves/${AWKWARD_SEGMENT}/points`, { points: 5 }], gives: undefined },
+    { does: 'takes the points of the story it names away', call: () => setStoryPoints(AWKWARD_ID, null), verb: 'put', sent: [`/leaves/${AWKWARD_SEGMENT}/points`, { points: null }], gives: undefined },
+    { does: 'reads the drawing of the run it names', call: () => getRunDrawing(AWKWARD_ID, AWKWARD_ID), verb: 'get', sent: [`/turns/${AWKWARD_SEGMENT}/runs/${AWKWARD_SEGMENT}/procedure`], answer: { steps: [] }, gives: { steps: [] } },
+    { does: 'reads who works on the tree it names', call: () => getWorkedBy(AWKWARD_ID), verb: 'get', sent: [`${TREE}/worked-by`], answer: { agent: { slug: 'koala' } }, gives: { agent: { slug: 'koala' } } },
   ])
 })

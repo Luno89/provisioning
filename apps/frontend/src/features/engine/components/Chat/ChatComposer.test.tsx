@@ -1,6 +1,13 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi } from 'vitest';
+import type * as filesApi from '../../../files/api/files';
+import { listOwnGifs } from '../../../files/api/files';
+import { unsavedNow } from '../../../platform';
 import ChatComposer from './ChatComposer.js';
+
+vi.mock('../../../files/api/files', async (orig) => ({ ...(await orig<typeof filesApi>()), listOwnGifs: vi.fn() }));
 
 const mockPack = { id: 'koala', name: 'Koala', label: 'KOALA', desc: 'General Builder' };
 
@@ -13,6 +20,49 @@ const base = {
 };
 
 describe('ChatComposer — Modern floating capsule input', () => {
+  it('says in a line who answers and on which model, with the way to change it, in place of the model chip when asked to', () => {
+    const onOpenModelDrawer = vi.fn();
+    render(<ChatComposer {...base} modelLabel="Qwen3 27B (study-pc)" onOpenModelDrawer={onOpenModelDrawer} answering />);
+    expect(screen.getByText(/^Answering:/)).toHaveTextContent('Answering: Koala · on Qwen3 27B (study-pc) change');
+    expect(screen.queryByTitle('Which model answers in this conversation')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the model that answers' }));
+    expect(onOpenModelDrawer).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the model as a chip, and no such line, when not asked for it', () => {
+    render(<ChatComposer {...base} modelLabel="Qwen3 27B (study-pc)" onOpenModelDrawer={vi.fn()} />);
+    expect(screen.getByTitle('Which model answers in this conversation')).toHaveTextContent('Qwen3 27B (study-pc)');
+    expect(screen.queryByText(/^Answering:/)).toBeNull();
+  });
+
+  it('says its person is typing while the box holds words and the cursor, and not once it is empty, sent or left', () => {
+    const typed: boolean[] = [];
+    render(<ChatComposer {...base} onTyping={(typing) => { typed.push(typing); }} />);
+    const box = screen.getByPlaceholderText(/message koala/i);
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: '   ' } });
+    expect(typed).toEqual([false]);
+    fireEvent.change(box, { target: { value: 'hel' } });
+    fireEvent.change(box, { target: { value: 'hello' } });
+    expect(typed).toEqual([false, true]);
+    fireEvent.blur(box);
+    fireEvent.focus(box);
+    expect(typed).toEqual([false, true, false, true]);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(typed).toEqual([false, true, false, true, false]);
+  });
+
+  it('is named among what signing out would lose while it holds a message not sent, and no more once it is sent', () => {
+    render(<ChatComposer {...base} />);
+    const box = screen.getByPlaceholderText(/message koala/i);
+    fireEvent.change(box, { target: { value: '   ' } });
+    expect(unsavedNow()).toEqual([]);
+    fireEvent.change(box, { target: { value: 'Move the shop to Friday' } });
+    expect(unsavedNow()).toEqual(['the message you have not sent']);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(unsavedNow()).toEqual([]);
+  });
+
   it('renders placeholder, textarea input, and sends on Enter key', () => {
     const handleSend = vi.fn();
     render(<ChatComposer {...base} onSend={handleSend} />);
@@ -105,6 +155,26 @@ describe('ChatComposer — attachments', () => {
     expect(onSend).toHaveBeenCalledWith('');
   });
 
+  it('has Koala fetch a pasted link to a gif, and leaves every other paste as words', () => {
+    const onAttachLink = vi.fn(async () => ({ kept: true as const }));
+    render(<ChatComposer {...base} onAttach={vi.fn()} onAttachLink={onAttachLink} />);
+    const box = screen.getByRole('textbox');
+    const paste = (text: string) => fireEvent.paste(box, { clipboardData: { files: [], getData: () => text } });
+    expect(paste('https://pictures.example.test/party.gif?size=big')).toBe(false);
+    expect(onAttachLink).toHaveBeenCalledWith('https://pictures.example.test/party.gif?size=big');
+    expect(paste('look: https://pictures.example.test/party.gif')).toBe(true);
+    expect(paste('https://example.test/page')).toBe(true);
+    expect(onAttachLink).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the link back into the message when the gif could not be fetched, so nothing pasted is lost', async () => {
+    render(<ChatComposer {...base} onAttach={vi.fn()} onAttachLink={async () => ({ kept: false, why: 'gone' })} />);
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox');
+    fireEvent.change(box, { target: { value: 'ha ' } });
+    fireEvent.paste(box, { clipboardData: { files: [], getData: () => 'https://pictures.example.test/party.gif' } });
+    await waitFor(() => expect(box.value).toBe('ha https://pictures.example.test/party.gif'));
+  });
+
   it('says why the attachments are held and sends nothing while they are', () => {
     const onSend = vi.fn();
     render(<ChatComposer {...base} onSend={onSend} onAttach={vi.fn()} attachmentsHeld="Loading the project these files are kept in" attachments={[{ key: 'k1', name: 'menu.txt', state: 'ready', share: 1 }]} />);
@@ -122,6 +192,77 @@ describe('ChatComposer — attachments', () => {
     expect(screen.getByTitle('Not attached: This project has no file server yet.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove big.zip' }));
     expect(onRemoveAttachment).toHaveBeenCalledWith('k1');
+  });
+});
+
+describe('posting a gif', () => {
+  const composer = (more: Partial<ComponentProps<typeof ChatComposer>> = {}) => {
+    const onAttach = vi.fn();
+    const onAttachGif = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}><ChatComposer {...base} onAttach={onAttach} onAttachGif={onAttachGif} {...more} /></QueryClientProvider>);
+    return { onAttach, onAttachGif };
+  };
+
+  it('opens the person\'s gifs from the composer, attaches the one picked and closes', async () => {
+    const party = { id: 'g1', name: 'party.gif', size: 3, addedAt: '2026-12-29T10:00:00Z' };
+    vi.mocked(listOwnGifs).mockResolvedValue([party]);
+    const { onAttachGif } = composer();
+    expect(screen.queryByRole('group', { name: 'Pick a gif' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a gif' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Post party.gif' }));
+    expect(onAttachGif).toHaveBeenCalledWith(party);
+    expect(screen.queryByRole('group', { name: 'Pick a gif' })).toBeNull();
+  });
+
+  it('attaches one uploaded there the way any file is, and shows one picker at a time', () => {
+    vi.mocked(listOwnGifs).mockResolvedValue([]);
+    const { onAttach } = composer();
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a gif' }));
+    expect(screen.queryByRole('group', { name: 'Pick an emoji' })).toBeNull();
+    const file = new File(['GIF89a'], 'new.gif', { type: 'image/gif' });
+    fireEvent.change(screen.getByLabelText('A gif to upload'), { target: { files: [file] } });
+    expect(onAttach).toHaveBeenCalledWith([{ path: 'new.gif', file }]);
+    expect(screen.queryByRole('group', { name: 'Pick a gif' })).toBeNull();
+  });
+
+  it('is not offered where nothing can be attached', () => {
+    render(<ChatComposer {...base} />);
+    expect(screen.queryByRole('button', { name: 'Add a gif' })).toBeNull();
+  });
+
+  it('says in words why a file did not go, where a phone shows it too', () => {
+    composer({ attachments: [{ key: 'k1', name: 'party.gif', state: 'failed', share: 0, why: 'A gif may be 25.0 MB at most, and this one is larger' }] });
+    expect(screen.getByRole('alert')).toHaveTextContent('party.gif: A gif may be 25.0 MB at most, and this one is larger');
+  });
+});
+
+describe('putting an emoji in what is being written', () => {
+  it('opens a picker from the composer and puts the picked emoji where the cursor is, then sends it with the words', () => {
+    const onSend = vi.fn();
+    render(<ChatComposer {...base} onSend={onSend} />);
+    expect(screen.queryByRole('group', { name: 'Pick an emoji' })).toBeNull();
+    const textarea = screen.getByPlaceholderText(/message koala/i) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'well done' } });
+    textarea.setSelectionRange(4, 4);
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Pick an emoji' })).getByRole('button', { name: '🎉' }));
+    expect(textarea).toHaveValue('well🎉 done');
+    expect(screen.queryByRole('group', { name: 'Pick an emoji' })).toBeNull();
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+    expect(onSend).toHaveBeenCalledWith('well🎉 done');
+  });
+
+  it('puts it at the end of what is written when nothing was selected, and closes the picker when its button is pressed again', () => {
+    render(<ChatComposer {...base} />);
+    const textarea = screen.getByPlaceholderText(/message koala/i) as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    fireEvent.click(screen.getByRole('button', { name: '👍' }));
+    expect(textarea).toHaveValue('👍');
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    expect(screen.getByRole('button', { name: 'Add an emoji' })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    expect(screen.queryByRole('group', { name: 'Pick an emoji' })).toBeNull();
   });
 });
 

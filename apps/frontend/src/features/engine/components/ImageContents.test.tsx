@@ -13,7 +13,7 @@ describe('what an image has, and why', () => {
       { dependency: 'koala-e2e', why: ['step:Run Browser Tests'], installed: true },
       { dependency: 'python', why: ['tool:json_query'], installed: false },
     ]} />)
-    expect(screen.getByText('koala-e2e')).toHaveAttribute('href', '/studio/dependencies/koala-e2e')
+    expect(screen.getByText('koala-e2e')).toHaveAttribute('href', '/agents/dependencies/koala-e2e')
     expect(screen.getByText('because of the step Run Browser Tests')).toBeInTheDocument()
     expect(screen.getByText('in the base')).toBeInTheDocument()
   })

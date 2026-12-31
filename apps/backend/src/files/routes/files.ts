@@ -1,8 +1,9 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, at, principalFrom, PROJECT_ASKS, type OpenRoute } from '../../platform/index.js';
+import { asyncRoute, at, principalFrom, PROJECT_ASKS, trimmedText, type OpenRoute } from '../../platform/index.js';
 import type { ProjectReach } from '../../projects/index.js';
 import { DROP_TYPE } from '../lib/drops.js';
 import { chatOfFile, cleanPath } from '../lib/file-places.js';
+import type { FetchedPicture } from '../services/fetched-picture.js';
 import type { FileScope, FileService, FilesOutcome } from '../services/FileService.js';
 import { isShareDays, SHARE_DAYS } from '../lib/file-shares.js';
 import { servingHeaders } from '../lib/file-serving.js';
@@ -13,6 +14,7 @@ export interface FilesRouterDeps {
   files: FileService;
   projectReach: ProjectReach;
   getOwnedConversation: (ownerId: string, id: string) => Promise<{ id: string; projectId?: string | undefined } | undefined>;
+  picture: (url: string, leaving: AbortSignal) => Promise<FetchedPicture>;
 }
 
 const userOf = (req: Request) => (req as unknown as { user: { id: string; email: string } }).user;
@@ -73,7 +75,14 @@ export function filesRouter(deps: FilesRouterDeps): Router {
     return path === undefined ? undefined : { ...place, path };
   };
 
-  router.get('/room', asyncRoute(async (_req, res) => {
+  const writtenAt = async (req: Request, res: Response) => {
+    const path = pathOf(req, res, 'path');
+    if (path === undefined) return undefined;
+    const place = await placeOf(req, res, await writing(req, path));
+    return place && { ...place, path };
+  };
+
+  router.get('/room',asyncRoute(async (_req, res) => {
     res.json(await deps.files.room());
   }));
 
@@ -85,7 +94,15 @@ export function filesRouter(deps: FilesRouterDeps): Router {
     answer(res, await deps.files.unshare(userOf(req).id, String(req.params.shareId ?? '')));
   }));
 
-  router.get('/stored/:fileId', asyncRoute(async (req, res) => {
+  router.get('/gifs', asyncRoute(async (req, res) => {
+    res.json(await deps.files.ownGifs(userOf(req).id));
+  }));
+
+  router.delete('/gifs/:gifId', asyncRoute(async (req, res) => {
+    answer(res, await deps.files.removeOwnGif(userOf(req).id, String(req.params.gifId ?? '')));
+  }));
+
+  router.get('/stored/:fileId',asyncRoute(async (req, res) => {
     const found = await deps.files.downloadById(userOf(req).id, String(req.params.fileId ?? ''));
     if (!found.ok) return answer(res, found);
     res.set(servingHeaders(found.value.contentType, found.value.name, req.query.inline === '1'));
@@ -118,13 +135,34 @@ export function filesRouter(deps: FilesRouterDeps): Router {
   }));
 
   router.put('/:scope/:id?/content', asyncRoute(async (req, res) => {
-    const path = pathOf(req, res, 'path');
-    if (path === undefined) return;
-    const place = await placeOf(req, res, await writing(req, path));
-    if (!place) return;
-    const spot = { ...place, path };
+    const spot = await writtenAt(req, res);
+    if (!spot) return;
     const type = String(req.headers[FILE_TYPE_HEADER] ?? 'application/octet-stream');
-    answer(res, await deps.files.upload(spot.ownerId, spot.scope, spot.path, req, lengthOf(req), type, { replace: req.query.replace === '1' }), 201);
+    const intoRoom = spot.scope.kind === 'conversation' || (spot.scope.kind === 'project' && chatOfFile(spot.path) !== undefined);
+    answer(res, await deps.files.upload(spot.ownerId, spot.scope, spot.path, req, lengthOf(req), type, { replace: req.query.replace === '1', ...(intoRoom ? { postedBy: userOf(req).id } : {}) }), 201);
+  }));
+
+  router.post('/:scope/:id?/gif', asyncRoute(async (req, res) => {
+    const spot = await writtenAt(req, res);
+    if (!spot) return;
+    const gif = trimmedText(at(req.body, 'gif'));
+    if (!gif) return res.status(400).json({ error: 'which of your gifs is needed' });
+    answer(res, await deps.files.postOwnGif(spot.ownerId, spot.scope, spot.path, userOf(req).id, gif), 201);
+  }));
+
+  router.post('/:scope/:id?/fetched', asyncRoute(async (req, res) => {
+    const spot = await writtenAt(req, res);
+    if (!spot) return;
+    const url = trimmedText(at(req.body, 'url'));
+    if (!url) return res.status(400).json({ error: 'a link to a picture is needed' });
+    const leaving = new AbortController();
+    res.on('close', () => leaving.abort());
+    const picture = await deps.picture(url, leaving.signal).catch((err: unknown) => {
+      if (leaving.signal.aborted) return undefined;
+      throw err;
+    });
+    if (!picture) return;
+    answer(res, picture.ok ? await deps.files.keepPicture(spot.ownerId, spot.scope, spot.path, { bytes: picture.bytes, type: picture.type }) : picture, 201);
   }));
 
   router.post('/:scope/:id?/drop', asyncRoute(async (req, res) => {

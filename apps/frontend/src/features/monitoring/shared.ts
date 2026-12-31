@@ -4,7 +4,6 @@ import {
   getAlerts, getAppHealth, getClusterHealth, getOverview, monitoringKeys, removeAlertRule, setHistoryDays,
   type HealthState, type Range,
 } from './api/monitoring'
-import { formatHash } from '../platform'
 
 export const OVERVIEW_POLL_MS = 15_000
 export const HEALTH_POLL_MS = 30_000
@@ -90,8 +89,6 @@ export function formatValue(unit: ChartUnit, value: number): string {
 }
 
 export const healthHash = (kind: 'app' | 'cluster', id: string): string => `#${healthPage(kind, id)}`
-
-export const sectionHash = (section: 'apps' | 'clusters' | 'running'): string => formatHash('infrastructure', [section])
 
 export const RANGE_SECONDS: Record<Range, number> = { '1h': 3600, '24h': 86_400, '7d': 604_800, '30d': 2_592_000 }
 

@@ -28,7 +28,9 @@ describe('the stream worker, started as the backend starts it', () => {
     const worker = await startStreamWorker({
       services: {} as never,
       io: { to: () => ({ emit: () => true }) },
-      turnLogs: { appendTurnLog: async () => undefined, lastTurnLogSeq: async () => 0, turnPlace: async () => undefined },
+      turnLogs: { appendTurnLog: async () => undefined, lastTurnLogSeq: async () => 0, turnPlace: async () => undefined, turnAboutBuilds: async () => false, markTurnAboutBuilds: async () => undefined, getRunGrantOfRun: async () => undefined },
+      projects: async () => [],
+      tellWhoSeesBuilds: async () => undefined,
       deletions: { store: { deletion: async () => undefined, saveDeletionProgress: async () => false }, titles: async () => (work) => work.type },
       connection: { temporal: { address: inject('temporalTlsAddress'), namespace, caPath: inject('temporalCa') }, keys: testKeys('stream-boot') },
       taskQueue,

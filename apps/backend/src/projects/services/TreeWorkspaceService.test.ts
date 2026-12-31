@@ -96,7 +96,7 @@ describe('the Workspace section of a tree', () => {
 
   it('commits a saved file to main and starts its build, and starts nothing when nothing changed', async () => {
     const { service, repo, builds } = world();
-    const saved = await service.save('u1', 't1', { packages: { pip: ['cowsay'] } }, 'edited in the Studio');
+    const saved = await service.save('u1', 't1', { packages: { pip: ['cowsay'] } }, 'edited in the project\'s Settings');
     expect(saved).toMatchObject({ ok: true, committed: true, build: { started: true }, view: { file: { packages: { pip: ['cowsay'] } } } });
     expect(JSON.parse(repo[`tree-t1/${WORKSPACE_FILE}`]!)).toEqual({ packages: { pip: ['cowsay'] } });
     expect(builds).toHaveLength(1);

@@ -36,6 +36,7 @@ async function koala(logPath: string, streams: Streams): Promise<string> {
     apps: {} as never,
     telemetry: {} as never,
     streams,
+    presence: { page: () => ({ renewed: () => undefined, closed: () => undefined, settled: async () => undefined }) },
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

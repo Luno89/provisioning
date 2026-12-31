@@ -96,7 +96,7 @@ describe('a newer agent is made ready beside the running one', () => {
   });
 
   it('throws away one whose packages npm cannot install', async () => {
-    const unsynced = tarball(work, '1.0.3', AGENT, { 'left-pad': '1.3.0' });
+    const unsynced = tarball(work, '1.0.3', AGENT, { 'not-there': 'file:not-there.tgz' });
     served = unsynced.file;
     await expect(prepareBundle({ place, bundle: unsynced.sha256, url, node: process.execPath })).rejects.toThrow(/npm ci failed: npm (ERR|error)/);
     expect(existsSync(place.next)).toBe(false);

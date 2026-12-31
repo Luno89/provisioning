@@ -110,9 +110,10 @@ describe('finishing a sign-in', () => {
     s.clients.get('google')!.identify.mockResolvedValue(person);
     const signedIn = { kind: 'signed-in' as const, user: { id: 'ann', email: 'ann@example.com' } as UserMetadata };
     s.accounts.signInWithProvider.mockResolvedValue(signedIn);
-    expect(await s.service.finish('google', callback, cookie, consume)).toBe(signedIn);
+    const from = { address: '203.0.113.4', device: 'Firefox on Linux' };
+    expect(await s.service.finish('google', callback, cookie, consume, from)).toBe(signedIn);
     expect(s.clients.get('google')!.identify).toHaveBeenCalledWith(callback, { state, verifier: 'a-verifier-of-sufficient-length-for-pkce-123', nonce: 'a-nonce' });
-    expect(s.accounts.signInWithProvider).toHaveBeenCalledWith({ provider: 'Google', issuer: 'https://google.example.test', ...person }, 'INVITE', consume);
+    expect(s.accounts.signInWithProvider).toHaveBeenCalledWith({ provider: 'Google', issuer: 'https://google.example.test', ...person }, 'INVITE', consume, from);
   });
 
   it('carries no invite when none was given', async () => {

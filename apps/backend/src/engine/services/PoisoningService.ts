@@ -1,3 +1,6 @@
+import { koalaMetrics } from '@koala/engine-core/telemetry';
+import { workspaceOwnerOf } from '../../engine-host/sandboxes/workspace-repos.js';
+import { refusedSignal, type Refusals } from '../lib/egress-refusals.js';
 import type { EngineStore } from '../store.js';
 import type { Watching } from '../../platform/index.js';
 import { createMemoryWriter, type MemoryWriter, type MemoryWriterStore } from '../../memory/index.js';
@@ -7,7 +10,7 @@ import {
 } from '../lib/poisoning.js';
 
 export interface PoisoningServiceDeps {
-  store: Pick<EngineStore, 'getPoisoningSignals' | 'getPoisoningSignal' | 'setPoisoningSignalState' | 'getUntoldPoisoningSignals' | 'markPoisoningSignalTold' | 'watchPoisoningSignals' | 'getRunReadsOfRuns'>;
+  store: Pick<EngineStore, 'savePoisoningSignal' | 'getPoisoningSignals' | 'getPoisoningSignal' | 'setPoisoningSignalState' | 'getUntoldPoisoningSignals' | 'markPoisoningSignalTold' | 'watchPoisoningSignals' | 'getRunReadsOfRuns'>;
   memories: MemoryWriterStore;
   unseal(sealed: string): string;
   push?: ((ownerId: string, message: { title: string; body: string; path: string; tag: string }) => Promise<number>) | undefined;
@@ -94,6 +97,11 @@ export class PoisoningService {
     await this.writer.retire(ownerId, retiring.map((memory) => ({ ...memory, invalidAt: at, updatedAt: at, text: `${memory.text}\n(${why})` })));
     await this.deps.store.setPoisoningSignalState(ownerId, id, 'resolved');
     return { retired: retiring.length, signal: this.view({ ...signal, state: 'resolved' }) };
+  }
+
+  async refused(refusals: Refusals): Promise<void> {
+    const signal = refusedSignal(refusals, workspaceOwnerOf(refusals.sandbox.runId), this.now());
+    if (await this.deps.store.savePoisoningSignal(signal)) koalaMetrics().poisoningSignals.add(1, { kind: signal.kind, severity: signal.severity });
   }
 
   private telling: Promise<unknown> = Promise.resolve();

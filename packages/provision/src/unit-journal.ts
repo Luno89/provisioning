@@ -32,7 +32,7 @@ const entryOf = (line: string): { entry: JournalEntry } | { skipped: string } =>
 
 const endedWhy = (unit: string, code: number, stderr: string): string => {
   const last = stderr.split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? 'it said nothing';
-  if (NO_SUDO_RULE.test(stderr)) return `this machine's sudo rule does not let Koala read the journal of ${unit} yet, so the end of its unit cannot be heard: run the command from My Machines again (${last})`;
+  if (NO_SUDO_RULE.test(stderr)) return `this machine's sudo rule does not let Koala read the journal of ${unit} yet, so the end of its unit cannot be heard: run the command from Machines again (${last})`;
   if (UNREADABLE.test(stderr)) return `the journal of ${unit} cannot be read by this user, so the end of its unit cannot be heard: ${last}`;
   return `the journal of ${unit} ended (exit ${code}): ${last}`;
 };

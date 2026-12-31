@@ -1,4 +1,5 @@
-import type { ReleaseWays, Tree, ItemChange } from '../../../projects/index.js';
+import type { ProjectMetadata } from '../../../platform/index.js';
+import type { DesignBook, ReleaseWays, Tree, ItemChange } from '../../../projects/index.js';
 import { randomUUID } from 'node:crypto';
 import { textArgument, type ToolHandler, type ToolOutcome } from '@koala/engine-core';
 import { awaitingReview, settleClaim, type Branch, type Leaf } from '../../../projects/lib/leaves.js';
@@ -10,7 +11,8 @@ import { treeOutline } from '../../../projects/lib/tree-outline.js';
 import { versionsLine, type VersionChoices } from '../../../projects/lib/tree-types.js';
 import { nextLeafStep, taskItem } from '../../../projects/lib/grove-leaf.js';
 import { workOrder } from '../../../projects/lib/work-order.js';
-import { changeSummary, parseCancel, parseNewStories, parseStoryEdit, type ChangeWorld } from '../../../projects/lib/item-changes.js';
+import { changeSummary, parseCancel, parseNewStories, parsePoints, parseStoryEdit, type ChangeWorld } from '../../../projects/lib/item-changes.js';
+import { usesPoints } from '../../../projects/lib/points.js';
 import { sameAction, type ActionProposal } from '../../../engine/lib/action-proposals.js';
 
 export interface GroveStores {
@@ -28,7 +30,9 @@ export interface GroveStores {
   binding?: (ownerId: string, conversationId: string) => Promise<{ treeId?: string | undefined; projectId?: string | undefined; leafId?: string | undefined; branchId?: string | undefined } | undefined>;
   growing?: TreeGrowing | undefined;
   models?: TreeModelChoices | undefined;
+  projects?: (() => Promise<Pick<ProjectMetadata, 'id' | 'usesPoints'>[]>) | undefined;
   actions?: { list(ownerId: string): Promise<ActionProposal[]>; save(proposal: ActionProposal): Promise<void> } | undefined;
+  designs?: Pick<DesignBook, 'show'> | undefined;
 }
 
 export interface TreeModelChoices {
@@ -92,6 +96,9 @@ export function createGroveTools(options: GroveToolOptions): Record<string, Tool
     const tasks = options.stores.tasks ? (await options.stores.tasks.list()).filter((task) => task.ownerId === ownerId && task.leafId !== undefined && leafIds.has(task.leafId)) : [];
     return { treeId, leaves, tasks };
   };
+
+  const countsPoints = async (tree: Tree): Promise<boolean> =>
+    options.stores.projects !== undefined && usesPoints(tree, await options.stores.projects());
 
   const storyOf = async (ownerId: string, leafId: string) => {
     const leaf = (await options.stores.leaves.list()).find((candidate) => candidate.id === leafId && candidate.ownerId === ownerId);
@@ -176,6 +183,34 @@ export function createGroveTools(options: GroveToolOptions): Record<string, Tool
       return proposeChange(caller, outcome.change, (earlier) => (earlier.cancel ?? []).some((id) => asked.has(id)));
     },
 
+    async propose_points({ parsed, caller }): Promise<ToolOutcome> {
+      if (!caller.ownerId) return refuse('this run has no owner to propose points for');
+      if (!options.stores.plans) return refuse('changes cannot be proposed here — nothing is set up to keep them for approval');
+      const leafIds = asStringList(parsed, 'leafIds');
+      if (leafIds.length === 0) return refuse('say which stories to estimate (leafIds), and points for each in the same order');
+      const first = await storyOf(caller.ownerId, leafIds[0]!);
+      if (!first) return refuse(`no such story: ${leafIds[0]}`);
+      const tree = (await options.stores.trees.list()).find((candidate) => candidate.id === first.branch.treeId && candidate.ownerId === caller.ownerId);
+      if (!tree || !(await countsPoints(tree))) return refuse('This project uses no points, so there is nothing to estimate. Say nothing of points unless the person asks for them.');
+      const outcome = parsePoints(parsed, await treeWorld(caller.ownerId, tree.id));
+      if ('problem' in outcome) return refuse(`${outcome.problem}. Nothing was proposed.`);
+      return proposeChange(caller, outcome.change, (earlier) => earlier.points !== undefined && earlier.treeId === tree.id);
+    },
+
+    async show_design({ parsed, caller }): Promise<ToolOutcome> {
+      if (!caller.ownerId) return refuse('this run has no owner to show a design to');
+      if (!options.stores.designs) return refuse('designs cannot be shown here: nothing is set up to keep their pages');
+      const shown = await options.stores.designs.show({ ownerId: caller.ownerId, conversationId: caller.conversationId }, parsed);
+      if (!shown.ok) return refuse(`${shown.error}. Nothing was shown.`);
+      const { id, title, options: held } = shown.design;
+      const versions = held.map((option) => `${option.name} (version ${option.versions.length})`).join(', ');
+      return {
+        ok: true,
+        digest: `showed the design “${title}”: ${held.map((option) => option.name).join(', ')}`,
+        content: `The design “${title}” (design ${id}) is on a card in this room with ${versions}. Someone here opens it and approves one option; do not build it before that. To change it, show it again with designId ${id}.`,
+      };
+    },
+
     async list_tree_types({ caller }): Promise<ToolOutcome> {
       if (!caller.ownerId) return refuse('this run has no owner whose tree types to list');
       const types = await treeTypesOf(caller.ownerId);
@@ -208,7 +243,7 @@ export function createGroveTools(options: GroveToolOptions): Record<string, Tool
       const tasks = options.stores.tasks ? (await options.stores.tasks.list()).filter((task) => task.leafId && leafIds.has(task.leafId)) : [];
       const growing = options.stores.growing ? `\n\n${growingLine(await options.stores.growing.status(tree.id))}` : '';
       const models = await options.stores.models?.describe(caller.ownerId, tree.id);
-      return { ok: true, digest: `tree ${tree.name}: ${branches.length} branches, ${leaves.length} leaves`, content: `${treeOutline(tree, branches, leaves, tasks)}${growing}${models ? `\n\n${models}` : ''}` };
+      return { ok: true, digest: `tree ${tree.name}: ${branches.length} branches, ${leaves.length} leaves`, content: `${treeOutline(tree, branches, leaves, tasks, await countsPoints(tree))}${growing}${models ? `\n\n${models}` : ''}` };
     },
 
     async run_tree({ parsed, caller }): Promise<ToolOutcome> {
@@ -553,7 +588,7 @@ export function createGroveTools(options: GroveToolOptions): Record<string, Tool
       if (step.kind === 'waiting') return { ok: true, digest: `${leaf.title} waits on its workspace: ${step.reason}`, content: JSON.stringify({ step: 'waiting', reason: step.reason }) };
 
       const task = tasks.find((entry) => entry.id === step.taskIds[0])!;
-      const item = taskItem(leafId, task, asString(parsed, 'siblings'));
+      const item = taskItem(leafId, task, { siblings: asString(parsed, 'siblings') });
       return {
         ok: true,
         digest: `next: ${task.title}${task.runs.length > 0 ? ` (attempt ${task.runs.length + 1})` : ''}`,

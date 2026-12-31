@@ -4,10 +4,11 @@ import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
 import { connectAgainIfRefused, followedAccess, koalaSocket, type KoalaAccess } from './koala-access.js';
 import type { Koala } from './root-link.js';
 import {
-  runCommand, readLocalFile, writeLocalFile, listLocalDir, deleteLocalFile, type ExecResult,
+  runCommand, readLocalFile, writeLocalFile, listLocalDir, deleteLocalFile, type ExecResult, type LocalPlace,
 } from './sandbox-handlers.js';
 import type { MachineConfig } from './machine-config.js';
-import { KNOWN_AGENTS, agentSettingsOf, reportAgents, type AgentInstall, type AgentSettings, type DiscoveryDeps } from './agent-discovery.js';
+import { PersonHides } from './person-hides.js';
+import { KNOWN_AGENTS, agentSettingsOf, hidesOf, reportAgents, type AgentInstall, type AgentSettings, type DiscoveryDeps } from './agent-discovery.js';
 import type { InstallOutcome } from './agent-install.js';
 import { ExternalAgentSessions } from './external-agents.js';
 import { LocalMcpServer } from './local-mcp.js';
@@ -52,15 +53,20 @@ const settingsOver = (socket: Socket) => new Promise<AgentSettings>((resolve, re
   });
 });
 
-function watchAgents(place: AgentPlace, socket: Socket, config: MachineConfig, sessions: ExternalAgentSessions, gate: IdleGate): void {
+function watchAgents(place: AgentPlace, socket: Socket, config: MachineConfig, sessions: ExternalAgentSessions, gate: IdleGate, hides: PersonHides): void {
   const deps = place.discovery(config.rootDir);
   const rediscover = (): Promise<void> => discovered().catch((err: Error) => {
     sessions.notFound(err.message);
     say(`its agents were not reported this time, so Koala keeps the ones it last heard of: ${err.message}`);
   });
   const discovered = async (): Promise<void> => {
-    const settings = await settingsOver(socket);
-    const found = await reportAgents(deps, settings,() => place.agentsNotSetUp(), (report, launches) => {
+    const asked = hides.asking();
+    const settings = await settingsOver(socket).catch((err: Error) => {
+      asked.failed(err);
+      throw err;
+    });
+    asked.told(hidesOf(settings));
+    const found = await reportAgents(deps, settings, () => place.agentsNotSetUp(), (report, launches) => {
       sessions.setLaunches(launches, report.agents);
       socket.emit('agents:found', report);
     });
@@ -131,8 +137,11 @@ export function startWork(
     });
   });
   place.onStop(() => { void sessions.closeAll().finally(() => place.exit(0)); });
-  watchAgents(place, socket, config, sessions, gate);
-  worker = followEngineWorker(socket, config, { url: koalaUrl, resource: koala.resource, access: followed }, sessions, gate, place.cluster, place.startDeviceWorker);
+  const hides = new PersonHides();
+  const placeNow = async (): Promise<LocalPlace> => ({ rootDir, hides: await hides.now() });
+  const onFile = <T>(use: (at: LocalPlace) => Promise<T>): Promise<T | { error: string }> => placeNow().then(use, (err: Error) => ({ error: err.message }));
+  watchAgents(place, socket, config, sessions, gate, hides);
+  worker = followEngineWorker(socket, config, { url: koalaUrl, resource: koala.resource, access: followed }, sessions, gate, place.cluster, hides, place.startDeviceWorker);
 
   socket.on('connect', () => say(`connected to its Koala at ${koalaUrl} — root: ${rootDir}`));
   socket.on('disconnect', (reason) => say(`disconnected from its Koala: ${reason}`));
@@ -141,16 +150,17 @@ export function startWork(
   });
 
   socket.on('sandbox:exec', (
-    { command, cwd, maxOutputChars, timeoutMs }: { leafId: string; command: string; cwd?: string; maxOutputChars?: number; timeoutMs?: number },
+    { command, cwd, workspace, maxOutputChars, timeoutMs }: { leafId: string; command: string; cwd?: string; workspace?: string; maxOutputChars?: number; timeoutMs?: number },
     ack: (result: ExecResult) => void,
   ) => {
-    void holding(gate, 'a command', () => {
-      const options: { timeoutMs?: number | undefined; subPath?: string | undefined; maxOutputChars?: number | undefined } = {
+    void holding(gate, 'a command', async () => {
+      const options: { timeoutMs?: number | undefined; subPath?: string | undefined; workspace?: string | undefined; maxOutputChars?: number | undefined } = {
         ...(timeoutMs ? { timeoutMs } : {}),
+        ...(workspace !== undefined ? { workspace } : {}),
       };
       if (cwd !== undefined) options.subPath = cwd;
       if (maxOutputChars !== undefined) options.maxOutputChars = maxOutputChars;
-      return runCommand(rootDir, command, options);
+      return runCommand(await placeNow(), command, options);
     }).then(ack, (err: Error) => ack({ stdout: '', stderr: `the command could not start: ${err.message}`, exitCode: -1, timedOut: false }));
   });
 
@@ -158,7 +168,7 @@ export function startWork(
     { path: relativePath }: { leafId: string; path: string },
     ack: (result: { content: string } | { error: string }) => void,
   ) => {
-    void readLocalFile(rootDir, relativePath).then(ack);
+    void onFile((at) => readLocalFile(at, relativePath)).then(ack);
   });
 
   socket.on('sandbox:writeFile', (
@@ -166,21 +176,21 @@ export function startWork(
     ack: (result?: { error: string }) => void,
   ) => {
     const bytes = Buffer.from(content, encoding === 'base64' ? 'base64' : 'utf8');
-    void writeLocalFile(rootDir, relativePath, bytes).then(ack);
+    void onFile((at) => writeLocalFile(at, relativePath, bytes)).then(ack);
   });
 
   socket.on('sandbox:listDir', (
     { path: relativePath }: { path: string },
     ack: (result: { entries: { name: string; path: string; type: 'file' | 'dir' }[] } | { error: string }) => void,
   ) => {
-    void listLocalDir(rootDir, relativePath).then(ack);
+    void onFile((at) => listLocalDir(at, relativePath)).then(ack);
   });
 
   socket.on('sandbox:deleteFile', (
     { path: relativePath }: { path: string },
     ack: (result?: { error: string }) => void,
   ) => {
-    void deleteLocalFile(rootDir, relativePath).then(ack);
+    void onFile((at) => deleteLocalFile(at, relativePath)).then(ack);
   });
 
   socket.on(MACHINE_MODELS_LIST, (

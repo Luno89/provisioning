@@ -392,7 +392,7 @@ export function temporalProcess(place: TemporalProcessPlace, streams: Streams = 
     running: async (ctx) => (server && fronts.has(folder) ? server.running(ctx) : { done: false, why: 'the test Temporal is not started' }),
     async start(ctx, progress) {
       await mkdir(folder, { recursive: true });
-      server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)], env: runOwnedEnv() }, streams);
+      server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)], env: { ...runOwnedEnv(), TEMPORAL_VERSION_CHECK_DISABLED: '1' } }, streams);
       server.onEnded((why) => { for (const listener of listeners) listener(`the test Temporal ended while the run needed it: ${why}`); });
       await server.start(ctx, progress);
       const tlsDir = tlsDirOf(folder);

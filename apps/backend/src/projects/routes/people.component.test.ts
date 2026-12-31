@@ -7,7 +7,7 @@ import { DependencyDownError } from '../../platform/index.js';
 import { COLLABORATOR, KOALA_OWNER as OWNER, koalaAt, rootsClosedAfterEach } from '../testing/root-people.js';
 import { joinCodeIn } from '../../accounts/testing/people.js';
 import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
-import { heldOnProject } from '../testing/held-on-project.js';
+import { heldOnProject, NOBODY_HERE } from '../testing/held-on-project.js';
 
 const rootServing = rootsClosedAfterEach();
 
@@ -16,7 +16,7 @@ async function koala(rootUrl: string, user = OWNER) {
     prefix: '/api/projects',
     user,
     claims: { role: 'instance', instanceOwnerId: OWNER.id },
-    router: (db) => projectPeopleRouter({ db, people: koalaAt(rootUrl), held: heldOnProject().held }),
+    router: (db) => projectPeopleRouter({ db, people: koalaAt(rootUrl), held: heldOnProject().held, presence: NOBODY_HERE }),
   });
   await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', roles: [COLLABORATOR_ROLE], createdAt: 't' } as never);
   return routes;
@@ -65,7 +65,7 @@ describe('the people on a project, from its owner\'s Koala', () => {
   });
 
   it('says why no one can be put on a project where there is no root to keep them', async () => {
-    const routes = await routesInProcess({ prefix: '/api/projects', user: OWNER, router: (db) => projectPeopleRouter({ db, people: undefined, held: undefined }) });
+    const routes = await routesInProcess({ prefix: '/api/projects', user: OWNER, router: (db) => projectPeopleRouter({ db, people: undefined, held: undefined, presence: NOBODY_HERE }) });
     expect((await routes.get('/api/projects/p1/people')).data).toEqual({ error: 'Only a Koala signed in through root has people on its projects' });
   });
 

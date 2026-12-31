@@ -15,7 +15,7 @@ const LAYERS = [
 
 const upward = (folders) => folders.flatMap((folder) => [`**/${folder}/*`, `**/${folder}/**`, `../${folder}`, `../../${folder}`])
 
-const AREAS = ['platform', 'accounts', 'instances', 'projects', 'releases', 'files', 'machines', 'monitoring', 'models', 'memory', 'checks', 'infrastructure', 'engine']
+const AREAS = ['platform', 'accounts', 'instances', 'projects', 'releases', 'files', 'machines', 'monitoring', 'models', 'memory', 'checks', 'infrastructure', 'engine', 'home']
 
 
 const BELOW_SERVICES = ['workflows', 'engine-host', 'extensions', 'eval']

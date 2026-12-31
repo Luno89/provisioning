@@ -1,4 +1,5 @@
-import { type AreaStore, type Identified, fromDoc, toDoc } from '../platform/lib/collection.js';
+import { type AreaStore, type Identified, fieldChanges, fromDoc, toDoc } from '../platform/lib/collection.js';
+import type { Design, DesignApproval } from './lib/designs.js';
 import type { Branch, Leaf } from './lib/leaves.js';
 import type { Collection, Db, Document } from 'mongodb';
 import type { GiteaAccount } from './lib/projects.js';
@@ -10,6 +11,7 @@ import type { SecretRequest, SecretRequestFilter } from './lib/secret-requests.j
 import type { Task } from './lib/tasks.js';
 import type { Tree } from './lib/trees.js';
 import type { TreeTypeSpec } from './lib/tree-types.js';
+import { visitId, type ProjectVisit, type VisitMark } from './lib/visits.js';
 import { mergeRecord } from '../platform/lib/merge-record.js';
 import { COLLABORATOR_ROLE } from '../platform/lib/permissions.js';
 import { sessionOf, type Tx } from '../platform/lib/transaction.js';
@@ -31,6 +33,8 @@ export interface ProjectsStore extends AreaStore {
   deletedProjects(ownerId: string): Promise<ProjectMetadata[]>;
   markedProjectIds(ownerId: string): Promise<string[]>;
   forgetClientFiles(): Promise<number>;
+  markVisit(mark: VisitMark): Promise<void>;
+  getVisits(projectId: string): Promise<ProjectVisit[]>;
   getTreeTypes(ownerId?: string): Promise<TreeTypeSpec[]>;
   saveTreeType(treeType: TreeTypeSpec): Promise<void>;
   deleteTreeType(id: string, ownerId: string): Promise<void>;
@@ -48,6 +52,7 @@ export interface ProjectsStore extends AreaStore {
   deleteBranch(id: string): Promise<void>;
   getLeaves(): Promise<Leaf[]>;
   saveLeaf(leaf: Leaf): Promise<void>;
+  setLeafPoints(ownerId: string, id: string, points: number | undefined): Promise<boolean>;
   deleteLeaf(id: string): Promise<void>;
   getTasks(ownerId?: string): Promise<Task[]>;
   saveTask(task: Task): Promise<void>;
@@ -56,6 +61,9 @@ export interface ProjectsStore extends AreaStore {
   getPlanProposal(ownerId: string, id: string): Promise<PlanProposal | undefined>;
   savePlanProposal(proposal: PlanProposal): Promise<void>;
   deletePlanProposal(ownerId: string, id: string): Promise<void>;
+  getDesigns(ownerId: string): Promise<Design[]>;
+  saveDesign(design: Design, over?: string): Promise<boolean>;
+  setDesignApproval(ownerId: string, id: string, approval: DesignApproval | undefined): Promise<boolean>;
   getSecretRequests(ownerId: string, filter?: SecretRequestFilter): Promise<SecretRequest[]>;
   getSecretRequest(ownerId: string, id: string): Promise<SecretRequest | undefined>;
   saveSecretRequest(request: SecretRequest): Promise<void>;
@@ -81,6 +89,10 @@ export class MongoProjectsStore implements ProjectsStore {
     return this.db().collection<Stored>('branches');
   }
 
+  private get designs(): Collection<Stored> {
+    return this.db().collection<Stored>('designs');
+  }
+
   private get giteaAccounts(): Collection<Stored> {
     return this.db().collection<Stored>('giteaAccounts');
   }
@@ -101,6 +113,10 @@ export class MongoProjectsStore implements ProjectsStore {
     return this.db().collection<Stored>('projects');
   }
 
+  private get projectVisits(): Collection<Stored> {
+    return this.db().collection<Stored>('projectVisits');
+  }
+
   private get secretRequests(): Collection<Stored> {
     return this.db().collection<Stored>('secretRequests');
   }
@@ -118,7 +134,9 @@ export class MongoProjectsStore implements ProjectsStore {
   }
 
   async ensureIndexes(): Promise<void> {
+    await this.designs.createIndex({ ownerId: 1, createdAt: 1 });
     await this.planProposals.createIndex({ ownerId: 1, conversationId: 1, createdAt: 1 });
+    await this.projectVisits.createIndex({ projectId: 1 });
     await this.secretRequests.createIndex({ ownerId: 1, projectId: 1, key: 1 });
     try {
       await this.projects.createIndex({ giteaOwner: 1, giteaRepo: 1 }, {
@@ -221,6 +239,15 @@ export class MongoProjectsStore implements ProjectsStore {
     await this.trees.deleteOne({ _id: id });
   }
 
+  async markVisit(mark: VisitMark): Promise<void> {
+    const { projectId, personId, at } = mark;
+    await this.projectVisits.updateOne({ _id: visitId(mark) }, { $max: { lastAt: at }, $setOnInsert: { ownerId: personId, projectId } }, { upsert: true });
+  }
+
+  async getVisits(projectId: string): Promise<ProjectVisit[]> {
+    return (await this.projectVisits.find({ projectId }).toArray()).map((doc) => fromDoc<ProjectVisit>(doc));
+  }
+
   async getBranches(): Promise<Branch[]> {
     return (await this.branches.find({}).toArray()).map(doc => fromDoc<Branch>(doc));
   }
@@ -292,13 +319,17 @@ export class MongoProjectsStore implements ProjectsStore {
     await put(this.leaves, leaf);
   }
 
+  async setLeafPoints(ownerId: string, id: string, points: number | undefined): Promise<boolean> {
+    return (await this.leaves.updateOne({ _id: id, ownerId }, points === undefined ? { $unset: { points: '' } } : { $set: { points } })).matchedCount === 1;
+  }
+
   async deleteLeaf(id: string): Promise<void> {
     await this.leaves.deleteOne({ _id: id });
   }
 
   async removeProjectRecords(projectId: string): Promise<Record<string, number>> {
     const removed: Record<string, number> = {};
-    for (const name of ['pipelineRuns', 'odooReleases', 'corpus', 'secretRequests', 'pendingApprovals', 'tasks']) {
+    for (const name of ['pipelineRuns', 'odooReleases', 'corpus', 'designs','secretRequests', 'pendingApprovals', 'projectVisits', 'tasks']) {
       const { deletedCount } = await this.db().collection(name).deleteMany({ projectId });
       if (deletedCount) removed[name] = deletedCount;
     }
@@ -342,6 +373,23 @@ export class MongoProjectsStore implements ProjectsStore {
 
   async deletePlanProposal(ownerId: string, id: string): Promise<void> {
     await this.planProposals.deleteOne({ _id: id, ownerId });
+  }
+
+  async getDesigns(ownerId: string): Promise<Design[]> {
+    const docs = await this.designs.find({ ownerId }).sort({ createdAt: 1 }).toArray();
+    return docs.map((d) => fromDoc<Design>(d));
+  }
+
+  async saveDesign(design: Design, over?: string): Promise<boolean> {
+    const { id, approval: _approval, ...fields } = design;
+    const kept = over === undefined
+      ? await this.designs.updateOne({ _id: id }, fieldChanges(fields), { upsert: true })
+      : await this.designs.updateOne({ _id: id, updatedAt: over }, fieldChanges(fields));
+    return kept.matchedCount + kept.upsertedCount === 1;
+  }
+
+  async setDesignApproval(ownerId: string, id: string, approval: DesignApproval | undefined): Promise<boolean> {
+    return (await this.designs.updateOne({ _id: id, ownerId }, fieldChanges({ approval }))).matchedCount === 1;
   }
 
   async getSecretRequests(ownerId: string, filter: SecretRequestFilter = {}): Promise<SecretRequest[]> {

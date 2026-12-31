@@ -70,6 +70,19 @@ const renderPage = () => {
   return render(<QueryClientProvider client={client}><RootAdmin onLogout={() => {}} /></QueryClientProvider>)
 }
 
+describe('the frame of root\'s admin area', () => {
+  it('is Koala\'s own: its mark, its title as the page\'s heading, what the page is for, its sections and Sign out', () => {
+    const onLogout = vi.fn()
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RootAdmin onLogout={onLogout} /></QueryClientProvider>)
+    expect(screen.getByRole('img', { name: /^Koala/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Koala admin' })).toBeInTheDocument()
+    expect(screen.getByText('Who has an account on this Koala home server, what it depends on, its mail and its health.')).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['People', '#/admin'], ['Dependencies', '#/dependencies'], ['Mail', '#/mail'], ['Health', '#/monitoring']])
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(onLogout).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('root\'s admin area', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -79,6 +92,7 @@ describe('root\'s admin area', () => {
       if (url === '/admin/invites') return { data: [{ id: 'c1', createdBy: 'ana', createdAt: '2026-10-01T00:00:00.000Z', expiresAt: '2026-10-15T00:00:00.000Z', expired: true }] }
       if (url === '/instances/dependencies') return { data: DEPENDENCIES }
       if (url === '/instances/mail-reputation') return { data: MAIL }
+      if (url === '/admin/security-mail') return { data: { unsent: [{ id: 'm1', to: 'bob@example.com', subject: 'Your Koala password was changed', at: '2026-10-30T03:00:00.000Z', attempts: 2, why: 'connect ECONNREFUSED', trying: true }], unrecorded: [] } }
       if (url === '/admin/project-invites') return { data: { accounts: 5, perHour: 10, people: [] } }
       if (url === '/monitoring') return { data: MONITORING }
       if (url === '/monitoring/koala') return { data: KOALA }
@@ -146,6 +160,11 @@ describe('root\'s admin area', () => {
     fireEvent.click(within(section).getByRole('button', { name: /Check now/ }))
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/instances/mail-reputation/check', {}))
     expect(await within(section).findByText('Checking…')).toBeInTheDocument()
+  })
+
+  it('shows the security emails root could not send', async () => {
+    renderPage()
+    expect(await screen.findByRole('region', { name: 'Security emails not sent' })).toHaveTextContent('bob@example.com was not told "Your Koala password was changed": connect ECONNREFUSED')
   })
 
   it('says it could not read root\'s clusters, with Try again, rather than only the error, and reads them again on asking', async () => {

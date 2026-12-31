@@ -37,6 +37,7 @@ export const DEVICE_TOOLS: ToolContract[] = [
 export interface DeviceActivitiesOptions {
   rootDir: string;
   deviceId: string;
+  hides: () => Promise<readonly string[]>;
   languages?: string[];
   externalAgents?: ExternalAgentSessions | undefined;
   git?: ((op: MachineGitOp) => Promise<MachineGitResult>) | undefined;
@@ -86,6 +87,7 @@ export function createDeviceActivities(options: DeviceActivitiesOptions) {
       const driver = createLocalFsDriver({
         rootDir: options.rootDir,
         deviceId: options.deviceId,
+        hides: options.hides,
         ...(options.languages ? { languages: options.languages } : {}),
         ...(scope?.path || scope?.worktree
           ? {

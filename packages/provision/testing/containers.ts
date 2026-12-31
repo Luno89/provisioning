@@ -68,7 +68,6 @@ export interface Containers {
   throwawayOrphanProjects(): Promise<OrphanProject[]>;
   removeProject(project: string): Promise<void>;
   sweepThrowaways(sweeps: (checkout: string) => boolean): Promise<string[]>;
-  imageThere(image: string): Promise<boolean>;
   build(image: string, context: string, args?: readonly string[]): Promise<void>;
   tag(image: string, as: string): Promise<void>;
   push(image: string): Promise<void>;
@@ -182,8 +181,7 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       for (const network of networks) await containers.removeNetwork(network.name);
       return [...projects.map(({ project }) => project), ...orphans.map((one) => one.name), ...networks.map((one) => one.name)];
     },
-    imageThere: async (image) => (await docker(['image', 'inspect', image], { accept: [0, 1], said: quiet })).code === 0,
-    async build(image, context, args = []) { await docker(['build', '-q', ...args, '-t', image, context], { env: { DOCKER_BUILDKIT: '1' } }); },
+    async build(image, context, args = []) { await docker(['build', ...args, '-t', image, context], { env: { DOCKER_BUILDKIT: '1' } }); },
     async tag(image, as) { await docker(['tag', image, as]); },
     async push(image) { await docker(['push', '-q', image]); },
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parser } from '@prometheus-io/lezer-promql';
-import { INSTANCE_ALERTS, INSTANCE_RULE_IDS, instanceAlertsManifest, ROOT_ALERTS, ROOT_PROCESSES, ROOT_RULE_IDS, ROOT_SERVICES, rootAlertsManifest } from './root-alerts.js';
+import { INSTANCE_ALERTS, INSTANCE_RULE_IDS, instanceAlertsManifest, ROOT_ALERTS, ROOT_PROCESSES, ROOT_RULE_IDS, ROOT_SECURITY_EVENT, ROOT_SERVICES, rootAlertsManifest } from './root-alerts.js';
 import { RULE_LABEL } from './monitoring-alerts.js';
 
 const parses = (query: string): boolean => {
@@ -21,9 +21,32 @@ describe('the alerts root sets on its own cluster', () => {
 
   it('asks only of root\'s own processes, by their role, so nothing else on the cluster counts as root', () => {
     for (const alert of ROOT_ALERTS.filter((entry) => entry.expr.includes('koala_'))) {
-      if (alert.id.startsWith('root-backup')) continue;
+      if (alert.id.startsWith('root-backup') || alert.expr.includes('koala_root_watch_')) continue;
       expect(alert.expr).toContain('koala_role="root"');
     }
+  });
+
+  it('says when a part of root\'s watch has gone silent, since when, and when it is not there at all or its mail does not go', () => {
+    const alert = (id: string) => ROOT_ALERTS.find((entry) => entry.id === id);
+    expect(alert('root-watch-journal-silent')).toMatchObject({
+      alert: 'Root_watch_silent',
+      expr: 'koala_root_watch_last_seen_seconds{part="journal"} < time() - 900',
+      summary: 'Root\'s watch has not reported since {{ $value | humanizeTimestamp }}: nobody is told who signs in to root or uses sudo there',
+    });
+    expect(alert('root-watch-check-silent')).toMatchObject({ expr: 'koala_root_watch_last_seen_seconds{part="check"} < time() - 900', summary: expect.stringMatching(/^Root's watch has not reported since .*nobody is told what changes on root$/) as unknown });
+    expect(alert('root-watch-none')).toMatchObject({ alert: 'Root_watch_silent', expr: 'absent(koala_root_watch_last_seen_seconds)', forMinutes: 15 });
+    expect(alert('root-watch-mail')).toMatchObject({ expr: 'koala_root_watch_mail_waiting_seconds > 900' });
+  });
+
+  it('shows for an hour that something happened on root, one alert for each kind the watch tells of', () => {
+    const events = ROOT_ALERTS.filter((entry) => entry.alert === ROOT_SECURITY_EVENT);
+    expect(events.map((entry) => entry.expr)).toEqual(['ssh', 'ssh-refused', 'sudo', 'change'].map((kind) => `koala_root_watch_event_seconds{kind="${kind}"} > time() - 3600`));
+    expect(events.map((entry) => entry.summary)).toEqual([
+      'Someone signed in to root over SSH at {{ $value | humanizeTimestamp }}; the mail root sent says who and from where',
+      'Someone kept trying to sign in to root over SSH and was refused, at {{ $value | humanizeTimestamp }}; the mail root sent says from where',
+      'Sudo was used on root at {{ $value | humanizeTimestamp }}; the mail root sent says by whom and for what',
+      'Something changed on root at {{ $value | humanizeTimestamp }}; the mail root sent says what',
+    ]);
   });
 
   it('writes every expression as PromQL Prometheus parses', () => {

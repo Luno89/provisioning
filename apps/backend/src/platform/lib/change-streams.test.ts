@@ -1,32 +1,13 @@
-import { EventEmitter } from 'node:events';
-import type { Collection, Db } from 'mongodb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { keepWrittenDocuments, watchingAll, watchWrites } from './change-streams.js';
-
-interface FakeStream extends EventEmitter { closed: number; close(): Promise<void> }
+import { keptInTheFake, watchedCollection } from '../testing/watched-collection.js';
+import { watchingAll, watchWrites } from './change-streams.js';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function watched() {
-  const streams: FakeStream[] = [];
-  const opened: unknown[] = [];
-  const collection = {
-    collectionName: 'deployments',
-    dbName: 'fake',
-    watch: (pipeline: unknown, options: unknown) => {
-      opened.push({ pipeline, options });
-      const stream = Object.assign(new EventEmitter(), { closed: 0, async close() { stream.closed += 1; } }) as FakeStream;
-      streams.push(stream);
-      return stream;
-    },
-  } as unknown as Collection<{ id: string }>;
-  return { collection, streams, opened };
-}
+const watched = () => watchedCollection<{ id: string }>('deployments');
 
-const FAKE_DB = { databaseName: 'fake', listCollections: () => ({ toArray: async () => [{ name: 'deployments' }] }), command: async () => ({ ok: 1 }) } as unknown as Db;
-
-beforeEach(async () => { await keepWrittenDocuments(FAKE_DB, ['deployments']); });
+beforeEach(async () => { await keptInTheFake('deployments'); });
 
 describe('following writes to a collection', () => {
   it('is ready once the stream answers, hands over each written record, and opens again after the last token when the stream fails', async () => {

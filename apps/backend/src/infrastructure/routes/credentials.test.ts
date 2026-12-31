@@ -147,7 +147,7 @@ describe('connecting Google Drive', () => {
     drive = DRIVE_OFF;
     const answer = await call(service(), '/googledrive/connect');
     expect(answer.status).toBe(302);
-    expect(answer.headers.location).toBe('https://app.example.com/?driveError=missing_client_id#/settings');
+    expect(answer.headers.location).toBe('https://app.example.com/?driveError=missing_client_id#/settings/files');
   });
 
   it('is not mistaken for a provider id, and sends the person to Google with a state kept in a cookie', async () => {
@@ -164,9 +164,9 @@ describe('connecting Google Drive', () => {
     const credentialService = service();
     const { state, cookie } = await connect(credentialService);
     const forged = await call(credentialService, `/googledrive/callback?code=theirs&state=${state}`, { user: { id: 'someone-else', email: 'o@example.com' }, headers: { cookie } });
-    expect(forged.headers.location).toBe('https://app.example.com/?driveError=not_started_here#/settings');
+    expect(forged.headers.location).toBe('https://app.example.com/?driveError=not_started_here#/settings/files');
     const stranger = await call(credentialService, `/googledrive/callback?code=theirs&state=${state}`);
-    expect(stranger.headers.location).toBe('https://app.example.com/?driveError=not_started_here#/settings');
+    expect(stranger.headers.location).toBe('https://app.example.com/?driveError=not_started_here#/settings/files');
     expect(credentialService.saveCredentials).toHaveBeenCalledTimes(0);
   });
 
@@ -179,7 +179,7 @@ describe('connecting Google Drive', () => {
     const credentialService = service();
     const { state, cookie } = await connect(credentialService);
     const done = await call(credentialService, `/googledrive/callback?code=good&state=${state}`, { headers: { cookie } });
-    expect(done.headers.location).toBe('https://app.example.com/?driveConnected=1#/settings');
+    expect(done.headers.location).toBe('https://app.example.com/?driveConnected=1#/settings/files');
     expect(credentialService.saveCredentials).toHaveBeenCalledWith(PERSON.id, 'googledrive', { refreshToken: 'refresh-1', email: 'me@example.com' });
   });
 
@@ -189,11 +189,11 @@ describe('connecting Google Drive', () => {
     const credentialService = service();
     const first = await connect(credentialService);
     const noToken = await call(credentialService, `/googledrive/callback?code=good&state=${first.state}`, { headers: { cookie: first.cookie } });
-    expect(noToken.headers.location).toBe('https://app.example.com/?driveError=no_refresh_token#/settings');
+    expect(noToken.headers.location).toBe('https://app.example.com/?driveError=no_refresh_token#/settings/files');
     const second = await connect(credentialService);
     drive = DRIVE_OFF;
     const noSecret = await call(credentialService, `/googledrive/callback?code=good&state=${second.state}`, { headers: { cookie: second.cookie } });
-    expect(noSecret.headers.location).toBe('https://app.example.com/?driveError=missing_client_id#/settings');
+    expect(noSecret.headers.location).toBe('https://app.example.com/?driveError=missing_client_id#/settings/files');
     expect(credentialService.saveCredentials).not.toHaveBeenCalled();
   });
 
@@ -203,7 +203,7 @@ describe('connecting Google Drive', () => {
     const credentialService = service();
     const { state, cookie } = await connect(credentialService);
     const refused = await call(credentialService, `/googledrive/callback?code=bad&state=${state}`, { headers: { cookie } });
-    expect(String(refused.headers.location)).toMatch(/^https:\/\/app\.example\.com\/\?driveError=.+#\/settings$/);
+    expect(String(refused.headers.location)).toMatch(/^https:\/\/app\.example\.com\/\?driveError=.+#\/settings\/files$/);
     expect(credentialService.saveCredentials).not.toHaveBeenCalled();
   });
 });

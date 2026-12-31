@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineGpu } from '@koala/engine-core/machine-gpus';
 import { gpuVendorsOf } from '../../apps/backend/src/infrastructure/lib/cluster-gpus.js';
-import { EMPTY_WIZARD_DATA } from '../../apps/frontend/src/features/infrastructure/lib/wizard-defaults';
-import { deployPayloadOf } from '../../apps/frontend/src/features/infrastructure/lib/deploy-payload';
+import { EMPTY_WIZARD_DATA } from '../../apps/frontend/src/features/apps/lib/wizard-defaults';
+import { deployPayloadOf } from '../../apps/frontend/src/features/apps/lib/deploy-payload';
 import { SHARED_MODEL_NAME, SHARED_MODELS, sharedModelOf, sharedModelState, sharedModelWizard, type SharedModel } from './shared-model.js';
 
 const up = { id: 'd-1', name: SHARED_MODEL_NAME, status: 'running' };

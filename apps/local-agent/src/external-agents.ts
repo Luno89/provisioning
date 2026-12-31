@@ -1,14 +1,14 @@
-import { mkdir } from 'node:fs/promises';
 import { basename } from 'node:path';
 import {
   EXTERNAL_SEGMENT_MS, machineAgentProblem,
   type ExternalAgentAsk, type MachineAgent, type ExternalAgentStepArgs, type ExternalAgentStepResult, type ExternalAgentWireEvent, type ExternalServedTool, type ExternalToolCall,
 } from '@koala/engine-core';
 import { randomUUID } from 'node:crypto';
-import type { Streams } from '@koala/engine-core/processes';
 import { insideRoot, modelName, openAcpSession, type AcpLaunch, type AcpSession, type PermissionAnswer } from './acp-session.js';
+import type { Confined } from './confinement.js';
 import type { LocalMcpServer, LocalTool, Mounted } from './local-mcp.js';
 import type { IdleGate, Release } from './idle-gate.js';
+import { folderInside } from './workspace-path.js';
 
 export const KOALA_TOOLS_INSTRUCTIONS = 'Koala\'s own tools, served to you for this session. Each runs in Koala exactly as it would for Koala itself, so a proposal becomes a card for the person, and a call that changes something may wait for the person to allow it.';
 
@@ -36,7 +36,7 @@ export function servesCall(served: readonly { name: string }[], tool: { title: s
 const WORKING_DIR_FIELDS = ['workingDir', 'working_dir', 'WorkingDirectory', 'cwd', 'Cwd'];
 
 export const workspaceLine = (folder: string): string =>
-  `Your folder is ${folder}. Run every command from it (cd into it first) and keep every file you write inside it; nothing outside it is yours to change.`;
+  `Your folder is ${folder}. Run every command from it (cd into it first) and keep every file you write inside it; nothing outside it is yours to change. You can read the rest of the person's home, except the places Koala knows keep secrets and the folders the person hid. A secret kept anywhere else can be read: do not look for one, and never print or send one you come across.`;
 
 const fieldOf = (value: unknown): string | undefined => {
   if (!value || typeof value !== 'object') return undefined;
@@ -96,7 +96,7 @@ export interface ExternalAgentSessionsOptions {
   jobWaitMs?: number | undefined;
   gate?: IdleGate | undefined;
   onRunsChanged?: ((runIds: string[]) => void) | undefined;
-  streams?: Streams | undefined;
+  confined?: Confined | undefined;
 }
 
 const NOT_ANSWERED = 'the run that offered this tool stopped before it answered';
@@ -296,9 +296,8 @@ export class ExternalAgentSessions {
     const refused = checked ? this.launchProblem(agent, notFound) : undefined;
     if (refused) return { state: 'failed', error: refused, events: [] };
     let waitsFor = checked ? 'the person to sign it in' : 'its check to end';
-    const cwd = insideRoot(this.options.rootDir, op.path ?? '.');
+    const cwd = await folderInside(this.options.rootDir, op.path ?? '.');
     if (!cwd) return { state: 'failed', error: `${op.path} is outside this machine's folder`, events: [] };
-    await mkdir(cwd, { recursive: true });
 
     const live: Partial<Live> & Pick<Live, 'events' | 'wake' | 'calls' | 'held' | 'jobs'> = { events: [], calls: [], held: new Map(), jobs: new Map(), wake: () => {} };
     const strays = new Set<string>();
@@ -336,8 +335,9 @@ export class ExternalAgentSessions {
       try {
         session = await openAcpSession({
           launch,
+          agent,
           cwd,
-          streams: this.options.streams,
+          confined: this.options.confined,
           signal: stop.signal,
           ...(mounted ? { mcpServers: [{ type: 'http', name: KOALA_SERVER, url: mounted.url, headers: [] }] } : {}),
           ...(op.resume ? { resume: op.resume } : {}),

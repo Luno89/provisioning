@@ -81,7 +81,7 @@ export interface RunningWiringDeps {
   appLogouts?: InfrastructureViewDeps['appLogouts'];
 }
 
-export function wireRunning(deps: RunningWiringDeps): { running: RunningService } {
+export function wireRunning(deps: RunningWiringDeps): { running: RunningService; infrastructure: InfrastructureViewService } {
   const { tenant, db, temporalBridge, monitoring, workFailures } = deps;
   const waitingOf = runWaitingVia(() => getTemporalClient());
   const running = new RunningService({
@@ -122,8 +122,7 @@ export function wireRunning(deps: RunningWiringDeps): { running: RunningService 
     labelOf: labelValue,
     koala: deps.koala,
   });
-  tenant.use('/api/infrastructure', infrastructureRouter({
-    infrastructure: new InfrastructureViewService({ monitoring, contents: clusterContents, running, failures: workFailures, memory: db.memory, withdrawn: withdrawnBindingsOf(db), dependencies: deps.dependencies, signals: deps.signals, egress: deps.egress, appLogouts: deps.appLogouts }),
-  }));
-  return { running };
+  const infrastructure = new InfrastructureViewService({ monitoring, contents: clusterContents, running, failures: workFailures, memory: db.memory, withdrawn: withdrawnBindingsOf(db), dependencies: deps.dependencies, signals: deps.signals, egress: deps.egress, appLogouts: deps.appLogouts });
+  tenant.use('/api/infrastructure', infrastructureRouter({ infrastructure }));
+  return { running, infrastructure };
 }

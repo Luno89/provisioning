@@ -37,7 +37,7 @@ export const metricsClientManifest = (client: MetricsClient): string => `${JSON.
   ],
 }, null, 2)}\n`;
 
-export const METRICS_CLIENT_NOT_GIVEN = 'root registered this machine but named no client for its Prometheus, so the machine could not send its metrics: run the command from My Machines again';
+export const METRICS_CLIENT_NOT_GIVEN = 'root registered this machine but named no client for its Prometheus, so the machine could not send its metrics: run the command from Machines again';
 
 export function metricsClientFrom(reply: Record<string, unknown> | undefined): MetricsClient {
   const clientId = reply?.[METRICS_CLIENT_FIELDS.id];
@@ -46,7 +46,7 @@ export function metricsClientFrom(reply: Record<string, unknown> | undefined): M
   return { clientId, clientSecret };
 }
 
-export const MACHINE_REGISTRATION_REFUSED = 'root refused this machine\'s registration code (it was used, or a newer join replaced it): run the command from My Machines again';
+export const MACHINE_REGISTRATION_REFUSED = 'root refused this machine\'s registration code (it was used, or a newer join replaced it): run the command from Machines again';
 export const MACHINE_KEY_DAYS = 90;
 export const REPLACE_KEY_WITHIN_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;

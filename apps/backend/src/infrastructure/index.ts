@@ -28,7 +28,7 @@ export {
   secretValuesIn, STAGING_CA, zoneChanges,
 } from './lib/dns-issue-check.js';
 export { caddyDnsEnv, credentialEnvOf, credentialsFromEnv, dnsProviderNamed, rootCaddyImage } from './lib/dns-providers.js';
-export { egressReachProblem, validateLocalEgressRules } from './lib/egress-rules.js';
+export { egressReachProblem } from './lib/egress-rules.js';
 export { GITAPP_PULL_SECRET, gitappPullSecretArgs } from './lib/gitapp-pull.js';
 export { parseQuantity, planHostMemory, unsizedModel } from './lib/host-memory-plan.js';
 export type { HostMemoryPlan } from './lib/host-memory-plan.js';
@@ -74,7 +74,6 @@ export { waitingOn, withoutAsk } from './lib/app-jobs.js';
 export { AppExposureService, PLACED_AT_NEXT_START } from './services/AppExposureService.js';
 export type { InstanceEdge } from './services/AppExposureService.js';
 export { AppService } from './services/AppService.js';
-export { BuilderService } from './services/BuilderService.js';
 export { BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, pullSecretWriter } from './services/build-token-cleanup.js';
 export { MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps } from './services/memory-index-apps.js';
 export { PodLogTails, podLogRoom } from './services/PodLogTails.js';
@@ -96,7 +95,6 @@ export { issueWithCaddy } from './services/dns/CaddyIssueCheck.js';
 export { DnsProviders } from './services/dns/DnsProviders.js';
 export { EgressProxyService } from './services/EgressProxyService.js';
 export { EgressService } from './services/EgressService.js';
-export { GitModuleService } from './services/GitModuleService.js';
 export { HeadscaleService } from './services/HeadscaleService.js';
 export { savedHuggingFaceTokenOf } from './services/hugging-face-token.js';
 export { InfisicalService } from './services/InfisicalService.js';
@@ -116,6 +114,7 @@ export { WorkerRestart } from './services/WorkerRestart.js';
 export { KoalaPods } from './services/KoalaPods.js';
 export { VpsCatalogService } from './services/VpsCatalogService.js';
 export type { WorkFailureService } from './services/WorkFailureService.js';
+export type { InfrastructureOverview } from './services/InfrastructureViewService.js';
 export { default as WorkerService } from './services/WorkerService.js';
 export type { DeploymentHealth, InfrastructureStore, ProvisioningOpened, ProvisioningPatch } from './store.js';
 export { pushOpenWebUiWebSearchConfig } from './wiring/openwebui-admin.js';
@@ -128,4 +127,5 @@ export type {
   AccountCommand, AppAccounts, AppApi, AppApiSetUp, BackChannelLogout, AppRoles, AfterReadyApiStep, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
   LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInKoalaSetsUp, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
 } from './lib/sign-in-spec.js';
+export { carriesSignIn, needsNothingInThePod } from './lib/sign-in-carried.js';
 export { SERVING_KINDS, servingOf, type Serving } from './lib/app-serving.js';

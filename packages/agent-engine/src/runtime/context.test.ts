@@ -155,6 +155,25 @@ describe('the environment the model is told about', () => {
     expect(text).toContain('~/code/thing');
     expect(text).toMatch(/approval before it runs/);
   });
+
+  it('says what a command on the person\'s machine can reach, so none is spent on what is not there', () => {
+    const { text } = compose({
+      environment: { kind: 'machine', deviceName: 'Tallgeese', root: '~/code/thing', egressMode: 'auto' },
+    });
+
+    const said = text.replace(/\s+/g, ' ');
+    expect(said).toContain('- Your file tools work only inside ~/code/thing. Paths outside it are refused.');
+    expect(said).toContain('- Commands run inside bubblewrap: they write in that folder and in the build caches that are already there, and can read the rest of this person\'s home. There is no Docker, no cluster, and sudo does not work.');
+    expect(said).toContain('- What a command writes anywhere else, /tmp included, is refused or gone when it ends.');
+  });
+
+  it('says that a secret nobody listed can be read, and what to do about it', () => {
+    const { text } = compose({
+      environment: { kind: 'machine', deviceName: 'Tallgeese', root: '~/code/thing', egressMode: 'auto' },
+    });
+
+    expect(text.replace(/\s+/g, ' ')).toContain('- Koala hides the places it knows keep keys, tokens, passwords, browser profiles and shell history, and any folder the person hid. A secret kept anywhere else can be read: do not look for one, and never print or send one you come across.');
+  });
 });
 
 describe('the tools the model is told about', () => {

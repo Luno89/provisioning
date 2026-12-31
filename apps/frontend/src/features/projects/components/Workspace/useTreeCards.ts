@@ -41,5 +41,5 @@ export function useTreeCards(treeId: string) {
 
   const unreads = [unreadOf({ plans }), actions.unread, secrets.unread, egress.unread].filter((unread) => unread !== undefined)
 
-  return { open, approve, reject, secrets, waiting, actions, pending, egress, asking, count, unreads }
+  return { plans: plans.data, open, approve, reject, secrets, waiting, actions, pending, egress, asking, count, unreads }
 }

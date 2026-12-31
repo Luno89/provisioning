@@ -54,7 +54,12 @@ describe('Login Component', () => {
   it('renders login form by default', () => {
     showLogin();
 
-    expect(screen.getByRole('heading', { name: /no wrinkles/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading').map((heading) => [heading.tagName, heading.textContent])).toEqual([['H1', 'Sign in']]);
+    expect(screen.getByText('Koala')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^Koala/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /sign in/i }).className).toContain('bg-[var(--leaf-stem)]');
+    expect(screen.queryByText(/no wrinkles/i)).toBeNull();
+    expect(screen.queryByText(/Infrastructure Aggregator/)).toBeNull();
     expect(screen.getByPlaceholderText('you@example.com')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('••••••••')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
@@ -68,6 +73,7 @@ describe('Login Component', () => {
 
     expect(screen.getByRole('button', { name: /create account/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /already have an account\? sign in/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading').map((heading) => [heading.tagName, heading.textContent])).toEqual([['H1', 'Make your account']]);
   });
 
   it('displays 2FA OTP code panel when requested', async () => {
@@ -77,7 +83,7 @@ describe('Login Component', () => {
     signsInAs('test@example.com');
 
     await waitFor(() => {
-      expect(screen.getByText('Two-Factor Authentication')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Two-Factor Authentication' })).toBeInTheDocument();
       expect(screen.getByPlaceholderText('e.g. 123456')).toBeInTheDocument();
     });
     expect(mockedSignIn).toHaveBeenCalledWith(RESUME, { email: 'test@example.com', password: 'password123' });
@@ -169,7 +175,7 @@ describe('Login Component', () => {
     fireEvent.change(screen.getByLabelText('Code from the email'), { target: { value: '999999' } });
     fireEvent.click(screen.getByRole('button', { name: /^verify/i }));
     expect(await screen.findByText('That code is not the one we sent; check the email and try again')).toBeInTheDocument();
-    expect(screen.getByText('Confirm your email')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Confirm your email' })).toBeInTheDocument();
   });
 
   it('starts again once the sign-up has ended', async () => {

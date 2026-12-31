@@ -64,7 +64,7 @@ const hostOf = (run: string, name: NodeName): string => `${name.toLowerCase()}-$
 function tailscaled(prefix: string, name: string): { socket: string; daemon: ProcessProvider } {
   const folder = mkdtempSync(join(tmpdir(), prefix));
   const socket = join(folder, 'tailscaled.sock');
-  const daemon = processProvider({ name, command: mesh.tailscaled, args: ['--tun=userspace-networking', `--socket=${socket}`, `--statedir=${join(folder, 'state')}`, '--port=0'] });
+  const daemon = processProvider({ name, command: mesh.tailscaled, args: ['--no-logs-no-support', '--tun=userspace-networking',`--socket=${socket}`, `--statedir=${join(folder, 'state')}`, '--port=0'] });
   made.push(async () => {
     await daemon.remove?.({}, quiet);
     rmSync(folder, { recursive: true, force: true });
@@ -213,7 +213,7 @@ describe('Tailscale\'s notices, from a real tailscaled joining real Headscale', 
     expect(heard[0]).toMatchObject({ answering: false });
     expect(heard.at(-1)).toMatchObject({ answering: true });
 
-    await expect(until('an address', notices(), addressGiven)).rejects.toThrow(new Hopeless('an address: Tailscale is NeedsLogin, so it will not join by itself; run the command from My Machines again'));
+    await expect(until('an address', notices(), addressGiven)).rejects.toThrow(new Hopeless('an address: Tailscale is NeedsLogin, so it will not join by itself; run the command from Machines again'));
 
     const backends: string[] = [];
     const given = until('an address after joining', notices(), (said) => {

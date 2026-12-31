@@ -7,6 +7,7 @@ import { Server as SocketServer } from 'socket.io';
 import { withScratch } from '@koala/engine-core/files';
 import { CommandFailedError, DOCKER_CLIENT, nodeRunner, passedOn, type Processes, type Streams } from '../../platform/index.js';
 import { ignore } from '@koala/engine-core/failures';
+import { CONTACTS_NOBODY } from 'cdktf-infra/contacts-nobody';
 import { cdktfStateEnv, terraformFailure, stateFilesOf, stateHomeIn, stateMove, terraformCliConfig, providersLockedFrom, type TerraformStateHome, type TerraformStateKind } from '../lib/terraform-state.js';
 import type { StateLocks } from './StateLocks.js';
 
@@ -72,6 +73,7 @@ function commandEnv(extra: Record<string, string> | undefined): Record<string, s
     ...extra,
     PATH: [passedOn(['PATH']).PATH, BIN_DIR].filter(Boolean).join(':'),
     CDKTF_DISABLE_PLUGIN_CACHE_ENV: 'true',
+    ...CONTACTS_NOBODY,
   };
 }
 

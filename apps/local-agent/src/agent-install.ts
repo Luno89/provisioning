@@ -46,7 +46,7 @@ export const systemInstallDeps = (processes: Processes = nodeProcesses): Install
   npm: async (tarball, into, before) => {
     const run = {
       command: 'npm',
-      args: ['install', '--prefix', into, '--no-save', '--omit=dev', '--ignore-scripts', '--engine-strict', '--no-audit', '--no-fund', ...(before ? [`--before=${before}`] : []), tarball],
+      args: ['install', '--prefix', into, '--no-save', '--omit=dev', '--ignore-scripts', '--engine-strict', '--no-audit', '--no-fund', '--no-update-notifier', ...(before ? [`--before=${before}`] : []), tarball],
       env: passedOn(PERSON_SESSION),
     };
     const result = await processes.run(run);

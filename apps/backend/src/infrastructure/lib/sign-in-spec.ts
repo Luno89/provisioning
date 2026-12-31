@@ -1,4 +1,6 @@
-import { NEXTCLOUD_OCC, NEXTCLOUD_PROVIDER, NEXTCLOUD_SIGN_IN_SET_UP } from './nextcloud-set-up.js';
+import { NEXTCLOUD_IMAGE } from 'cdktf-infra/nextcloud-images';
+import { ODOO_IMAGE } from 'cdktf-infra/odoo-database';
+import { NEXTCLOUD_OCC,NEXTCLOUD_PROVIDER, NEXTCLOUD_SIGN_IN_SET_UP } from './nextcloud-set-up.js';
 
 export type SignInValueKey =
   | 'KOALA_OIDC_ISSUER'
@@ -79,7 +81,7 @@ export interface LogoutConfig {
 }
 
 export type AppSignIn =
-  | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api?: AppApi | undefined; logout?: LogoutConfig | undefined; moduleScript?: string | undefined; addressInConfig: boolean }
+  | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api?: AppApi | undefined; logout?: LogoutConfig | undefined; moduleScript?: string | undefined; image?: string | undefined; addressInConfig: boolean }
   | { method: 'account'; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api: AppApi; note: string; addressInConfig: boolean }
   | { method: 'own-login'; why: string }
   | { method: 'edge-only' }
@@ -115,6 +117,7 @@ export interface PodContribution {
 
 export interface SignInBundle extends PodContribution {
   secretName: string;
+  image?: string | undefined;
 }
 
 export type SignInKoalaSetsUp = Extract<AppSignIn, { method: 'oidc' | 'account' }>;
@@ -275,7 +278,7 @@ export function renderSignInBundle(
     mounts.push(...part.mounts);
     afterReady.push(...part.afterReady);
   });
-  return { secretName, secretData, env, mounts, afterReady };
+  return { secretName, secretData, env, mounts, afterReady, ...(signIn.method === 'oidc' && signIn.image ? { image: signIn.image } : {}) };
 }
 
 const ODOO_ENV_MAP: Readonly<Record<string, SignInValueKey>> = {
@@ -310,6 +313,7 @@ const ODOO_SIGN_IN: AppSignIn = {
     admit: 'at-sign-in',
     removeForGood: 'none',
   },
+  image: ODOO_IMAGE,
   addressInConfig: true,
 };
 
@@ -395,6 +399,7 @@ const NEXTCLOUD_SIGN_IN: AppSignIn = {
     admit: 'at-sign-in',
     removeForGood: { container: 'nextcloud', command: [...NEXTCLOUD_OCC, 'user:delete'] },
   },
+  image: NEXTCLOUD_IMAGE,
   addressInConfig: true,
 };
 

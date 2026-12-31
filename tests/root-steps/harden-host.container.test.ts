@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DisposableVm } from '../lib/disposable-vm.js';
+import { SELINUX_DENIALS } from '../lib/release-lab.js';
 import { inStepVm, runStep, stepVm } from '../lib/root-steps.js';
 
 describe('root\'s hardening on AlmaLinux', () => {
@@ -18,7 +19,7 @@ describe('root\'s hardening on AlmaLinux', () => {
     expect((await inStepVm(vm, 'sudo ls /var/log/journal/*/ | head -1')).out).toMatch(/system\.journal/);
     expect((await inStepVm(vm, 'systemctl is-enabled dnf-automatic.timer')).out.trim()).toBe('enabled');
     expect((await inStepVm(vm, 'sudo cat /etc/docker/daemon.json')).out).toMatch(/"selinux-enabled": true/);
-    expect((await inStepVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot')).out).toMatch(/<no matches>/);
+    expect((await inStepVm(vm, SELINUX_DENIALS)).out).toMatch(/<no matches>/);
     expect((await inStepVm(vm, 'command -v unzip')).code, 'root has no unzip to unpack Terraform\'s pinned providers with').toBe(0);
   });
 

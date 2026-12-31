@@ -7,19 +7,18 @@ import fssync from 'fs';
 import os from 'os';
 import path from 'path';
 import net from 'net';
-import { calculateRequiredVmMemoryMB } from './memory-budget.js';
-import { DISK_TESTS, vmFolderOf } from '@koala/environments';
+import { DISK_TESTS, processEnded, vmFolderOf } from '@koala/environments';
+import { startedWithMemory } from '../tiers/room.js';
 import { lanNicArgument, macFor, netplanFor, type LanSocket } from './vm-network.js';
 import { ensureImageCaches, hostFromVm, registriesYamlForVm } from './image-cache.js';
 import { randomBytes } from 'crypto';
-import { cachedDownload } from './cached-download.js';
-import { createHash } from 'crypto';
-import { vmImageOf, type VmImage, type VmOs } from './vm-images.js';
+import { keptVmImage } from './vm-cache.js';
+import { vmImageOf, type VmOs } from './vm-images.js';
 import { monitorRefusal } from './vm-monitor.js';
 import { keepThen, VM_FACTS_FILE } from './failure-evidence.js';
 
-const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '.vm-cache');
 const PINS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'dependencies.pins.json');
+const BOOT_LOCK = path.join(DISK_TESTS, 'vm-boot', 'vm-boot.lock');
 
 export interface DisposableVm {
   host: string;
@@ -103,17 +102,6 @@ async function checkPrereqs(): Promise<void> {
   }
 }
 
-const ensureBaseImage = (image: VmImage): Promise<string> => cachedDownload(path.join(CACHE_DIR, image.file), async (to) => {
-  console.log(`  ⬇  Downloading ${image.file} (cached at ${CACHE_DIR} for future runs)...`);
-  await succeeded(here, { command: 'curl', args: ['-fL', '-o', to, image.url] });
-  if (image.sha256) {
-    const hash = createHash('sha256');
-    for await (const chunk of fssync.createReadStream(to)) hash.update(chunk as Buffer);
-    const sha256 = hash.digest('hex');
-    if (sha256 !== image.sha256) throw new Error(`${image.file} has sha256 ${sha256}, not the pinned ${image.sha256}`);
-  }
-});
-
 function running(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -122,6 +110,13 @@ function running(pid: number): boolean {
     if ((err as NodeJS.ErrnoException).code === 'ESRCH') return false;
     throw err;
   }
+}
+
+export async function stopQemu(name: string, pid: number, ended: (pid: number, what: string) => Promise<void> = processEnded): Promise<void> {
+  if (!running(pid)) return;
+  const over = ended(pid, `${name}'s QEMU`);
+  process.kill(pid, 'SIGKILL');
+  await over;
 }
 
 export function findFreePort(): Promise<number> {
@@ -137,7 +132,7 @@ export function findFreePort(): Promise<number> {
 }
 
 export interface DisposableVmOptions {
-  memoryMB?: number;
+  memoryMB: number;
   cpus?: number;
   diskGB?: number;
   forwards?: Array<{ host: number; guest: number }>;
@@ -151,10 +146,10 @@ export interface DisposableVmOptions {
   identity?: VmIdentity;
 }
 
-export async function createDisposableVm(name: string, options: DisposableVmOptions = {}): Promise<DisposableVm & { identity: VmIdentity }> {
+export async function createDisposableVm(name: string, options: DisposableVmOptions): Promise<DisposableVm & { identity: VmIdentity }> {
   await checkPrereqs();
   const image = vmImageOf(options.os ?? 'ubuntu-22.04', JSON.parse(await fs.readFile(PINS_FILE, 'utf8')) as Parameters<typeof vmImageOf>[1]);
-  const baseImage = options.baseImage ?? await ensureBaseImage(image);
+  const baseImage = options.baseImage ?? await keptVmImage(image);
   const caches = options.imageCaches ?? true;
   if (caches) await ensureImageCaches();
 
@@ -228,13 +223,12 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   const sshPort = await findFreePort();
   const k3sApiPort = await findFreePort();
 
-  const memoryMB = options.memoryMB ?? await calculateRequiredVmMemoryMB();
-  console.log(`  🚀 Booting ${name} (KVM-accelerated, ${memoryMB}MB RAM, SSH on 127.0.0.1:${sshPort}, k3s API on 127.0.0.1:${k3sApiPort})...`);
   const qemuErr = path.join(workDir, 'qemu.err');
-  const qemu = spawn('qemu-system-x86_64', [
+  const qemuArgs = [
+    '-name', name,
     '-enable-kvm',
     '-cpu', 'host',
-    '-m', String(memoryMB),
+    '-m', String(options.memoryMB),
     '-smp', String(options.cpus ?? 2),
     '-display', 'none',
     '-serial', `file:${serialLogPath}`,
@@ -244,13 +238,23 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     ...(options.identity ? [] : ['-drive', `file=${seedPath},if=virtio,format=raw,readonly=on`]),
     '-nic', `user,${options.network ? `net=${options.network},` : ''}${options.lan ? `mac=${macs.uplink},` : ''}hostfwd=tcp::${sshPort}-:22,hostfwd=tcp::${k3sApiPort}-:6443${(options.forwards ?? []).map((forward) => `,hostfwd=tcp::${forward.host}-:${forward.guest}`).join('')}`,
     ...(options.lan ? ['-nic', lanNicArgument(options.lan, macs.lan)] : []),
-  ], { detached: true, stdio: ['ignore', 'ignore', fssync.openSync(qemuErr, 'w')] });
-  const exited = new Promise<string>((resolve) => {
-    qemu.on('exit', (code, signal) => {
-      const said = fssync.existsSync(qemuErr) ? fssync.readFileSync(qemuErr, 'utf8').trim() : '';
-      resolve(`${name}'s QEMU ended (${signal ?? code})${said ? `: ${said}` : ''}; see ${serialLogPath} for its console`);
-    });
-    qemu.on('error', (error) => resolve(`${name}'s QEMU could not start: ${error.message}`));
+  ];
+  const { qemu, exited } = await startedWithMemory({ lock: BOOT_LOCK, purpose: `the VM ${name}`, needsMB: options.memoryMB }, () => {
+    console.log(`  🚀 Booting ${name} (KVM-accelerated, ${options.memoryMB}MB RAM, SSH on 127.0.0.1:${sshPort}, k3s API on 127.0.0.1:${k3sApiPort})...`);
+    const started = spawn('qemu-system-x86_64', qemuArgs, { detached: true, stdio: ['ignore', 'ignore', fssync.openSync(qemuErr, 'w')] });
+    return {
+      qemu: started,
+      exited: new Promise<string>((resolve) => {
+        started.on('exit', (code, signal) => {
+          const said = fssync.existsSync(qemuErr) ? fssync.readFileSync(qemuErr, 'utf8').trim() : '';
+          resolve(`${name}'s QEMU ended (${signal ?? code})${said ? `: ${said}` : ''}; see ${serialLogPath} for its console`);
+        });
+        started.on('error', (error) => resolve(`${name}'s QEMU could not start: ${error.message}`));
+      }),
+    };
+  }).catch(async (err: unknown) => {
+    await fs.rm(workDir, { recursive: true, force: true });
+    throw err;
   });
   qemu.unref();
   if (qemu.pid === undefined) throw new Error(await exited);
@@ -263,7 +267,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   const destroy = () => keepThen(workDir, async () => {
     for (const tunnel of tunnels) tunnel.stop('SIGTERM');
     const pid = await qemuPid();
-    if (pid && running(pid)) process.kill(pid, 'SIGKILL');
+    if (pid) await stopQemu(name, pid);
     await fs.rm(workDir, { recursive: true, force: true });
     await fs.rm(monitorPath, { force: true });
   });
@@ -346,7 +350,7 @@ export async function attachDisposableVm(state: VmState): Promise<DisposableVm |
   const pid = await pidIn(state.workDir);
   if (!pid || !running(pid) || !fssync.existsSync(state.monitorPath)) return undefined;
   const destroy = () => keepThen(state.workDir, async () => {
-    if (running(pid)) process.kill(pid, 'SIGKILL');
+    await stopQemu(state.name, pid);
     await fs.rm(state.workDir, { recursive: true, force: true });
     await fs.rm(state.monitorPath, { force: true });
   });

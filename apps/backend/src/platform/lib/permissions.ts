@@ -75,7 +75,7 @@ export const holds = (principal: Principal, role: 'operator' | 'instance-owner')
 export const operatorsAmong = <T extends ClaimedUser & { space?: unknown }>(users: readonly T[], settings: ClaimSettings): T[] =>
   users.filter((user) => !user.space && holds(principalOf(user, settings), 'operator'));
 
-export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite'] as const;
+export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'approve-designs', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite'] as const;
 
 export type ProjectAction = typeof PROJECT_ACTIONS[number];
 
@@ -107,13 +107,13 @@ export interface ProjectRole {
   default?: true | undefined;
 }
 
-export const COLLABORATOR_ROLE: ProjectRole = { id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true };
+export const COLLABORATOR_ROLE: ProjectRole = { id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds', 'approve-designs'], default: true };
 
 export interface Actions {
   install: 'administer' | 'manage-accounts' | 'see-all-work' | 'use-operator-credentials' | 'open-platform-namespaces' | 'see-platform-dependencies' | 'set-up-again' | 'use';
-  'instance-settings': 'change' | 'manage-people';
+  'instance-settings': 'change' | 'manage-people' | 'see-sign-ins';
   koala: 'set-up-again';
-  account: 'remove' | 'see-sessions';
+  account: 'remove' | 'see-sessions' | 'see-security-events';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
   deployment: 'see' | 'change' | 'use' | 'run';
   machine: 'see' | 'change';
@@ -178,6 +178,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   'instance-settings': {
     change: { who: ['instance-owner'], hidden: false, said: 'Only the owner of this instance changes its settings.' },
     'manage-people': { who: ['instance-owner'], hidden: false, said: 'Only the owner of this Koala manages the people on it.' },
+    'see-sign-ins': { who: ['instance-owner'], hidden: true, said: 'Not found' },
   },
   koala: {
     'set-up-again': OWN('Koala not found'),
@@ -185,6 +186,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   account: {
     remove: { who: ['self', 'operator'], hidden: false, said: 'Only an admin can remove someone else\'s account' },
     'see-sessions': { who: ['self'], hidden: true, said: 'Not found' },
+    'see-security-events': { who: ['self'], hidden: true, said: 'Not found' },
   },
   cluster: {
     see: { who: ['owner', 'owners-space'], hidden: true, said: 'Cluster not found' },
@@ -210,6 +212,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     propose: MEMBER('Your role on this project does not let you propose changes to it.'),
     work: MEMBER('Your role on this project does not let you work on its board and plans.'),
     'see-builds': MEMBER('Your role on this project does not let you see its builds and what is live.'),
+    'approve-designs': MEMBER('Your role on this project does not let you approve its designs.'),
     build: MEMBER('Your role on this project does not let you build it.'),
     promote: MEMBER('Your role on this project does not let you put its builds live.'),
     'see-secrets': MEMBER('Your role on this project does not let you see its secrets.'),

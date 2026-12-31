@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanedLines, runKept } from './kept-run.js';
 
 const node = (script: string): { command: string; args: string[] } => ({ command: process.execPath, args: ['-e', script] });
@@ -48,6 +48,28 @@ describe('a run that keeps its log', () => {
     const kept = readFileSync(log, 'utf8');
     expect(kept).not.toContain('hunter2hunter2');
     expect(kept).toContain('token is');
+  });
+
+  it('says on a console that is not a terminal, as a gate step\'s log is, only what it keeps: no secret, no sign-in code, no escape codes', async () => {
+    const written: string[] = [];
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; });
+    try {
+      await runKept({ ...node('console.log("token is hunter2hunter2 at \\x1b[31mhttp://root.test/auth/login?code=made-up-value-0123456789\\x1b[0m")'), log: logIn(), wrapper: new EventEmitter(), env: {}, secrets: ['hunter2hunter2'] });
+    } finally {
+      out.mockRestore();
+    }
+    const said = written.join('');
+    expect(said).toContain('http://root.test/auth/login?code=<hidden>');
+    expect(said).not.toMatch(/hunter2hunter2|made-up-value|\u001b/);
+  });
+
+  it('keeps what an address carries to sign someone in out of the log and out of what it hands on, line by line', async () => {
+    const log = logIn();
+    const heard: string[] = [];
+    await runKept({ ...node('console.log("the page is at http://root.test/auth/login?code=made-up-value-0123456789&iss=root")'), log, wrapper: new EventEmitter(), env: {}, onLine: (line) => { heard.push(line); } });
+    const kept = readFileSync(log, 'utf8');
+    expect(kept).toContain('the page is at http://root.test/auth/login?code=<hidden>&iss=root');
+    expect(`${kept}${heard.join('\n')}`).not.toContain('made-up-value');
   });
 });
 

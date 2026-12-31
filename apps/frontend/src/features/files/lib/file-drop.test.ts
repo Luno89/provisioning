@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attachmentName, attachmentPlace, numberedName, droppedFiles, joinPath, pickedFiles, sentAttachment, sentAttachmentPlace, sizeText } from './file-drop'
+import { attachmentName, attachmentPlace, gifLink, numberedName, droppedFiles, joinPath, pickedFiles, sentAttachment, sentAttachmentPlace, sizeText } from './file-drop'
 
 const file = (name: string, text = name) => new File([text], name)
 
@@ -62,6 +62,17 @@ describe('where an attachment is kept', () => {
     expect(sentAttachmentPlace({ fileId: 'f1', name: 'x.png' }, 'c1')).toEqual({ scope: { kind: 'conversation', conversationId: 'c1' }, path: 'x.png' })
     expect(sentAttachmentPlace({ name: 'old.png' }, 'c1')).toBeUndefined()
     expect(sentAttachmentPlace({ fileId: 'f1', name: 'x.png' }, undefined)).toBeUndefined()
+  })
+})
+
+describe('a pasted link to a gif', () => {
+  it('is one web address alone whose path ends in .gif, named by its last part', () => {
+    expect(gifLink(' https://a.test/fun/party%20time.GIF?x=1#y ')).toEqual({ url: 'https://a.test/fun/party%20time.GIF?x=1#y', name: 'party time.GIF' })
+    expect(gifLink('http://a.test/%E0.gif')).toEqual({ url: 'http://a.test/%E0.gif', name: '%E0.gif' })
+  })
+
+  it('is nothing else: words around it, two links, a page, a file of one\'s own, or no link', () => {
+    for (const text of ['see https://a.test/x.gif', 'https://a.test/x.gif https://a.test/y.gif', 'https://a.test/x.gif.html', 'https://a.test/?q=x.gif', 'file:///x.gif', 'x.gif', '']) expect(gifLink(text)).toBeUndefined()
   })
 })
 

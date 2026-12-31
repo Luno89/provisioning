@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, type OpenRoute } from '../../platform/index.js';
+import { signedFromGiven } from '../../accounts/index.js';
 import type { MachineAccounts } from '../services/MachineAccounts.js';
 
 export interface MachineCaller {
@@ -39,7 +40,7 @@ export function accountMachinesRouter(deps: {
   router.delete('/:id', asyncRoute(async (req: Request, res: Response) => {
     const ownerId = await owner(req, res);
     if (!ownerId) return;
-    if (!(await deps.accounts.remove(ownerId, String(req.params.id ?? '')))) return res.status(404).json({ error: 'no such machine' });
+    if (!(await deps.accounts.remove(ownerId, String(req.params.id ?? ''), signedFromGiven(req.body)))) return res.status(404).json({ error: 'no such machine' });
     res.json({ success: true });
   }));
 

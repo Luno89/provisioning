@@ -88,7 +88,7 @@ export const keyFrom = (body: unknown): string | undefined => {
   return typeof key === 'string' && key ? key : undefined;
 };
 
-export const connectedRedirect = (appUrl: string): string => `${appUrl}/?openrouterConnected=1#/studio/models`;
+export const connectedRedirect = (appUrl: string): string => `${appUrl}/?openrouterConnected=1#/settings/connections`;
 
 export const failedRedirect = (appUrl: string, problem: string): string =>
-  `${appUrl}/?openrouterError=${encodeURIComponent(problem)}#/studio/models`;
+  `${appUrl}/?openrouterError=${encodeURIComponent(problem)}#/settings/connections`;
