@@ -56,6 +56,11 @@ that decided it; an item without one was planned and never put to the owner on i
 
 ### Under the hood
 
+- **Two places that must agree are tied by an import, not by a string written twice.** `no-magic-strings.md`
+  (`links-are-imports-not-magic-strings`). Today 18 kinds of link are strings, and about 25 tests read the whole checkout to hold
+  them equal, which the plan of what a change reaches cannot follow.
+- **The test layers and the soak take less time.** `layer-times-audit.md` is what was measured on 2026-12-31 and the changes it
+  ranks; none is built, and five of them wait on the owner.
 - **Koala's files move from MinIO to Garage.** `file-store.md` steps 2 to 7 (`file-store-maintained`). Today they are on MinIO's
   maintained fork, on a current release. Six of the plan's questions wait on the owner.
 - **Ship runs the code scan and reports what is new, without blocking.** `semgrep.md` (`ship-runs-the-code-scan`). Today it is run by
@@ -78,6 +83,7 @@ Those with the most left come first.
 
 | Plan | What it is for | Where it stands |
 | --- | --- | --- |
+| [no-magic-strings.md](no-magic-strings.md) | Links between two places are imports the tools can follow | Decided; its first step is on a branch |
 | [landing-page.md](landing-page.md) | A public front page for signed-out people and search engines | Not started; most of it decided |
 | [readiness-design.md](readiness-design.md) | One way to know whether a thing is ready, on kstatus | Decided; a small part built |
 | [readiness-foundation.md](readiness-foundation.md) | The first steps of that design | In progress: tasks 1 and 2 of 7 |
